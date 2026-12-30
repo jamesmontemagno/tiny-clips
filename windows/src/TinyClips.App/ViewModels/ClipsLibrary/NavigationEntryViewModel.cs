@@ -36,21 +36,21 @@ public sealed partial class NavigationEntryViewModel : ObservableObject
     [ObservableProperty]
     private int _count;
 
-    public string AutomationName => $"{Title}, {Count} clips";
+    public string AutomationName => $"{Title}, {AppText.Count("LibraryCount", Count)}";
 
     partial void OnCountChanged(int value) => OnPropertyChanged(nameof(AutomationName));
 
     public static string TitleFor(SmartCollection collection) => collection switch
     {
-        Core.Models.ClipsLibrary.SmartCollection.AllClips    => "All Clips",
-        Core.Models.ClipsLibrary.SmartCollection.Recent      => "Recent",
-        Core.Models.ClipsLibrary.SmartCollection.ThisWeek    => "This Week",
-        Core.Models.ClipsLibrary.SmartCollection.ThisMonth   => "This Month",
-        Core.Models.ClipsLibrary.SmartCollection.LargeFiles  => "Large Files",
-        Core.Models.ClipsLibrary.SmartCollection.Favorites   => "Favorites",
-        Core.Models.ClipsLibrary.SmartCollection.Screenshots => "Screenshots",
-        Core.Models.ClipsLibrary.SmartCollection.Videos      => "Videos",
-        Core.Models.ClipsLibrary.SmartCollection.Gifs        => "GIFs",
+        Core.Models.ClipsLibrary.SmartCollection.AllClips    => AppText.Get("LibraryAllClips"),
+        Core.Models.ClipsLibrary.SmartCollection.Recent      => AppText.Get("LibraryRecent"),
+        Core.Models.ClipsLibrary.SmartCollection.ThisWeek    => AppText.Get("LibraryThisWeek"),
+        Core.Models.ClipsLibrary.SmartCollection.ThisMonth   => AppText.Get("LibraryThisMonth"),
+        Core.Models.ClipsLibrary.SmartCollection.LargeFiles  => AppText.Get("LibraryLargeFiles"),
+        Core.Models.ClipsLibrary.SmartCollection.Favorites   => AppText.Get("LibraryFilterFavorites.Text"),
+        Core.Models.ClipsLibrary.SmartCollection.Screenshots => AppText.Get("LibraryFilterScreenshot.Text"),
+        Core.Models.ClipsLibrary.SmartCollection.Videos      => AppText.Get("LibraryFilterVideo.Text"),
+        Core.Models.ClipsLibrary.SmartCollection.Gifs        => AppText.Get("LibraryFilterGif.Text"),
         _                                                    => collection.ToString(),
     };
 

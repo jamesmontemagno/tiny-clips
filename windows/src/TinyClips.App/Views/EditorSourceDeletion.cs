@@ -18,13 +18,13 @@ internal static class EditorSourceDeletion
 {
     public static async Task<bool> ConfirmAsync(FrameworkElement owner, string filePath, CaptureType type)
     {
-        var noun = type == CaptureType.Gif ? "GIF" : "recording";
+        var gif = type == CaptureType.Gif;
         var dialog = new ContentDialog
         {
-            Title = $"Delete this {noun}?",
-            Content = $"This permanently deletes {Path.GetFileName(filePath)} and closes the editor without saving. This cannot be undone.",
-            PrimaryButtonText = $"Delete {noun}",
-            CloseButtonText = "Cancel",
+            Title = gif ? AppText.Get("TrimDeleteGifTitle") : AppText.Get("TrimDeleteRecordingTitle"),
+            Content = AppText.Format("TrimDeleteMessage", Path.GetFileName(filePath)),
+            PrimaryButtonText = gif ? AppText.Get("TrimDeleteGif") : AppText.Get("TrimDeleteRecording"),
+            CloseButtonText = AppText.Get("TrimCancel"),
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = owner.XamlRoot,
             RequestedTheme = owner.RequestedTheme,
@@ -74,9 +74,9 @@ internal static class EditorSourceDeletion
     {
         var dialog = new ContentDialog
         {
-            Title = "Couldn't delete this capture",
-            Content = $"Tiny Clips couldn't delete {Path.GetFileName(filePath)}. Check that the file is not in use and that you have permission, then try again. Details: {error.Message}",
-            CloseButtonText = "OK",
+            Title = AppText.Get("TrimDeleteErrorTitle"),
+            Content = AppText.Format("TrimDeleteError", Path.GetFileName(filePath), error.Message),
+            CloseButtonText = AppText.Get("TrimOK"),
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = owner.XamlRoot,
             RequestedTheme = owner.RequestedTheme,

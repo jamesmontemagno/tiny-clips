@@ -52,14 +52,14 @@ public sealed partial class ScreenshotEditorWindow
         if (!_controller.HasReplacement || _controller.IsLayoutFrozen) return;
 
         OpenSaveFolderButton.IsEnabled = HasPermanentSave;
-        ToolTipService.SetToolTip(SaveItem, HasPermanentSave ? "Update the edited copy" : "Save a new edited copy");
+        ToolTipService.SetToolTip(SaveItem, HasPermanentSave ? AppText.Get("OverlayUIUpdateCopy") : AppText.Get("OverlayUINewCopy"));
         var review = _controller.NeedsPrivacyReview;
         var outside = _controller.OutsideMarks().Any();
         PrivacyBanner.Visibility = review || outside ? Visibility.Visible : Visibility.Collapsed;
         OutsideButton.Visibility = outside ? Visibility.Visible : Visibility.Collapsed;
         ReviewButton.Visibility = review ? Visibility.Visible : Visibility.Collapsed;
-        var message = review ? "Review the whole image before copying or saving. Redactions are unverified." : "";
-        if (outside) message = (message + " Some marks are outside the image frame.").TrimStart();
+        var message = review ? AppText.Get("OverlayUIVerify") : "";
+        if (outside) message = (message + " " + AppText.Get("OverlayUIOutsideWarning")).TrimStart();
         SetLiveText(PrivacyMessage, message);
     }
 
@@ -77,7 +77,7 @@ public sealed partial class ScreenshotEditorWindow
             _isClosePromptOpen || _isSensitiveTextReviewOpen || LooksPicker.IsOpen || Inspector.HasOpenBackgroundColorDialog)
             return false;
         if (_controller.CanApplyLook) return true;
-        ShowOutputWarning("Finish the current edit or apply or cancel the crop first.");
+        ShowOutputWarning(AppText.Get("OverlayUIFinishEdit"));
         return false;
     }
 
@@ -124,9 +124,9 @@ public sealed partial class ScreenshotEditorWindow
 
             EditorActions.Visibility = EditorMessages.Visibility = EditorBody.Visibility = Visibility.Collapsed;
             ProposalPanel.Visibility = Visibility.Visible;
-            ProposalTitle.Text = review ? "Review privacy" : "Preview replacement";
-            ApplyProposal.Content = review ? "I reviewed this image" : "Apply";
-            CancelProposal.Content = review ? "Keep editing" : "Cancel";
+            ProposalTitle.Text = review ? AppText.Get("OverlayUIReviewTitle") : AppText.Get("OverlayUIReplaceTitle");
+            ApplyProposal.Content = review ? AppText.Get("OverlayUIConfirmed") : AppText.Get("StudioCanvasApply.Content");
+            CancelProposal.Content = review ? AppText.Get("EditorKeepEditing") : AppText.Get("EditorCancel");
             PlacementPicker.Visibility = review ? Visibility.Collapsed : Visibility.Visible;
             ReviewActualSize.Visibility = ReviewFind.Visibility = review ? Visibility.Visible : Visibility.Collapsed;
             ReviewActualSize.IsChecked = false;
@@ -151,7 +151,8 @@ public sealed partial class ScreenshotEditorWindow
         catch (Exception ex)
         {
             if (!_isClosed && !token.IsCancellationRequested)
-                ShowOutputWarning($"Couldn't {(review ? "review" : "replace")} this image. {ex.Message}");
+                ShowOutputWarning(review ? AppText.Format("OverlayUIReviewFailed", ex.Message)
+                    : AppText.Format("OverlayUIReplaceFailed", ex.Message));
         }
         finally
         {
@@ -210,7 +211,7 @@ public sealed partial class ScreenshotEditorWindow
             _previewSize = snapshot.State.OutputSize;
             SetReviewSize();
             if (_proposal is null)
-                SetLiveText(ProposalDescription, $"Output: {_previewSize.Width} × {_previewSize.Height} px. Check the entire image, including magnifiers. Sensitive information may have moved. Keep editing to adjust redactions. Finding sensitive text is optional and can miss details.");
+                SetLiveText(ProposalDescription, AppText.Format("OverlayUIOutputWarning", _previewSize.Width, _previewSize.Height));
             using var bitmap = await _controller.RenderToBitmapAsync(snapshot, token);
             token.ThrowIfCancellationRequested();
             preview = new SoftwareBitmapSource();
@@ -224,7 +225,7 @@ public sealed partial class ScreenshotEditorWindow
         catch (Exception ex)
         {
             if (!token.IsCancellationRequested)
-                SetLiveText(ProposalDescription, $"Couldn't render the preview. {ex.Message}");
+                SetLiveText(ProposalDescription, AppText.Format("OverlayUIPreviewFailed", ex.Message));
         }
         finally
         {
@@ -246,11 +247,11 @@ public sealed partial class ScreenshotEditorWindow
 
     private void DescribeProposal(ScreenshotReplacement proposal)
     {
-        var description = $"New image: {proposal.Width} × {proposal.Height} px. ";
-        description += proposal.IsCropEmpty ? "The crop contains no pixels. Showing the whole image for reference only. Change placement or cancel and adjust the crop."
-            : proposal.Crop is { } crop ? $"Crop: {crop.Width} × {crop.Height} px at ({crop.X}, {crop.Y})."
-            : "No crop.";
-        if (proposal.IsCropClipped && !proposal.IsCropEmpty) description += " The crop was clipped to the new image.";
+        var description = AppText.Format("OverlayUINewImage", proposal.Width, proposal.Height) + " ";
+        description += proposal.IsCropEmpty ? AppText.Get("OverlayUIEmptyCrop")
+            : proposal.Crop is { } crop ? AppText.Format("OverlayUICrop", crop.Width, crop.Height, crop.X, crop.Y)
+            : AppText.Get("OverlayUINoCrop");
+        if (proposal.IsCropClipped && !proposal.IsCropEmpty) description += " " + AppText.Get("OverlayUIClipped");
         for (var i = 0; i < proposal.Marks.Length; i++)
         {
             var index = i;
@@ -265,7 +266,7 @@ public sealed partial class ScreenshotEditorWindow
             });
         }
         if (ProposalWarnings.Children.Count > 0)
-            description += " Marks outside the image frame stay where they are unless you move them. Oversized marks are centered, not resized.";
+            description += " " + AppText.Get("OverlayUIOverflow");
         SetLiveText(ProposalDescription, description);
     }
 
@@ -274,19 +275,25 @@ public sealed partial class ScreenshotEditorWindow
     {
         var type = mark.Tool switch
         {
-            EditTool.Redact => "Redaction",
-            EditTool.Magnify => "Magnifier",
-            EditTool.Counter => $"Number {mark.Number}",
-            EditTool.Shape => mark.Shape.ToString(),
-            _ => mark.Tool.ToString(),
+            EditTool.Redact => AppText.Get("OverlayUIRedaction"),
+            EditTool.Magnify => AppText.Get("OverlayUIMagnifier"),
+            EditTool.Counter => AppText.Format("OverlayUINumber", mark.Number),
+            EditTool.Shape => EditorToolbar.ShapeName(mark.Shape),
+            EditTool.Rectangle => AppText.Get("EditorRectangle"),
+            EditTool.Ellipse => AppText.Get("EditorEllipse"),
+            EditTool.Callout => AppText.Get("OverlayUICallout"),
+            EditTool.Pen => AppText.Get("ShotPrefToolPen.Content"),
+            _ => EditorToolbar.ToolName(mark.Tool),
         };
         var bounds = ScreenshotCropFrame.VisualBounds(mark);
-        var label = $"{index + 1}. {type} — {(overflow == MarkOverflow.Partial ? "partly" : "fully")} outside";
-        if (bounds.Width > frame.Width || bounds.Height > frame.Height) label += " (too large to fit)";
+        var label = overflow == MarkOverflow.Partial
+            ? AppText.Format("OverlayUIPartial", index + 1, type)
+            : AppText.Format("OverlayUIFullyOutside", index + 1, type);
+        if (bounds.Width > frame.Width || bounds.Height > frame.Height) label = AppText.Format("OverlayUITooLarge", label);
         list.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap });
-        var button = new Button { Content = "Bring into frame" };
+        var button = new Button { Content = AppText.Get("OverlayUIBring") };
         AutomationProperties.SetAutomationId(button, $"EditorBringMark{index + 1}");
-        AutomationProperties.SetName(button, $"Bring into frame: {label}");
+        AutomationProperties.SetName(button, AppText.Format("OverlayUIBringName", label));
         button.Click += (_, _) => bring();
         list.Children.Add(button);
     }
@@ -333,11 +340,11 @@ public sealed partial class ScreenshotEditorWindow
             {
                 SuggestedFileName = "Screenshot (edited)",
                 DefaultFileExtension = ".png",
-                CommitButtonText = "Save new copy",
+                CommitButtonText = AppText.Get("OverlayUISaveCopy"),
             };
-            picker.FileTypeChoices.Add("PNG image", [".png"]);
-            picker.FileTypeChoices.Add("JPEG image", [".jpg"]);
-            picker.FileTypeChoices.Add("WebP image", [".webp"]);
+            picker.FileTypeChoices.Add(AppText.Format("EditorImageType", "PNG"), [".png"]);
+            picker.FileTypeChoices.Add(AppText.Format("EditorImageType", "JPEG"), [".jpg"]);
+            picker.FileTypeChoices.Add(AppText.Format("EditorImageType", "WebP"), [".webp"]);
             copy = (await picker.PickSaveFileAsync())?.Path;
             if (copy is null) return;
         }

@@ -12,7 +12,7 @@ using Windows.UI.Core;
 namespace TinyClips.App;
 
 /// <summary>
-/// Shared Esc-to-close pieces for the screenshot editor and the trimmer windows: recognizing a
+/// Shared Esc-to-close pieces for the screenshot editor, Studio and the trimmers: recognizing a
 /// plain Esc press and asking the user to confirm the close.
 /// </summary>
 internal static class EditorEscapeConfirmation
@@ -30,14 +30,42 @@ internal static class EditorEscapeConfirmation
     public static async Task<bool> ConfirmAsync(
         FrameworkElement owner, EditorEscapePrompt prompt, EditorEscapeSurface surface)
     {
+        var discard = EditorEscape.IsDestructive(prompt);
         var dialog = new ContentDialog
         {
-            Title = EditorEscape.Title(prompt, surface),
-            Content = EditorEscape.Message(prompt, surface),
-            PrimaryButtonText = EditorEscape.ConfirmButtonText(prompt, surface),
-            CloseButtonText = "Cancel",
+            Title = surface switch
+            {
+                EditorEscapeSurface.ScreenshotEditor => discard ? AppText.Get("EditorDiscardTitle") : AppText.Get("EditorCloseTitle"),
+                EditorEscapeSurface.VideoTrimmer or EditorEscapeSurface.GifTrimmer =>
+                    discard ? AppText.Get("TrimDiscardChangesTitle") : AppText.Get("TrimCloseTitle"),
+                EditorEscapeSurface.Studio => AppText.Get("ProjectUIConfirmClose"),
+                _ => throw new ArgumentOutOfRangeException(nameof(surface), surface, null),
+            },
+            Content = surface switch
+            {
+                EditorEscapeSurface.ScreenshotEditor => discard ? AppText.Get("EditorDiscardAnnotations") : AppText.Get("EditorCloseSaved"),
+                EditorEscapeSurface.VideoTrimmer => discard ? AppText.Get("TrimDiscardRecordingChanges") : AppText.Get("TrimCloseRecording"),
+                EditorEscapeSurface.GifTrimmer => discard ? AppText.Get("TrimDiscardGifChanges") : AppText.Get("TrimCloseGif"),
+                EditorEscapeSurface.Studio => AppText.Get("ProjectUICloseDescription"),
+                _ => throw new ArgumentOutOfRangeException(nameof(surface), surface, null),
+            },
+            PrimaryButtonText = surface switch
+            {
+                EditorEscapeSurface.ScreenshotEditor => discard ? AppText.Get("EditorDiscard") : AppText.Get("EditorCloseButton"),
+                EditorEscapeSurface.VideoTrimmer or EditorEscapeSurface.GifTrimmer =>
+                    discard ? AppText.Get("TrimDiscardChanges") : AppText.Get("TrimCloseTrimmer"),
+                EditorEscapeSurface.Studio => AppText.Get("ProjectUICloseStudio"),
+                _ => throw new ArgumentOutOfRangeException(nameof(surface), surface, null),
+            },
+            CloseButtonText = surface switch
+            {
+                EditorEscapeSurface.ScreenshotEditor => AppText.Get("EditorCancel"),
+                EditorEscapeSurface.VideoTrimmer or EditorEscapeSurface.GifTrimmer => AppText.Get("TrimCancel"),
+                EditorEscapeSurface.Studio => AppText.Get("GeneralCancel"),
+                _ => throw new ArgumentOutOfRangeException(nameof(surface), surface, null),
+            },
             // Losing work takes a deliberate choice; a close that loses nothing is one Enter away.
-            DefaultButton = EditorEscape.IsDestructive(prompt)
+            DefaultButton = discard
                 ? ContentDialogButton.Close
                 : ContentDialogButton.Primary,
             XamlRoot = owner.XamlRoot,

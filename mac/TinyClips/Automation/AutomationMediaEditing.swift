@@ -157,7 +157,7 @@ enum AutomationMediaEditing {
             try GifWriter.writeGIF(trimmed, to: outputURL)
         } catch {
             try? FileManager.default.removeItem(at: outputURL)
-            throw AutomationError(.internal, "Could not write the trimmed GIF: \(error.localizedDescription)")
+            throw AutomationError(.internal, "Could not write the trimmed GIF: \(CaptureError.automationMessage(error))")
         }
         let actual = AutomationMediaRange.Seconds(
             start: AutomationMediaRange.gifStartTime(of: frames.lowerBound, timing: gif.timing),
@@ -221,7 +221,7 @@ enum AutomationMediaEditing {
             return try ScreenshotCapture.saveImage(image, to: outputURL)
         } catch {
             try? FileManager.default.removeItem(at: outputURL)
-            throw AutomationError(.internal, "Could not save the frame: \(error.localizedDescription)")
+            throw AutomationError(.internal, "Could not save the frame: \(CaptureError.automationMessage(error))")
         }
     }
 

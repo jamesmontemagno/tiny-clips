@@ -273,7 +273,7 @@ final class AutomationCommandRouter {
                 throw AutomationError(.busy, "Tiny Clips is still starting.")
             }
         case "library":
-            guard AutomationWindowOpener.shared.open(id: "clips-manager", title: "Clips Library") else {
+            guard AutomationWindowOpener.shared.open(id: "clips-manager", title: L10n.text("LibraryTitle")) else {
                 throw AutomationError(.busy, "Tiny Clips is still starting.")
             }
         case "guide":
@@ -434,7 +434,7 @@ final class AutomationCommandRouter {
         } catch let error as AutomationError {
             throw error
         } catch {
-            throw AutomationError(.internal, "Capture failed: \(error.localizedDescription)")
+            throw AutomationError(.internal, "Capture failed: \(CaptureError.automationMessage(error))")
         }
     }
 
@@ -450,7 +450,7 @@ final class AutomationCommandRouter {
                 scaleFactor: captured.scaleFactor
             )
         } catch {
-            throw AutomationError(.internal, "Could not save the screenshot: \(error.localizedDescription)")
+            throw AutomationError(.internal, "Could not save the screenshot: \(CaptureError.automationMessage(error))")
         }
         CaptureAnalyticsStore.shared.recordCapture(.screenshot)
         SaveService.shared.handleSavedFile(url: url, type: .screenshot)

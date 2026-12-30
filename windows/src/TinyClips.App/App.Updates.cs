@@ -121,29 +121,29 @@ public partial class App
     {
         if (_isExiting)
         {
-            return "Tiny Clips is closing.";
+            return AppText.Get("TrayRetryClosing");
         }
 
         if (_isInstallingPackageUpdate)
         {
-            return "An update is already being installed.";
+            return AppText.Get("TrayRetryInstalling");
         }
 
         if (HasCaptureWorkForUpdates())
         {
             return forInstall
-                ? "Finish the current capture, then update."
-                : "Finish the current capture, then check for updates.";
+                ? AppText.Get("TrayRetryFinishBeforeUpdate")
+                : AppText.Get("TrayRetryFinishBeforeCheck");
         }
 
         if (forInstall && HasRetainedScreenshot())
         {
-            return "Save, retry, or discard the retained screenshot, then update.";
+            return AppText.Get("TrayRetryResolveBeforeUpdate");
         }
 
         if (forInstall && HasOpenCaptureEditor())
         {
-            return "Close open editors and Studio, then update. Updating closes and reopens Tiny Clips.";
+            return AppText.Get("TrayRetryCloseBeforeUpdate");
         }
 
         return null;

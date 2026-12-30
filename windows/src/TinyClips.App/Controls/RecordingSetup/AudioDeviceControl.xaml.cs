@@ -43,7 +43,7 @@ public sealed partial class AudioDeviceControl : UserControl
     {
         InitializeComponent();
 
-        _microphones.Add(new AudioInputDevice(string.Empty, "System default"));
+        _microphones.Add(new AudioInputDevice(string.Empty, AppText.Get("VidPrefSystemDefault")));
         RebuildMicrophoneItems();
         ShowMicrophoneItems();
     }
@@ -189,7 +189,7 @@ public sealed partial class AudioDeviceControl : UserControl
     public void SetMicrophones(IReadOnlyList<AudioInputDevice> microphones)
     {
         var incoming = microphones.Count == 0
-            ? new List<AudioInputDevice> { new(string.Empty, "System default") }
+            ? new List<AudioInputDevice> { new(string.Empty, AppText.Get("VidPrefSystemDefault")) }
             : new List<AudioInputDevice>(microphones);
 
         if (!DevicesEqual(_microphones, incoming))
@@ -254,6 +254,9 @@ public sealed partial class AudioDeviceControl : UserControl
         }
     }
 
+    private static string MicrophoneName(AudioInputDevice device) =>
+        device.Id.Length == 0 ? AppText.Get("VidPrefSystemDefault") : device.Name;
+
     private void RebuildMicrophoneItems()
     {
         foreach (var item in _microphoneItems)
@@ -267,7 +270,7 @@ public sealed partial class AudioDeviceControl : UserControl
         {
             var item = new ToggleMenuFlyoutItem
             {
-                Text = microphone.Name,
+                Text = MicrophoneName(microphone),
                 Tag = microphone,
                 IsChecked = microphone.Id == _selectedMicrophoneId,
             };
@@ -289,9 +292,9 @@ public sealed partial class AudioDeviceControl : UserControl
 
     private void ShowMicrophoneLoading()
     {
-        MicrophoneDeviceLabel.Text = "Loading…";
+        MicrophoneDeviceLabel.Text = AppText.Get("DeviceSetupLoading");
         MicrophoneItems.Clear();
-        _loadingMicrophoneItem ??= new MenuFlyoutItem { Text = "Loading microphones…", IsEnabled = false };
+        _loadingMicrophoneItem ??= new MenuFlyoutItem { Text = AppText.Get("VidPrefMicLoading.Text"), IsEnabled = false };
         MicrophoneItems.Add(_loadingMicrophoneItem);
     }
 
@@ -305,30 +308,31 @@ public sealed partial class AudioDeviceControl : UserControl
         var selected = _microphones.FirstOrDefault(m => m.Id == _selectedMicrophoneId) ?? _microphones.FirstOrDefault();
         if (selected is not null)
         {
-            MicrophoneDeviceLabel.Text = selected.Name;
-            ToolTipService.SetToolTip(MicrophoneDeviceButton, $"Microphone device: {selected.Name}");
+            var deviceName = MicrophoneName(selected);
+            MicrophoneDeviceLabel.Text = deviceName;
+            ToolTipService.SetToolTip(MicrophoneDeviceButton, AppText.Format("DeviceSetupMicDeviceTip", deviceName));
             if (_microphoneMenu is not null)
             {
-                AutomationProperties.SetName(_microphoneMenu, $"Microphone, {selected.Name}");
-                ToolTipService.SetToolTip(_microphoneMenu, selected.Name);
+                AutomationProperties.SetName(_microphoneMenu, AppText.Format("DeviceSetupMicSelection", deviceName));
+                ToolTipService.SetToolTip(_microphoneMenu, deviceName);
             }
         }
     }
 
     private void UpdateSystemAudioVisual()
     {
-        var state = _recordSystemAudio ? "On" : "Off";
+        var label = _recordSystemAudio ? AppText.Get("DeviceSetupSystemAudioOn") : AppText.Get("DeviceSetupSystemAudioOff");
         SystemAudioIcon.Glyph = _recordSystemAudio ? "\uE767" : "\uE74F";
-        ToolTipService.SetToolTip(SystemAudioToggle, $"System audio: {state}");
-        AutomationProperties.SetName(SystemAudioToggle, $"System audio {state}");
+        ToolTipService.SetToolTip(SystemAudioToggle, label);
+        AutomationProperties.SetName(SystemAudioToggle, label);
     }
 
     private void UpdateMicrophoneVisual()
     {
         MicrophoneSlash.Visibility = _recordMicrophone ? Visibility.Collapsed : Visibility.Visible;
-        var state = _recordMicrophone ? "On" : "Off";
-        ToolTipService.SetToolTip(MicrophoneToggle, $"Microphone: {state}");
-        AutomationProperties.SetName(MicrophoneToggle, $"Microphone {state}");
+        var label = _recordMicrophone ? AppText.Get("DeviceSetupMicOn") : AppText.Get("DeviceSetupMicOff");
+        ToolTipService.SetToolTip(MicrophoneToggle, label);
+        AutomationProperties.SetName(MicrophoneToggle, label);
     }
 
     private void UpdateMicrophonePickerEnabled()
@@ -337,7 +341,7 @@ public sealed partial class AudioDeviceControl : UserControl
         if (_microphoneMenu is not null)
         {
             _microphoneMenu.IsEnabled = ready;
-            _microphoneMenu.Text = _microphonesLoading ? "Loading microphones…" : "Microphone";
+            _microphoneMenu.Text = _microphonesLoading ? AppText.Get("VidPrefMicLoading.Text") : AppText.Get("DeviceSetupMicrophone.Text");
         }
 
         MicrophoneDeviceButton.IsEnabled = _recordMicrophone && ready;

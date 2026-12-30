@@ -23,7 +23,9 @@ final class LaunchAtLoginManager: ObservableObject {
                 try SMAppService.mainApp.unregister()
             }
         } catch {
-            SaveService.shared.showError("Could not \(enabled ? "enable" : "disable") launch at login: \(error.localizedDescription)")
+            SaveService.shared.showError(enabled
+                ? L10n.format("LoginEnableError", error.localizedDescription)
+                : L10n.format("LoginDisableError", error.localizedDescription))
         }
         refresh()
     }

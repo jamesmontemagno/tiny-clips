@@ -2,6 +2,18 @@ import AppKit
 import AVKit
 import SwiftUI
 
+private extension StudioDemoKitOutput {
+    var displayTitle: String {
+        switch self {
+        case .movie: return L10n.text("PlanUIMovie")
+        case .subtitles: return L10n.text("StudioLabelSubtitles")
+        case .gif: return L10n.text("PlanUILoop")
+        case .still: return L10n.text("PlanUIStill")
+        case .chapters: return L10n.text("PlanUIMarkers")
+        }
+    }
+}
+
 struct StudioDemoKitSheet: View {
     private struct ChapterDraft: Identifiable {
         let chapter: StudioPlanChapter
@@ -95,24 +107,25 @@ struct StudioDemoKitSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Export Demo Kit").font(.headline).accessibilityAddTraits(.isHeader)
-                Text("Save the release files you choose. Nothing is uploaded or copied from the project folder.")
+                Text(L10n.text("PlanUIExportKit")).font(.headline).accessibilityAddTraits(.isHeader)
+                Text(L10n.text("PlanUIKitIntro"))
                     .foregroundStyle(.secondary)
                 HStack {
-                    Button(folder == nil ? "Choose Folder…" : "Change Folder…", action: chooseFolder)
+                    Button(folder == nil ? L10n.text("PlanUIChooseFolder") : L10n.text("PlanUIChangeFolder"), action: chooseFolder)
                         .disabled(isRunning)
-                    Text(verbatim: folder?.path ?? "No destination selected")
+                    let destination = folder?.path ?? L10n.text("PlanUINoDestination")
+                    Text(verbatim: destination)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                         .textSelection(.enabled)
-                        .accessibilityLabel("Output folder: \(folder?.path ?? "No destination selected")")
+                        .accessibilityLabel(L10n.format("PlanUIOutputFolder", destination))
                 }
                 if let folderError { description(folderError) }
                 if changed {
                     Label(
                         available
-                            ? "The cut or take changed. Review the refreshed selections before exporting. Saved files are unchanged."
-                            : "The cut is no longer available. Saved files are unchanged.",
+                            ? L10n.text("PlanUIChanged")
+                            : L10n.text("PlanUIUnavailable"),
                         systemImage: "exclamationmark.triangle"
                     )
                     .foregroundStyle(.secondary)
@@ -130,16 +143,16 @@ struct StudioDemoKitSheet: View {
             }
             Divider()
             HStack {
-                Button("Remember Output Choices") { preset.remember() }
-                    .help("Remembers output types, subtitle format, and GIF fit, not the folder or any project content.")
+                Button(L10n.text("PlanUIRemember")) { preset.remember() }
+                    .help(L10n.text("PlanUIRememberHelp"))
                     .disabled(isRunning)
                 Spacer()
                 if isRunning {
-                    Button("Cancel Export") { task?.cancel() }
+                    Button(L10n.text("PlanUICancelExport")) { task?.cancel() }
                 } else {
-                    Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                    Button(L10n.text("StudioLabelClose")) { dismiss() }.keyboardShortcut(.cancelAction)
                 }
-                Button("Export Ready Files") {
+                Button(L10n.text("PlanUIExportReady")) {
                     export(StudioDemoKitOutput.allCases.filter { ready($0) })
                 }
                 .keyboardShortcut(.defaultAction)
@@ -169,7 +182,7 @@ struct StudioDemoKitSheet: View {
 
     private func outputRow(_ output: StudioDemoKitOutput) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Toggle(output.title, isOn: Binding(
+            Toggle(output.displayTitle, isOn: Binding(
                 get: { preset.outputs.contains(output) },
                 set: { enabled in
                     if enabled { preset.outputs.insert(output) }
@@ -184,25 +197,25 @@ struct StudioDemoKitSheet: View {
             .disabled(isRunning || saved(output))
             if case .saved(let url) = results[output] {
                 HStack(alignment: .firstTextBaseline) {
-                    Label("Saved", systemImage: "checkmark.circle")
+                    Label(L10n.text("StudioLabelSaved"), systemImage: "checkmark.circle")
                     Text(verbatim: url.path).textSelection(.enabled).lineLimit(2)
                     Spacer(minLength: 4)
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                    Button(L10n.text("StudioLabelShowInFinder")) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                 }
                 .font(.callout)
             } else if preset.outputs.contains(output), available {
                 outputReview(output).disabled(isRunning)
                 if case .writing(let url) = results[output] {
-                    Text("Saving \(url.lastPathComponent)…").font(.callout).foregroundStyle(.secondary)
-                    if output == .movie { ProgressView(value: progress).accessibilityLabel("Video export progress") }
-                    else { ProgressView().controlSize(.small).accessibilityLabel("Exporting \(output.title)") }
+                    Text(L10n.format("PlanUISaving", url.lastPathComponent)).font(.callout).foregroundStyle(.secondary)
+                    if output == .movie { ProgressView(value: progress).accessibilityLabel(L10n.text("PlanUIVideoProgress")) }
+                    else { ProgressView().controlSize(.small).accessibilityLabel(L10n.format("PlanUIExporting", output.displayTitle)) }
                 } else if case .failed(let url, let message) = results[output] {
                     HStack(alignment: .firstTextBaseline) {
                         Text(verbatim: url.map { "\($0.lastPathComponent): \(message)" } ?? message)
                             .font(.callout).foregroundStyle(.secondary)
                         Spacer(minLength: 4)
-                        Button("Retry") { export([output]) }
-                            .accessibilityLabel("Retry \(output.title)")
+                        Button(L10n.text("StudioLabelRetry")) { export([output]) }
+                            .accessibilityLabel(L10n.format("PlanUIRetry", output.displayTitle))
                             .disabled(isRunning || !ready(output))
                     }
                 }
@@ -216,8 +229,8 @@ struct StudioDemoKitSheet: View {
         switch output {
         case .movie:
             description(snapshot.wouldDrawStaleCaptions
-                ? "Review the finished captions in Studio before saving the video."
-                : "The finished video, using your regular Studio export settings.")
+                ? L10n.text("PlanUIReviewBeforeMovie")
+                : L10n.text("PlanUIMovieHelp"))
         case .subtitles:
             subtitleReview
         case .gif:
@@ -233,15 +246,15 @@ struct StudioDemoKitSheet: View {
     private var subtitleReview: some View {
         if subtitles.isEmpty {
             description(snapshot.needsCaptionReview
-                ? "The mix changed. Review the finished captions in Studio before exporting subtitles."
-                : "Add a finished caption track in Studio to export subtitles timed to the final video.")
+                ? L10n.text("PlanUIMixChanged")
+                : L10n.text("PlanUIAddCaptions"))
         } else {
-            Picker("Format", selection: $preset.captionFormat) {
+            Picker(L10n.text("StudioLabelFormat"), selection: $preset.captionFormat) {
                 Text("SubRip (.srt)").tag(StudioCaptionFormat.srt.rawValue)
                 Text("WebVTT (.vtt)").tag(StudioCaptionFormat.vtt.rawValue)
             }
-            reviewedText(StudioCaptionFiles.write(captionFormat, subtitles), label: "Subtitle preview")
-            Toggle("I reviewed these subtitles for release", isOn: Binding(
+            reviewedText(StudioCaptionFiles.write(captionFormat, subtitles), label: L10n.text("PlanUISubtitlePreview"))
+            Toggle(L10n.text("PlanUISubtitleApproval"), isOn: Binding(
                 get: { approvedSubtitleFormat == captionFormat },
                 set: { approvedSubtitleFormat = $0 ? captionFormat : nil }
             ))
@@ -252,24 +265,24 @@ struct StudioDemoKitSheet: View {
     @ViewBuilder
     private var chaptersReview: some View {
         if chapterDraft.isEmpty {
-            description("Include a recorded step to make public chapters.")
+            description(L10n.text("PlanUIRecordForPublic"))
         } else {
-            description("Only the included timestamps and public titles shown below are saved.")
+            description(L10n.text("PlanUIPublicOnly"))
             ForEach($chapterDraft) { $row in
                 HStack {
                     Text(verbatim: row.chapter.timeText).monospacedDigit()
-                    TextField("Public title", text: $row.title)
-                        .accessibilityLabel("Public title at \(row.chapter.timeText)")
-                    Toggle("Include", isOn: $row.included).toggleStyle(.checkbox)
-                        .accessibilityLabel("Include chapter at \(row.chapter.timeText)")
+                    TextField(L10n.text("PlanUIPublicTitle"), text: $row.title)
+                        .accessibilityLabel(L10n.format("PlanUITitleAt", row.chapter.timeText))
+                    Toggle(L10n.text("StudioLabelInclude"), isOn: $row.included).toggleStyle(.checkbox)
+                        .accessibilityLabel(L10n.format("PlanUIIncludeAt", row.chapter.timeText))
                 }
             }
             let preview = chapterPreview
             if let message = preview.message {
-                description(message.replacingOccurrences(of: "to copy", with: "to export"))
+                description(StudioPlanText.chapterMessage(message, exporting: true))
             } else {
-                reviewedText(preview.text, label: "Public chapter preview")
-                Toggle("I reviewed these public chapters", isOn: Binding(
+                reviewedText(preview.text, label: L10n.text("PlanUIChapterPreview"))
+                Toggle(L10n.text("PlanUIChapterApproval"), isOn: Binding(
                     get: { approvedChapterText == chapterPreview.text },
                     set: { approvedChapterText = $0 ? chapterPreview.text : nil }
                 ))
@@ -278,35 +291,59 @@ struct StudioDemoKitSheet: View {
         }
     }
 
+    private func loopTitle(_ loop: StudioDemoKitSnapshot.Loop) -> String {
+        let project = snapshot.project
+        if let id = loop.id.segment, let segments = project.plan?.segments,
+           let index = segments.firstIndex(where: { $0.id == id }) {
+            let segment = segments[index]
+            let title = StudioPlanChapters.publicTitle(segment.title) ?? L10n.format("PlanUIStepNumber", index + 1)
+            if let highlight = segment.highlights.first(where: { $0.id == loop.id.highlight }) {
+                let name = StudioPlanChapters.publicTitle(highlight.name) ?? L10n.text("PlanUIHighlight")
+                return "\(title) — \(name)"
+            }
+            return L10n.format("PlanUIWholeLoop", title)
+        }
+        if let index = project.highlights.firstIndex(where: { $0.id == loop.id.highlight }) {
+            let name = StudioPlanChapters.publicTitle(project.highlights[index].name) ?? L10n.text("PlanUIHighlight")
+            return L10n.format("PlanUIHighlightName", StudioHighlights.tag(forIndex: index), name)
+        }
+        return loop.title
+    }
+
     @ViewBuilder
     private var loopReview: some View {
         if loops.isEmpty {
-            description("Include a recorded step to choose a loop.")
+            description(L10n.text("PlanUIRecordForLoop"))
         } else {
-            Picker("Use for GIF", selection: $loopID) {
-                Text("Choose a step or highlight").tag(StudioDemoKitSnapshot.Loop.ID?.none)
+            Picker(L10n.text("PlanUIUseGif"), selection: $loopID) {
+                Text(L10n.text("PlanUIChooseStep")).tag(StudioDemoKitSnapshot.Loop.ID?.none)
                 ForEach(loops) { loop in
-                    Text(verbatim: loop.range == nil ? "\(loop.title) — Needs review" : loop.title).tag(Optional(loop.id))
+                    let title = loopTitle(loop)
+                    Text(verbatim: loop.range == nil ? L10n.format("PlanUIReviewName", title) : title).tag(Optional(loop.id))
                 }
             }
             HStack {
-                Picker("GIF size", selection: $preset.gifMegabytes) {
+                Picker(L10n.text("PlanUIGifSize"), selection: $preset.gifMegabytes) {
                     ForEach(StudioDemoKitPreset.gifLimits, id: \.self) { limit in
-                        Text("Under \(limit) MB").tag(limit)
+                        Text(L10n.format("TrimUnderMB", limit)).tag(limit)
                     }
                 }
-                Picker("Prioritize", selection: $preset.gifPriority) {
+                Picker(L10n.text("StudioLabelPrioritize"), selection: $preset.gifPriority) {
                     ForEach(GifFitPriority.allCases, id: \.rawValue) { priority in
-                        Text(verbatim: priority.rawValue).tag(priority.rawValue)
+                        Text(priority == .sharpText ? L10n.text("TrimSharp") : L10n.text("TrimSmooth")).tag(priority.rawValue)
                     }
                 }
             }
             if let loop = chosenLoop {
-                if let problem = loop.problem {
-                    description(problem)
+                if loop.problem != nil {
+                    if let range = loop.range {
+                        description(range.upperBound > range.lowerBound + 30 ? L10n.text("PlanUILoopLimit") : L10n.text("PlanUILoopRange"))
+                    } else {
+                        description(L10n.text("PlanUIFixHighlight"))
+                    }
                 } else if let range = loop.range {
                     if StudioFinishedCaptionTrack.wouldDrawStale(loop.source) {
-                        description("Finished captions are omitted from this silent loop because they have not been reviewed for the step.")
+                        description(L10n.text("PlanUILoopNoCaptions"))
                     }
                     if let loopPlayback, loopReady == loopRequest {
                         StudioDemoKitPlayer(player: loopPlayback.player)
@@ -315,7 +352,7 @@ struct StudioDemoKitSheet: View {
                             .accessibilityHidden(true)
                     }
                     HStack {
-                        Button(loopReady == nil ? "Preview Loop" : "Replay Loop") {
+                        Button(loopReady == nil ? L10n.text("PlanUIPreviewLoop") : L10n.text("PlanUIReplayLoop")) {
                             loopPlayback?.player.pause()
                             if let loopPlayback, let request = loopReady, request == loopRequest {
                                 Task { try? await play(loopPlayback, loop: loop, request: request) }
@@ -324,12 +361,12 @@ struct StudioDemoKitSheet: View {
                             }
                         }
                         .disabled(loopRequest != nil && loopReady == nil && loopError == nil)
-                        Text("\((range.upperBound - range.lowerBound).formatted(.number.precision(.fractionLength(0...2)))) seconds, no sound")
+                        Text(L10n.format("PlanUISilentDuration", (range.upperBound - range.lowerBound).formatted(.number.precision(.fractionLength(0...2)))))
                             .foregroundStyle(.secondary)
                     }
                     if let loopError { description(loopError) }
                     else if loopReady != nil {
-                        Toggle("I reviewed this loop", isOn: $loopReviewed).toggleStyle(.checkbox)
+                        Toggle(L10n.text("PlanUILoopApproval"), isOn: $loopReviewed).toggleStyle(.checkbox)
                     }
                 }
             }
@@ -339,28 +376,28 @@ struct StudioDemoKitSheet: View {
     @ViewBuilder
     private var stillReview: some View {
         if snapshot.wouldDrawStaleCaptions {
-            description("Review the finished captions in Studio before choosing a still.")
+            description(L10n.text("PlanUIReviewBeforeStill"))
         } else if duration > 0 {
             if let stillImage, stillShown == frameRequest {
-                Image(stillImage, scale: 1, label: Text("Preview of the PNG exported from the final video"))
+                Image(stillImage, scale: 1, label: Text(L10n.text("PlanUIStillPreview")))
                     .resizable()
                     .scaledToFit()
                     .frame(maxHeight: 210)
             } else if let stillError {
                 HStack {
                     description(stillError)
-                    Button("Retry Preview") { stillAttempt = UUID() }
+                    Button(L10n.text("StudioLabelRetryPreview")) { stillAttempt = UUID() }
                 }
             } else {
-                ProgressView().controlSize(.small).accessibilityLabel("Loading final frame")
+                ProgressView().controlSize(.small).accessibilityLabel(L10n.text("PlanUILoadingFrame"))
             }
             HStack {
-                Slider(value: $stillTime, in: 0...duration) { Text("Frame time") }
+                Slider(value: $stillTime, in: 0...duration) { Text(L10n.text("PlanUIFrameTime")) }
                     .accessibilityValue(StudioPlanChapters.formatTime(stillTime))
                 Text(verbatim: StudioPlanChapters.formatTime(stillTime)).monospacedDigit().accessibilityHidden(true)
             }
-            description("The PNG uses the previewed frame with the final edits and redactions.")
-            Toggle("Use this frame", isOn: Binding(
+            description(L10n.text("PlanUIFrameHelp"))
+            Toggle(L10n.text("PlanUIUseFrame"), isOn: Binding(
                 get: { stillReviewed == frameRequest },
                 set: { stillReviewed = $0 && stillShown == frameRequest ? frameRequest : nil }
             ))
@@ -384,10 +421,25 @@ struct StudioDemoKitSheet: View {
         Text(text).font(.callout).foregroundStyle(.secondary)
     }
 
+    private func kitError(_ error: Error) -> String {
+        switch error.localizedDescription {
+        case "Choose a folder outside the Studio project.": return L10n.text("PlanUIOutside")
+        case "Could not prepare the PNG encoder.": return L10n.text("PlanUIPngPrepare")
+        case "Could not encode the PNG.": return L10n.text("PlanUIPngEncode")
+        default: return error.localizedDescription
+        }
+    }
+
+    private func reportFolderError(_ error: Error) {
+        let message = kitError(error)
+        folderError = message
+        AccessibilityAnnouncementService.shared.announce(message, priority: .high)
+    }
+
     private func chooseFolder() {
         let panel = NSOpenPanel()
-        panel.title = "Choose Demo Kit Folder"
-        panel.prompt = "Choose"
+        panel.title = L10n.text("PlanUIChooseKitFolder")
+        panel.prompt = L10n.text("PlanUIChoose")
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
@@ -400,8 +452,7 @@ struct StudioDemoKitSheet: View {
             folder = chosen
             folderError = nil
         } catch {
-            folderError = error.localizedDescription
-            AccessibilityAnnouncementService.shared.announce(error.localizedDescription, priority: .high)
+            reportFolderError(error)
         }
     }
 
@@ -480,12 +531,12 @@ struct StudioDemoKitSheet: View {
             loopReady = request
         } catch {
             guard !Task.isCancelled, loopRequest == request else { return }
-            loopError = "Could not preview this loop: \(error.localizedDescription)"
+            loopError = L10n.format("PlanUILoopError", error.localizedDescription)
         }
     }
 
     private func play(_ playback: StudioPlayback, loop: StudioDemoKitSnapshot.Loop, request: LoopRequest) async throws {
-        guard let range = loop.range else { throw StudioEditorInputError("This highlight needs new bounds.") }
+        guard let range = loop.range else { throw StudioEditorInputError(L10n.text("PlanUINewBounds")) }
         let player = playback.player
         player.isMuted = true
         player.currentItem?.forwardPlaybackEndTime = VideoEditorInput.time(range.upperBound)
@@ -493,7 +544,7 @@ struct StudioDemoKitSheet: View {
                                            toleranceBefore: .zero, toleranceAfter: .zero)
         try Task.checkCancellation()
         guard loopRequest == request else { throw CancellationError() }
-        guard positioned else { throw StudioEditorInputError("Could not position the loop preview.") }
+        guard positioned else { throw StudioEditorInputError(L10n.text("PlanUIPositionError")) }
         player.play()
     }
 
@@ -519,7 +570,7 @@ struct StudioDemoKitSheet: View {
             stillShown = request
         } catch {
             guard !Task.isCancelled, request == frameRequest else { return }
-            stillError = "Could not preview this frame: \(error.localizedDescription)"
+            stillError = L10n.format("PlanUIFrameError", error.localizedDescription)
         }
     }
 
@@ -552,14 +603,13 @@ struct StudioDemoKitSheet: View {
                 folderError = nil
             } catch {
                 self.folder = nil
-                folderError = error.localizedDescription
-                AccessibilityAnnouncementService.shared.announce(error.localizedDescription, priority: .high)
+                reportFolderError(error)
                 return
             }
             let validateCommit: @MainActor @Sendable () throws -> Void = { [viewModel] in
                 guard viewModel.demoKitSnapshot == rendered else { throw CancellationError() }
                 guard try viewModel.demoKitOutputFolder(folder) == outputFolder else {
-                    throw StudioEditorInputError("The Demo Kit folder changed. Choose it again before exporting.")
+                    throw StudioEditorInputError(L10n.text("PlanUIFolderChanged"))
                 }
             }
             for output in outputs {
@@ -580,10 +630,10 @@ struct StudioDemoKitSheet: View {
                         switch output {
                         case .subtitles: data = Data(StudioCaptionFiles.write(format, rendered.subtitles).utf8)
                         case .gif:
-                            guard let loop else { throw StudioEditorInputError("Choose and preview the loop again.") }
+                            guard let loop else { throw StudioEditorInputError(L10n.text("PlanUIReviewLoopAgain")) }
                             data = try await rendered.renderLoop(loop, limit: limit)
                         case .still:
-                            guard let image else { throw StudioEditorInputError("Preview the still again.") }
+                            guard let image else { throw StudioEditorInputError(L10n.text("PlanUIReviewStillAgain")) }
                             data = try await StudioDemoKitFiles.png(image)
                         case .chapters: data = Data((chapters + "\n").utf8)
                         case .movie: continue
@@ -592,14 +642,14 @@ struct StudioDemoKitSheet: View {
                         try StudioDemoKitFiles.write(data, to: target)
                     }
                     results[output] = .saved(target.url)
-                    AccessibilityAnnouncementService.shared.announce("\(output.title) saved.", priority: .medium)
+                    AccessibilityAnnouncementService.shared.announce(L10n.format("PlanUISavedAnnouncement", output.displayTitle), priority: .medium)
                 } catch {
                     if Task.isCancelled || error is CancellationError {
                         results[output] = nil
                         break
                     }
-                    results[output] = .failed(url, error.localizedDescription)
-                    AccessibilityAnnouncementService.shared.announce("\(output.title) could not be saved.", priority: .high)
+                    results[output] = .failed(url, kitError(error))
+                    AccessibilityAnnouncementService.shared.announce(L10n.format("PlanUIFailedAnnouncement", output.displayTitle), priority: .high)
                 }
             }
         }

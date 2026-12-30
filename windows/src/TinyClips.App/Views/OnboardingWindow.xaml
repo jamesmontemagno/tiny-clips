@@ -58,7 +58,7 @@
                     Width="96"
                     Height="96"
                     HorizontalAlignment="Center"
-                    AutomationProperties.Name="Tiny Clips app icon"
+                    x:Uid="WelcomeIcon"
                     Source="ms-appx:///Assets/AppIcon-512.png"
                     Stretch="Uniform" />
                 <TextBlock
@@ -72,40 +72,41 @@
                     HorizontalAlignment="Center"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Style="{StaticResource BodyTextBlockStyle}"
-                    Text="A tiny tray app for fast screenshots, screen recordings, and GIFs. Let's take a quick tour."
+                    x:Uid="WelcomeIntro"
                     TextAlignment="Center"
                     TextWrapping="Wrap" />
             </StackPanel>
 
             <!--  Step 1: How it works  -->
-            <StackPanel
+            <ScrollViewer
                 x:Name="Step1"
+                HorizontalScrollBarVisibility="Disabled"
+                VerticalScrollBarVisibility="Auto"
+                Visibility="Collapsed">
+            <StackPanel
                 MaxWidth="560"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"
-                Spacing="16"
-                Visibility="Collapsed">
+                Spacing="16">
                 <TextBlock
                     HorizontalAlignment="Center"
                     Style="{StaticResource TitleTextBlockStyle}"
-                    Text="Capture and create" />
+                    x:Uid="WelcomeCreate"
+                    TextWrapping="Wrap" />
                 <local:GuideRow
-                    Glyph="&#xE722;"
-                    Subtitle="Snap a region, window, or full screen to a PNG or JPEG."
-                    Title="Screenshot" />
+                    x:Uid="WelcomeCreateScreenshot"
+                    Glyph="&#xE722;" />
                 <local:GuideRow
-                    Glyph="&#xE714;"
-                    Subtitle="Record your screen to a shareable MP4 video."
-                    Title="Video" />
+                    x:Uid="WelcomeCreateVideo"
+                    Glyph="&#xE714;" />
                 <local:GuideRow
-                    Glyph="&#xE786;"
-                    Subtitle="Capture a short looping GIF, great for chats and issues."
-                    Title="GIF" />
+                    x:Uid="WelcomeCreateGif"
+                    Glyph="&#xE786;" />
                 <local:GuideRow
-                    Glyph="&#xE8D4;"
-                    Subtitle="Choose Studio from the tray to record now or plan a video segment by segment, record your screen and optional camera separately, edit the project, and export an MP4."
-                    Title="Studio Mode" />
+                    x:Uid="WelcomeCreateStudio"
+                    Glyph="&#xE8D4;" />
             </StackPanel>
+            </ScrollViewer>
 
             <!--  Step 2: Preferences  -->
             <ScrollViewer
@@ -117,22 +118,22 @@
                 <TextBlock
                     HorizontalAlignment="Center"
                     Style="{StaticResource TitleTextBlockStyle}"
-                    Text="Make it yours"
+                    x:Uid="WelcomePreferences"
                     TextAlignment="Center"
                     TextWrapping="Wrap" />
                 <TextBlock
                     HorizontalAlignment="Center"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Style="{StaticResource BodyTextBlockStyle}"
-                    Text="Changes apply as you make them. You can change these later in Settings."
+                    x:Uid="WelcomeChanges"
                     TextAlignment="Center"
                     TextWrapping="Wrap" />
                 <controls:SettingsCard
-                    Header="Launch at login"
+                    x:Uid="WelcomeLogin"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE7E8;}">
                     <controls:SettingsCard.Description>
                         <StackPanel>
-                            <TextBlock Text="Start Tiny Clips when I sign in to Windows." TextWrapping="Wrap" />
+                            <TextBlock x:Uid="WelcomeLoginDetail" TextWrapping="Wrap" />
                             <TextBlock
                                 Margin="0,4,0,0"
                                 Foreground="{ThemeResource SystemFillColorCautionBrush}"
@@ -143,44 +144,37 @@
                     </controls:SettingsCard.Description>
                     <ToggleSwitch
                         AutomationProperties.AutomationId="OnboardingLaunchAtLoginToggle"
-                        AutomationProperties.HelpText="Start Tiny Clips when you sign in to Windows."
-                        AutomationProperties.Name="Launch at login"
+                        x:Uid="WelcomeLoginToggle"
                         IsEnabled="{x:Bind ViewModel.CanChangeLaunchAtLogin, Mode=OneWay}"
                         IsOn="{x:Bind ViewModel.LaunchAtLogin, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <controls:SettingsCard
-                    Header="Save screenshots to disk"
-                    Description="Keep each screenshot in your screenshot folder."
+                    x:Uid="WelcomeSave"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE74E;}">
                     <ToggleSwitch
                         x:Name="OnboardingSaveScreenshotToDiskToggle"
                         AutomationProperties.AutomationId="OnboardingSaveScreenshotToDiskToggle"
-                        AutomationProperties.HelpText="At least one screenshot option must stay on."
-                        AutomationProperties.Name="Save screenshots to disk"
+                        x:Uid="WelcomeSaveToggle"
                         IsOn="{x:Bind ViewModel.SaveScreenshotToDisk, Mode=OneWay}"
                         Toggled="OnScreenshotOutputToggled" />
                 </controls:SettingsCard>
                 <controls:SettingsCard
-                    Header="Copy screenshots to clipboard"
-                    Description="Paste your screenshot straight into a chat or document."
+                    x:Uid="WelcomeCopy"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE8C8;}">
                     <ToggleSwitch
                         x:Name="OnboardingCopyScreenshotToggle"
                         AutomationProperties.AutomationId="OnboardingCopyScreenshotToggle"
-                        AutomationProperties.HelpText="At least one screenshot option must stay on."
-                        AutomationProperties.Name="Copy screenshots to clipboard"
+                        x:Uid="WelcomeCopyToggle"
                         IsOn="{x:Bind ViewModel.CopyScreenshotToClipboard, Mode=OneWay}"
                         Toggled="OnScreenshotOutputToggled" />
                 </controls:SettingsCard>
                 <controls:SettingsCard
-                    Header="Open screenshot editor"
-                    Description="Annotate or crop after capturing. Turn off for fewer interruptions."
+                    x:Uid="WelcomeEditor"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE70F;}">
                     <ToggleSwitch
                         x:Name="OnboardingShowScreenshotEditorToggle"
                         AutomationProperties.AutomationId="OnboardingShowScreenshotEditorToggle"
-                        AutomationProperties.HelpText="At least one screenshot option must stay on."
-                        AutomationProperties.Name="Open screenshot editor after capture"
+                        x:Uid="WelcomeEditorToggle"
                         IsOn="{x:Bind ViewModel.ShowScreenshotEditor, Mode=OneWay}"
                         Toggled="OnScreenshotOutputToggled" />
                 </controls:SettingsCard>
@@ -193,27 +187,24 @@
                     IsOpen="{x:Bind ViewModel.HasScreenshotOutputWarning, Mode=OneWay}"
                     Message="{x:Bind ViewModel.ScreenshotOutputExplanation, Mode=OneWay}"
                     Severity="Warning"
-                    Title="Keep at least one screenshot option on" />
+                    x:Uid="WelcomeOutputWarning" />
                 <controls:SettingsCard
-                    Header="Recording countdown"
-                    Description="Get ready before recording video or GIF."
+                    x:Uid="WelcomeCountdown"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE916;}">
                     <ToggleSwitch
-                        AutomationProperties.Name="Countdown before video and GIF recording"
-                        AutomationProperties.HelpText="Custom means video and GIF have different saved settings."
+                        x:Uid="WelcomeCountdownToggle"
                         OffContent="{x:Bind ViewModel.RecordingCountdownOffContent, Mode=OneWay}"
                         IsOn="{x:Bind ViewModel.RecordingCountdown, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <controls:SettingsCard
-                    Header="Notify after saving"
-                    Description="Confirm when your capture has been saved."
+                    x:Uid="WelcomeNotify"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE7F4;}">
                     <ToggleSwitch
-                        AutomationProperties.Name="Notify after saving"
+                        x:Uid="WelcomeNotifyToggle"
                         IsOn="{x:Bind ViewModel.ShowSaveNotifications, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <TextBlock x:Name="NotificationStatus" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" />
-                <HyperlinkButton Content="Windows notification settings" Click="OnNotificationSettingsClicked" />
+                <HyperlinkButton x:Uid="WelcomeNotificationSettings" Click="OnNotificationSettingsClicked" />
             </StackPanel>
             </ScrollViewer>
 
@@ -224,11 +215,11 @@
                 HorizontalScrollBarVisibility="Disabled"
                 Visibility="Collapsed">
                 <StackPanel MaxWidth="560" Spacing="12" Padding="0,8">
-                    <TextBlock Text="Your capture shortcuts" Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap" />
-                    <TextBlock Text="Only Screenshot has a shortcut by default. Add optional Video, Studio, and GIF shortcuts here. These work system-wide; Record video makes an ordinary recording, while Studio recording keeps editable layers and opens Studio." TextWrapping="Wrap" />
+                    <TextBlock x:Uid="WelcomeShortcuts" Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap" />
+                    <TextBlock x:Uid="WelcomeShortcutIntro" TextWrapping="Wrap" />
                     <StackPanel x:Name="ShortcutRows" Spacing="8" />
                     <InfoBar x:Name="ShortcutStatus" IsOpen="False" AutomationProperties.LiveSetting="Polite" />
-                    <TextBlock Text="Stop with the floating Stop button. More shortcuts, including an optional Stop recording shortcut, are in Settings → Keyboard Shortcuts. Changes already made remain if you skip setup." TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" />
+                    <TextBlock x:Uid="WelcomeStopHint" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" />
                 </StackPanel>
             </ScrollViewer>
 
@@ -246,7 +237,8 @@
                 <TextBlock
                     HorizontalAlignment="Center"
                     Style="{StaticResource TitleTextBlockStyle}"
-                    Text="You're all set" />
+                    x:Uid="WelcomeReady"
+                    TextWrapping="Wrap" />
                 <Border
                     Padding="16,12"
                     Margin="0,8,0,0"
@@ -254,7 +246,7 @@
                     BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="12"
-                    AutomationProperties.Name="Windows taskbar illustration. Tiny Clips is in the system tray near the clock."
+                    x:Uid="WelcomeTrayIllustration"
                     AutomationProperties.AccessibilityView="Content">
                     <Grid ColumnSpacing="16" AutomationProperties.AccessibilityView="Raw">
                         <Grid.ColumnDefinitions>
@@ -264,7 +256,8 @@
                         <TextBlock
                             VerticalAlignment="Center"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="Taskbar" />
+                            x:Uid="WelcomeTaskbar"
+                            TextWrapping="Wrap" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12">
                             <FontIcon FontSize="14" Glyph="&#xE70E;" />
                             <Border
@@ -282,13 +275,13 @@
                     HorizontalAlignment="Center"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Style="{StaticResource BodyTextBlockStyle}"
-                    Text="Click Tiny Clips in the taskbar's system tray, near the clock, to start a capture. If it's hidden, open the up arrow."
+                    x:Uid="WelcomeTrayHint"
                     TextAlignment="Center"
                     TextWrapping="Wrap" />
                 <TextBlock
                     HorizontalAlignment="Center"
                     Style="{StaticResource SubtitleTextBlockStyle}"
-                    Text="Or use a key binding"
+                    x:Uid="WelcomeAlternative"
                     TextWrapping="Wrap" />
                 <Border Style="{StaticResource SettingCardStyle}">
                     <StackPanel Spacing="8">
@@ -297,7 +290,7 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock VerticalAlignment="Center" Text="Screenshot" />
+                            <TextBlock VerticalAlignment="Center" x:Uid="WelcomeScreenshot" TextWrapping="Wrap" />
                             <TextBlock
                                 x:Name="ScreenshotShortcut"
                                 Grid.Column="1"
@@ -308,7 +301,7 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock VerticalAlignment="Center" Text="Record video" />
+                            <TextBlock VerticalAlignment="Center" x:Uid="WelcomeVideo" TextWrapping="Wrap" />
                             <TextBlock
                                 x:Name="VideoShortcut"
                                 Grid.Column="1"
@@ -319,7 +312,7 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock VerticalAlignment="Center" Text="Studio recording" />
+                            <TextBlock VerticalAlignment="Center" x:Uid="WelcomeStudio" TextWrapping="Wrap" />
                             <TextBlock
                                 x:Name="StudioRecordingShortcut"
                                 Grid.Column="1"
@@ -330,7 +323,7 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock VerticalAlignment="Center" Text="Record GIF" />
+                            <TextBlock VerticalAlignment="Center" x:Uid="WelcomeGif" TextWrapping="Wrap" />
                             <TextBlock
                                 x:Name="GifShortcut"
                                 Grid.Column="1"
@@ -359,16 +352,15 @@
                 <Button
                     x:Name="SkipButton"
                     AutomationProperties.AutomationId="OnboardingSkipButton"
-                    AutomationProperties.HelpText="Close setup and keep changes already made"
+                    x:Uid="WelcomeSkip"
                     Background="Transparent"
                     BorderThickness="0"
-                    Click="OnSkipClicked"
-                    Content="Skip" />
+                    Click="OnSkipClicked" />
                 <Button
                     x:Name="BackButton"
                     AutomationProperties.AutomationId="OnboardingBackButton"
                     Click="OnBackClicked"
-                    Content="Back"
+                    x:Uid="WelcomeBack"
                     Visibility="Collapsed" />
             </StackPanel>
 
@@ -410,7 +402,6 @@
                 Grid.Column="2"
                 AutomationProperties.AutomationId="OnboardingNextButton"
                 Click="OnNextClicked"
-                Content="Next"
                 Style="{StaticResource AccentButtonStyle}" />
         </Grid>
     </Grid>

@@ -183,8 +183,8 @@ enum WindowPickerHitTesting {
 
 @MainActor
 private class WindowSelectorController {
-    private static let windowInstructions = "Choose a window to capture. Press Tab to move between windows, Return to capture, or Escape to cancel."
-    private static let areaInstructions = "Choose a window area. Visible overlays inside its fixed display-clipped bounds are included. Press Tab to move between windows, Return to select, or Escape to cancel."
+    private static let windowInstructions = L10n.text("PickerWindowInstructions")
+    private static let areaInstructions = L10n.text("PickerAreaInstructions")
 
     private var overlayWindows: [(window: NSWindow, screen: NSScreen)] = []
     private let scWindows: [SCWindow]
@@ -233,7 +233,7 @@ private class WindowSelectorController {
             window.ignoresMouseEvents = false
             window.acceptsMouseMovedEvents = true
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            window.setAccessibilityLabel("Choose a window to capture")
+            window.setAccessibilityLabel(L10n.text("PickerChooseWindow"))
 
             let view = WindowSelectionView(frame: NSRect(origin: .zero, size: screen.frame.size))
             if let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
@@ -241,10 +241,10 @@ private class WindowSelectorController {
                 view.frozenImage = NSImage(cgImage: frame.image, size: screen.frame.size)
             }
             view.hintText = scWindows.isEmpty
-                ? "No windows to capture · Esc to cancel"
+                ? L10n.text("PickerNoWindows")
                 : selectArea
-                    ? "Window area · includes visible overlays · Tab to cycle · Esc to cancel"
-                    : "Click a window to capture · Tab to cycle · Esc to cancel"
+                    ? L10n.text("PickerAreaShortcuts")
+                    : L10n.text("PickerWindowShortcuts")
             view.isWindowAreaPicker = selectArea
             view.onMouseMoved = { [weak self] in
                 self?.updateHoveredWindow(at: NSEvent.mouseLocation)
@@ -282,7 +282,9 @@ private class WindowSelectorController {
             NSApp.activate()
             self.overlayWindows.first?.window.makeKeyAndOrderFront(nil)
             AccessibilityAnnouncementService.shared.announce(
-                self.selectArea ? WindowSelectorController.areaInstructions : WindowSelectorController.windowInstructions,
+                self.scWindows.isEmpty
+                    ? L10n.text("PickerNoWindows")
+                    : self.selectArea ? WindowSelectorController.areaInstructions : WindowSelectorController.windowInstructions,
                 priority: .high
             )
         }
@@ -397,10 +399,13 @@ private class WindowSelectorController {
         let size = area.map {
             WindowPickerHitTesting.pixelSizeText(for: $0.clippedFrame, scale: screen.backingScaleFactor)
         } ?? WindowPickerHitTesting.pixelSizeText(for: window.frame, scale: pixelScale(for: window))
-        let areaPrefix = area == nil ? "" : "Window area · "
-        let clipping = area?.wasClipped == true ? " · clipped to display" : ""
-        let detail = appName.isEmpty || appName == title ? size : "\(appName) · \(size)"
-        return WindowPickerLabel(icon: icon(for: window), title: title, detail: "\(areaPrefix)\(detail)\(clipping)")
+        var detail = appName.isEmpty || appName == title ? size : "\(appName) · \(size)"
+        if let area {
+            detail = area.wasClipped
+                ? L10n.format("PickerClippedAreaDetail", detail)
+                : L10n.format("PickerAreaDetail", detail)
+        }
+        return WindowPickerLabel(icon: icon(for: window), title: title, detail: detail)
     }
 
     /// The scale the window will actually be captured at, so the label matches the saved image
@@ -418,18 +423,18 @@ private class WindowSelectorController {
         let appName = window.owningApplication?.applicationName ?? ""
         let title = window.title.flatMap { $0.isEmpty ? nil : $0 } ?? appName
         guard selectArea else {
-            return appName.isEmpty || appName == title ? title : "\(title), \(appName)"
+            return appName.isEmpty || appName == title ? title : L10n.format("PickerWindowDetails", title, appName)
         }
         let appKitFrame = scFrameToAppKit(window.frame)
         guard let area = CaptureCoordinateMath.windowAreaGeometry(
             windowFrame: appKitFrame,
             displayFrames: overlayWindows.map { $0.screen.frame }
         ), overlayWindows.indices.contains(area.displayIndex) else {
-            return "\(title), no visible area on a display"
+            return L10n.format("PickerNoVisibleArea", title)
         }
         let display = overlayWindows[area.displayIndex].screen
         let size = WindowPickerHitTesting.pixelSizeText(for: area.clippedFrame, scale: display.backingScaleFactor)
-        return "Window area for \(title), \(size), fixed; visible overlays are included"
+        return L10n.format("PickerAreaDescription", title, size)
     }
 
     private func icon(for window: SCWindow) -> NSImage? {
@@ -513,15 +518,15 @@ private class WindowSelectionView: NSView {
 
     override func accessibilityLabel() -> String? {
         if let label {
-            return "\(label.title), \(label.detail)"
+            return L10n.format("PickerWindowDetails", label.title, label.detail)
         }
-        return "Choose a window to capture"
+        return L10n.text("PickerChooseWindow")
     }
 
     override func accessibilityHelp() -> String? {
         isWindowAreaPicker
-            ? "Captures visible content inside the fixed, display-clipped bounds, including unrelated overlays. The area does not follow the window."
-            : "Select a window. Separate dialogs or menus may be omitted."
+            ? L10n.text("PickerAreaHelp")
+            : L10n.text("PickerWindowHelp")
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -638,17 +643,24 @@ private class WindowSelectionView: NSView {
 
     private func drawHint() {
         guard !hintText.isEmpty else { return }
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
         let text = NSAttributedString(string: hintText, attributes: [
             .font: NSFont.systemFont(ofSize: 13, weight: .medium),
             .foregroundColor: NSColor.white,
+            .paragraphStyle: paragraph,
         ])
-        let textSize = text.size()
+        let textSize = text.boundingRect(
+            with: NSSize(width: max(1, bounds.width - 32 - 2 * Self.edgeMargin), height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading]
+        ).integral.size
         let size = NSSize(width: textSize.width + 32, height: textSize.height + 16)
         let rect = NSRect(x: bounds.midX - size.width / 2, y: bounds.minY + 48, width: size.width, height: size.height)
-        let pill = NSBezierPath(roundedRect: rect, xRadius: size.height / 2, yRadius: size.height / 2)
+        let radius = min(size.height / 2, 16)
+        let pill = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
         NSColor(white: 0.1, alpha: 0.8).setFill()
         pill.fill()
-        text.draw(at: NSPoint(x: rect.minX + 16, y: rect.minY + 8))
+        text.draw(with: rect.insetBy(dx: 16, dy: 8), options: [.usesLineFragmentOrigin, .usesFontLeading])
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -697,7 +709,7 @@ enum WindowPickerCursor {
 
     private static func makeCameraCursor() -> NSCursor {
         let config = NSImage.SymbolConfiguration(pointSize: 22, weight: .regular)
-        guard let symbol = NSImage(systemSymbolName: "camera.fill", accessibilityDescription: "Capture window")?
+        guard let symbol = NSImage(systemSymbolName: "camera.fill", accessibilityDescription: L10n.text("PickerCaptureWindowLabel"))?
             .withSymbolConfiguration(config) else {
             return .crosshair
         }

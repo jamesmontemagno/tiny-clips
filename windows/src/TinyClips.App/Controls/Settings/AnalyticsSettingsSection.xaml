@@ -48,7 +48,7 @@
             Margin="4,8,0,4"
             AutomationProperties.HeadingLevel="Level1"
             Style="{StaticResource SubtitleTextBlockStyle}"
-            Text="Capture Stats" />
+            x:Uid="ExtraPrefStats" />
 
         <InfoBar
             IsOpen="{x:Bind sections:AnalyticsSettingsSection.HasError(ViewModel.AnalyticsLoadError), Mode=OneWay}"
@@ -59,7 +59,7 @@
         <TextBlock
             Margin="4,4,0,0"
             Style="{StaticResource BodyStrongTextBlockStyle}"
-            Text="Capture history" />
+            x:Uid="ExtraPrefHistory" />
 
         <Border Style="{StaticResource SettingCardStyle}">
             <StackPanel Spacing="16">
@@ -69,22 +69,22 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel VerticalAlignment="Center">
-                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Daily captures" />
+                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" x:Uid="ExtraPrefDaily" />
                         <TextBlock
                             Style="{StaticResource CaptionTextBlockStyle}"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="Screenshots, videos, and GIFs taken on this device."
+                            x:Uid="ExtraPrefDailyDetail"
                             TextWrapping="Wrap" />
                     </StackPanel>
                     <ComboBox
                         Grid.Column="1"
-                        Width="150"
+                        MinWidth="150"
                         VerticalAlignment="Center"
                         AutomationProperties.AutomationId="AnalyticsRangeComboBox"
-                        AutomationProperties.Name="Capture stats time range"
+                        x:Uid="ExtraPrefRange"
                         SelectedIndex="{x:Bind ViewModel.AnalyticsRangeIndex, Mode=TwoWay}">
-                        <ComboBoxItem Content="Last 7 days" />
-                        <ComboBoxItem Content="Last 30 days" />
+                        <ComboBoxItem x:Uid="ExtraPrefWeek" />
+                        <ComboBoxItem x:Uid="ExtraPrefMonth" />
                     </ComboBox>
                 </Grid>
 
@@ -97,7 +97,7 @@
                             Background="{ThemeResource AccentFillColorDefaultBrush}" />
                         <CheckBox
                             AutomationProperties.AutomationId="ShowScreenshotsInChartCheckBox"
-                            Content="Screenshots"
+                            x:Uid="ExtraPrefShotsFilter"
                             IsChecked="{x:Bind ViewModel.ShowScreenshotsInChart, Mode=TwoWay}" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Spacing="8">
@@ -108,7 +108,7 @@
                             Background="{ThemeResource SystemFillColorCriticalBrush}" />
                         <CheckBox
                             AutomationProperties.AutomationId="ShowVideosInChartCheckBox"
-                            Content="Videos"
+                            x:Uid="ExtraPrefVideosFilter"
                             IsChecked="{x:Bind ViewModel.ShowVideosInChart, Mode=TwoWay}" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Spacing="8">
@@ -119,7 +119,7 @@
                             Background="{ThemeResource SystemFillColorSuccessBrush}" />
                         <CheckBox
                             AutomationProperties.AutomationId="ShowGifsInChartCheckBox"
-                            Content="GIFs"
+                            x:Uid="ExtraPrefGifsFilter"
                             IsChecked="{x:Bind ViewModel.ShowGifsInChart, Mode=TwoWay}" />
                     </StackPanel>
                 </StackPanel>
@@ -132,8 +132,7 @@
                 <sections:AnalyticsChart
                     Style="{StaticResource AnalyticsChartStyle}"
                     AutomationProperties.AutomationId="DailyCapturesChart"
-                    AutomationProperties.Name="Daily captures"
-                    AutomationProperties.HelpText="Select a bar for details. Use Left and Right arrows, Home, or End to explore days."
+                    x:Uid="ExtraPrefDaysChart"
                     ItemsSource="{x:Bind ViewModel.AnalyticsDays, Mode=OneWay}"
                     SelectedItem="{x:Bind ViewModel.SelectedAnalyticsDay, Mode=TwoWay}">
                     <sections:AnalyticsChart.ItemTemplate>
@@ -186,19 +185,19 @@
                 <TextBlock
                     Style="{StaticResource CaptionTextBlockStyle}"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="Select a bar for details, or use the arrow keys while the chart is focused. Type filters change the chart only; totals and details include all types."
+                    x:Uid="ExtraPrefChartHelp"
                     TextWrapping="Wrap" />
 
                 <TextBlock
                     Style="{StaticResource CaptionTextBlockStyle}"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="Daily history stays on this device for 30 days. Lifetime and hourly totals are kept until reset."
+                    x:Uid="ExtraPrefStatsFooter"
                     TextWrapping="Wrap" />
 
                 <TextBlock
                     Style="{StaticResource CaptionTextBlockStyle}"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="No captures yet for this range. Take a screenshot, video, or GIF to start the chart."
+                    x:Uid="ExtraPrefStartChart"
                     TextWrapping="Wrap"
                     Visibility="{x:Bind ViewModel.AnalyticsEmptyStateVisibility, Mode=OneWay}" />
             </StackPanel>
@@ -207,7 +206,7 @@
         <TextBlock
             Margin="4,16,0,0"
             Style="{StaticResource BodyStrongTextBlockStyle}"
-            Text="Totals" />
+            x:Uid="ExtraPrefTotals" />
 
         <Grid ColumnSpacing="12">
             <Grid.ColumnDefinitions>
@@ -224,7 +223,7 @@
                 CornerRadius="8"
                 Padding="12">
                 <StackPanel Spacing="4">
-                    <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="Screenshots" />
+                    <TextBlock Style="{StaticResource CaptionTextBlockStyle}" x:Uid="ExtraPrefShotsTotal" TextWrapping="Wrap" />
                     <TextBlock
                         Style="{StaticResource TitleTextBlockStyle}"
                         Text="{x:Bind ViewModel.AnalyticsScreenshotTotal, Mode=OneWay}" />
@@ -239,7 +238,7 @@
                 CornerRadius="8"
                 Padding="12">
                 <StackPanel Spacing="4">
-                    <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="Videos" />
+                    <TextBlock Style="{StaticResource CaptionTextBlockStyle}" x:Uid="ExtraPrefVideosTotal" />
                     <TextBlock
                         Style="{StaticResource TitleTextBlockStyle}"
                         Text="{x:Bind ViewModel.AnalyticsVideoTotal, Mode=OneWay}" />
@@ -254,7 +253,7 @@
                 CornerRadius="8"
                 Padding="12">
                 <StackPanel Spacing="4">
-                    <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="GIFs" />
+                    <TextBlock Style="{StaticResource CaptionTextBlockStyle}" x:Uid="ExtraPrefGifsTotal" />
                     <TextBlock
                         Style="{StaticResource TitleTextBlockStyle}"
                         Text="{x:Bind ViewModel.AnalyticsGifTotal, Mode=OneWay}" />
@@ -265,7 +264,7 @@
         <TextBlock
             Margin="4,16,0,0"
             Style="{StaticResource BodyStrongTextBlockStyle}"
-            Text="Lifetime totals" />
+            x:Uid="ExtraPrefLifetime" />
 
         <Border Style="{StaticResource SettingCardStyle}">
             <StackPanel Spacing="12">
@@ -284,7 +283,7 @@
                         CornerRadius="8"
                         Padding="12">
                         <StackPanel Spacing="4">
-                            <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="Screenshots" />
+                            <TextBlock Style="{StaticResource CaptionTextBlockStyle}" x:Uid="ExtraPrefShotsTotal" TextWrapping="Wrap" />
                             <TextBlock
                                 Style="{StaticResource TitleTextBlockStyle}"
                                 Text="{x:Bind ViewModel.LifetimeScreenshotTotal, Mode=OneWay}" />
@@ -299,7 +298,7 @@
                         CornerRadius="8"
                         Padding="12">
                         <StackPanel Spacing="4">
-                            <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="Videos" />
+                            <TextBlock Style="{StaticResource CaptionTextBlockStyle}" x:Uid="ExtraPrefVideosTotal" />
                             <TextBlock
                                 Style="{StaticResource TitleTextBlockStyle}"
                                 Text="{x:Bind ViewModel.LifetimeVideoTotal, Mode=OneWay}" />
@@ -314,7 +313,7 @@
                         CornerRadius="8"
                         Padding="12">
                         <StackPanel Spacing="4">
-                            <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="GIFs" />
+                            <TextBlock Style="{StaticResource CaptionTextBlockStyle}" x:Uid="ExtraPrefGifsTotal" />
                             <TextBlock
                                 Style="{StaticResource TitleTextBlockStyle}"
                                 Text="{x:Bind ViewModel.LifetimeGifTotal, Mode=OneWay}" />
@@ -324,17 +323,16 @@
 
                 <TextBlock
                     Style="{StaticResource CaptionTextBlockStyle}"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}">
-                    <Run Text="{x:Bind ViewModel.LifetimeCaptureTotal, Mode=OneWay}" />
-                    <Run Text="captures since you started using Tiny Clips." />
-                </TextBlock>
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextWrapping="Wrap"
+                    Text="{x:Bind sections:AnalyticsSettingsSection.LifetimeLabel(ViewModel.LifetimeCaptureTotal), Mode=OneWay}" />
             </StackPanel>
         </Border>
 
         <TextBlock
             Margin="4,16,0,0"
             Style="{StaticResource BodyStrongTextBlockStyle}"
-            Text="Insights" />
+            x:Uid="ExtraPrefInsights" />
 
         <Border Style="{StaticResource SettingCardStyle}">
             <StackPanel Spacing="16">
@@ -342,15 +340,14 @@
                     <TextBlock
                         Style="{StaticResource CaptionTextBlockStyle}"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="Busiest day (selected range)" />
+                        x:Uid="ExtraPrefBusiestRange" />
                     <TextBlock
                         Style="{StaticResource BodyStrongTextBlockStyle}"
                         Text="{x:Bind ViewModel.BusiestWeekdayLabel, Mode=OneWay}" />
                     <sections:AnalyticsChart
                         Style="{StaticResource AnalyticsChartStyle}"
                         AutomationProperties.AutomationId="WeekdayCapturesChart"
-                        AutomationProperties.Name="Captures by weekday for the selected range"
-                        AutomationProperties.HelpText="Select a bar for details. Use Left and Right arrows, Home, or End to explore weekdays."
+                        x:Uid="ExtraPrefWeekChart"
                         ItemsSource="{x:Bind ViewModel.WeekdayBreakdown, Mode=OneWay}"
                         SelectedItem="{x:Bind ViewModel.SelectedWeekday, Mode=TwoWay}">
                         <sections:AnalyticsChart.ItemTemplate>
@@ -394,15 +391,14 @@
                     <TextBlock
                         Style="{StaticResource CaptionTextBlockStyle}"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="Most active hour (all-time)" />
+                        x:Uid="ExtraPrefActiveHour" />
                     <TextBlock
                         Style="{StaticResource BodyStrongTextBlockStyle}"
                         Text="{x:Bind ViewModel.MostActiveHourLabel, Mode=OneWay}" />
                     <sections:AnalyticsChart
                         Style="{StaticResource AnalyticsChartStyle}"
                         AutomationProperties.AutomationId="HourlyCapturesChart"
-                        AutomationProperties.Name="All-time captures by local hour"
-                        AutomationProperties.HelpText="Select a bar for details. Use Left and Right arrows, Home, or End to explore hours."
+                        x:Uid="ExtraPrefHourChart"
                         ItemsSource="{x:Bind ViewModel.HourlyBreakdown, Mode=OneWay}"
                         SelectedItem="{x:Bind ViewModel.SelectedHour, Mode=TwoWay}">
                         <sections:AnalyticsChart.ItemTemplate>
@@ -444,7 +440,7 @@
                         Margin="4,4,4,0"
                         Style="{StaticResource CaptionTextBlockStyle}"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="Hours in local time (00-23). Includes all capture types, all-time."
+                        x:Uid="ExtraPrefHoursDetail"
                         TextWrapping="Wrap" />
                 </StackPanel>
             </StackPanel>
@@ -453,23 +449,22 @@
         <TextBlock
             Margin="4,16,0,0"
             Style="{StaticResource BodyStrongTextBlockStyle}"
-            Text="Share" />
+            x:Uid="ExtraPrefShare" />
 
         <controls:SettingsCard
-            Description="Copy or share a quick text summary of your capture activity for the selected range."
-            Header="Share stats"
+            x:Name="ExtraPrefShareSummary"
+            x:Uid="ExtraPrefShareSummary"
             HeaderIcon="{ui:FontIcon Glyph=&#xE72D;}">
             <StackPanel Orientation="Horizontal" Spacing="8">
                 <Button
                     x:Name="CopyAnalyticsSummaryButton"
                     AutomationProperties.AutomationId="CopyAnalyticsSummaryButton"
                     Click="OnCopyAnalyticsSummary"
-                    Content="Copy summary" />
+                    x:Uid="ExtraPrefCopySummary" />
                 <Button
                     AutomationProperties.AutomationId="ShareAnalyticsSummaryButton"
-                    AutomationProperties.Name="Share capture stats summary"
-                    Click="OnShareAnalyticsSummary"
-                    Content="Share" />
+                    x:Uid="ExtraPrefShareButton"
+                    Click="OnShareAnalyticsSummary" />
             </StackPanel>
         </controls:SettingsCard>
 
@@ -478,7 +473,7 @@
             HorizontalAlignment="Left"
             AutomationProperties.AutomationId="ResetAnalyticsButton"
             Click="OnResetAnalytics"
-            Content="Reset capture stats…" />
+            x:Uid="ExtraPrefResetStats" />
         </StackPanel>
     </Border>
 </UserControl>

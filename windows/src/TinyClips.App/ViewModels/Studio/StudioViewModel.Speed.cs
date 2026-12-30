@@ -1,12 +1,9 @@
-using System.Globalization;
 using TinyClips.Core.Studio;
-using TinyClips.Core.Studio.Editing;
 
 namespace TinyClips.App.ViewModels.Studio;
 
 // The values behind the speed lane and the Speed panel of the inspector. A speed change is
-// selected in place of a zoom or a cut, never with one. What an edit does is decided in the
-// session, and what is said about it in StudioEditorText.
+// selected in place of a zoom or a cut, never with one.
 public sealed partial class StudioViewModel
 {
     private const string SpeedActivityId = "StudioSpeed";
@@ -72,33 +69,28 @@ public sealed partial class StudioViewModel
             var count = SpeedChanges.Count;
             if (SelectedSpeedIndex is { } index)
             {
-                return StudioEditorText.GetSpeedPositionText(index, count);
+                return AppText.Format("DetailVMSpeedPosition", index + 1, count);
             }
 
-            return count switch
-            {
-                0 => "No speed changes yet",
-                1 => "1 speed change",
-                _ => string.Create(CultureInfo.InvariantCulture, $"{count} speed changes"),
-            };
+            return count == 0 ? AppText.Get("DetailVMNoSpeeds") : AppText.Count("DetailVMSpeeds", count);
         }
     }
 
     /// <summary>When the selected speed change starts and ends. Empty without one.</summary>
     public string SpeedSelectionDetail =>
-        SelectedSpeed is { } speed ? StudioEditorText.GetSpeedRangeText(speed) : string.Empty;
+        SelectedSpeed is { } speed ? SecondsRangeText(speed.Start, speed.End) : string.Empty;
 
     public bool HasSpeedSelectionDetail => HasSelectedSpeed;
 
     /// <summary>True when there are speed changes and none is selected: the panel then says how to select one.</summary>
     public bool IsSpeedHintVisible => SpeedChanges.Count > 0 && !HasSelectedSpeed;
 
-    public string SpeedHint => StudioEditorText.SelectSpeedHint;
+    public string SpeedHint => AppText.Get("DetailVMSpeedHint");
 
     /// <summary>True for an open recording without speed changes: the panel then says how to add the first one.</summary>
     public bool IsSpeedEmptyHintVisible => IsReady && SpeedChanges.Count == 0;
 
-    public string SpeedEmptyHint => "Press R or Add speed change to play two seconds twice as fast from the playhead.";
+    public string SpeedEmptyHint => AppText.Get("DetailVMSpeedEmpty");
 
     // The selected speed change
 
@@ -110,32 +102,52 @@ public sealed partial class StudioViewModel
             if (SelectedSpeedIndex is { } index && IsRequest(value, SpeedRate)
                 && _session.SetSpeedRate(index, value).Changed)
             {
-                Announce(StudioEditorText.GetSpeedRateName(SpeedRate), "StudioSpeedRate", StudioAnnouncementKind.Completed);
+                Announce(SpeedRateName(SpeedRate), "StudioSpeedRate", StudioAnnouncementKind.Completed);
             }
 
             ResyncIfDifferent(value, SpeedRate);
         }
     }
 
-    public string SpeedRateText => StudioEditorText.GetSpeedRateText(SpeedRate);
+    private static double PlaybackRate(double rate) => double.IsFinite(rate) && rate > 0
+        ? Math.Clamp(rate, StudioTimeMap.SlowestRate, StudioTimeMap.FastestRate) : 1;
 
-    public string SpeedStartText => StudioEditorModel.GetSecondsText(SelectedSpeed?.Start ?? 0);
+    private static string SpeedRateName(double rate) => PlaybackRate(rate) switch
+    {
+        0.25 => AppText.Get("DetailVMQuarterSpeed"),
+        0.5 => AppText.Get("DetailVMHalfSpeed"),
+        1 => AppText.Get("DetailVMNormalSpeed"),
+        1.5 => AppText.Get("DetailVMOneAndHalfSpeed"),
+        2 => AppText.Get("DetailVMDoubleSpeed"),
+        var played => AppText.Format("DetailVMSpeedTimes", played),
+    };
 
-    public string SpeedStartAccessibleName => $"Start {SpeedStartText}";
+    public string SpeedRateText => $"{PlaybackRate(SpeedRate):0.##}×";
 
-    public string SpeedEndText => StudioEditorModel.GetSecondsText(SelectedSpeed?.End ?? 0);
+    public string SpeedStartText => SecondsText(SelectedSpeed?.Start ?? 0);
 
-    public string SpeedEndAccessibleName => $"End {SpeedEndText}";
+    public string SpeedStartAccessibleName => AppText.Format("DetailVMStart", SpeedStartText);
+
+    public string SpeedEndText => SecondsText(SelectedSpeed?.End ?? 0);
+
+    public string SpeedEndAccessibleName => AppText.Format("DetailVMEnd", SpeedEndText);
 
     /// <summary>
     /// How much of the recording the selected speed change covers and how long that plays, such
     /// as "4.5 seconds, plays in 2.3 seconds". Empty without one.
     /// </summary>
-    public string SpeedLengthText =>
-        SelectedSpeed is { } speed ? StudioEditorText.GetSpeedLengthText(speed) : string.Empty;
+    public string SpeedLengthText
+    {
+        get
+        {
+            if (SelectedSpeed is not { } speed) return string.Empty;
+            var length = RangeLength(speed.Start, speed.End);
+            return AppText.Format("DetailVMSpeedLength", length, length / PlaybackRate(speed.Rate));
+        }
+    }
 
     /// <summary>What the panel says of the sound of a stretch at another speed.</summary>
-    public string SpeedSilentNote => StudioEditorText.SpeedSilentNote;
+    public string SpeedSilentNote => AppText.Get("DetailVMSpeedSilent");
 
     // Commands
 
@@ -178,12 +190,12 @@ public sealed partial class StudioViewModel
         var result = _session.AddSpeedAtPlayhead();
         if (result.Changed)
         {
-            Announce(StudioEditorText.SpeedAddedMessage, SpeedActivityId, StudioAnnouncementKind.Completed);
+            Announce(AppText.Get("DetailVMSpeedAdded"), SpeedActivityId, StudioAnnouncementKind.Completed);
         }
         else
         {
             Announce(
-                result.Index is null ? StudioEditorText.NoRoomForSpeedMessage : StudioEditorText.SpeedAlreadyThereMessage,
+                result.Index is null ? AppText.Get("DetailVMSpeedNoRoom") : AppText.Get("DetailVMSpeedExists"),
                 SpeedActivityId,
                 StudioAnnouncementKind.Information);
         }
@@ -194,7 +206,7 @@ public sealed partial class StudioViewModel
     {
         if (_session.RemoveSelectedSpeed().Changed)
         {
-            Announce(StudioEditorText.SpeedDeletedMessage, SpeedActivityId, StudioAnnouncementKind.Completed);
+            Announce(AppText.Get("DetailVMSpeedDeleted"), SpeedActivityId, StudioAnnouncementKind.Completed);
         }
     }
 
@@ -259,10 +271,10 @@ public sealed partial class StudioViewModel
     // when it changes.
     private void AnnounceSelectedSpeed()
     {
-        if (SelectedSpeedIndex is { } index && SelectedSpeed is { } speed)
+        if (HasSelectedSpeed && SelectedSpeed is not null)
         {
             Announce(
-                StudioEditorText.GetSpeedStepText(index, SpeedChanges.Count, speed),
+                AppText.Format("MenuCardDescription", SpeedSelectionTitle, SpeedRateText, SpeedSelectionDetail),
                 "StudioSpeedSelection",
                 StudioAnnouncementKind.Information);
         }

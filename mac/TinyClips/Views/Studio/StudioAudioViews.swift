@@ -13,30 +13,31 @@ struct StudioAddNarration: View {
     @State private var deviceID = CaptureSettings.shared.selectedMicrophoneID
 
     var body: some View {
-        Button("Narration", systemImage: StudioSymbol.addNarration) {
+        Button(L10n.text("StudioLabelNarration"), systemImage: StudioSymbol.addNarration) {
             viewModel.pause()
-            devices = [MicrophoneDeviceOption(id: "", name: "System default")] + MicrophoneDeviceCatalog.availableOptions()
+            devices = [MicrophoneDeviceOption(id: "", name: L10n.text("SetupSystemDefault"))] + MicrophoneDeviceCatalog.availableOptions()
             shown = true
         }
         .disabled(!viewModel.canAddNarration)
-        .help("Record or import speech at the project playhead. Move before the end of the video to add narration.")
+        .accessibilityLabel(L10n.text("StudioSpeechAddNarration"))
+        .help(L10n.text("StudioSpeechNarrationHelp"))
         .popover(isPresented: $shown) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Narrate from \(StudioEditorModel.formattedTime(viewModel.projectPlayhead))").font(.headline)
+                Text(L10n.format("StudioSpeechNarrateFrom", StudioEditorModel.formattedTime(viewModel.projectPlayhead))).font(.headline)
                 let chosen = devices.first { $0.id == deviceID }
-                Picker("Microphone", selection: $deviceID) {
-                    if chosen == nil { Text("Unavailable").tag(deviceID) }
+                Picker(L10n.text("StudioLabelMicrophone"), selection: $deviceID) {
+                    if chosen == nil { Text(L10n.text("StudioSpeechUnavailable")).tag(deviceID) }
                     ForEach(devices) { Text($0.name).tag($0.id) }
                 }
-                Text("After a 3-second countdown, the video plays silently from the playhead while you record. Its original audio stays in the mix unless you mute it.")
+                Text(L10n.text("StudioSpeechCountdownNote"))
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Button("Record Microphone", systemImage: "record.circle") {
+                Button(L10n.text("StudioLabelRecordMicrophone"), systemImage: "record.circle") {
                     if let chosen { shown = false; viewModel.recordNarration(chosen) }
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(chosen == nil)
                 Divider()
-                Button("Import Spoken Recording…", systemImage: "waveform") {
+                Button(L10n.text("StudioSpeechImportVoice"), systemImage: "waveform") {
                     shown = false
                     viewModel.importNarration()
                 }
@@ -52,22 +53,22 @@ struct StudioNarrationTransport: View {
     var body: some View {
         HStack(spacing: 8) {
             if let seconds = viewModel.narrationCountdown {
-                Label("Recording starts in \(seconds)", systemImage: "timer").font(.headline).monospacedDigit()
+                Label(L10n.format("StudioSpeechStartsIn", seconds), systemImage: "timer").font(.headline).monospacedDigit()
             } else {
                 Image(systemName: "record.circle.fill").foregroundStyle(.red)
-                    .accessibilityLabel("Recording narration")
+                    .accessibilityLabel(L10n.text("StudioSpeechRecording"))
                 ProgressView(value: viewModel.narrationLevel).frame(width: 64)
-                    .help(viewModel.narrationInput).accessibilityLabel("Microphone level, \(viewModel.narrationInput)")
+                    .help(viewModel.narrationInput).accessibilityLabel(L10n.format("StudioSpeechLevel", viewModel.narrationInput))
                 Text(StudioEditorModel.formattedTime(viewModel.narrationElapsed)).monospacedDigit()
-                Button("Stop", systemImage: "stop.fill") { viewModel.stopNarration() }
-                    .labelStyle(.iconOnly).buttonStyle(.borderedProminent).help("Keep this recording (Space)")
-                Button("Retry", systemImage: "arrow.counterclockwise") { viewModel.retryNarration() }
+                Button(L10n.text("StudioLabelStop"), systemImage: "stop.fill") { viewModel.stopNarration() }
+                    .labelStyle(.iconOnly).buttonStyle(.borderedProminent).help(L10n.text("StudioSpeechKeep"))
+                Button(L10n.text("StudioLabelRetry"), systemImage: "arrow.counterclockwise") { viewModel.retryNarration() }
                     .labelStyle(.iconOnly)
-                    .help("Discard this take and record again from the same playhead after the countdown")
-                    .accessibilityHint("Discards only this unsaved narration and repeats the countdown.")
+                    .help(L10n.text("StudioSpeechRetryHelp"))
+                    .accessibilityHint(L10n.text("StudioSpeechRetryHint"))
             }
-            Button("Cancel", systemImage: "xmark") { viewModel.cancelAssembly() }
-                .labelStyle(.iconOnly).help("Discard this recording (Escape)")
+            Button(L10n.text("StudioCancel"), systemImage: "xmark") { viewModel.cancelAssembly() }
+                .labelStyle(.iconOnly).help(L10n.text("StudioSpeechDiscardRecording"))
         }
         .padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
     }
@@ -79,21 +80,21 @@ struct StudioAudioInspector<Original: View>: View {
     @State private var showsSystemCleanup = false
 
     var body: some View {
-        StudioInspectorSection(title: "Add") {
+        StudioInspectorSection(title: L10n.text("StudioSpeechAdd")) {
             HStack(spacing: 8) {
                 StudioAddNarration(viewModel: viewModel)
-                Button("Music…", systemImage: StudioSymbol.addMusic) { viewModel.importMusic() }
+                Button(L10n.text("StudioLabelMusic"), systemImage: StudioSymbol.addMusic) { viewModel.importMusic() }
                     .disabled(!viewModel.canAddMusic)
-                    .help("Import a song to play under the video. It starts after the last music, or at the start of the video.")
+                    .help(L10n.text("StudioSpeechMusicHelp"))
             }
         }
         if !viewModel.narration.isEmpty {
-            StudioInspectorSection(title: "Select track") {
-                InspectorMenuPicker(label: "Select track", selection: Binding(
+            StudioInspectorSection(title: L10n.text("StudioSpeechSelectTrack")) {
+                InspectorMenuPicker(label: L10n.text("StudioSpeechSelectTrack"), selection: Binding(
                     get: { viewModel.selectedNarration?.id ?? "" },
                     set: { viewModel.selectSound(narrationID: $0.isEmpty ? nil : $0) }
-                ), value: viewModel.selectedNarration.map(narrationLabel) ?? "Original audio") {
-                    Text("Original audio").tag("")
+                ), value: viewModel.selectedNarration.map(narrationLabel) ?? L10n.text("StudioLabelOriginalAudio")) {
+                    Text(L10n.text("StudioLabelOriginalAudio")).tag("")
                     ForEach(viewModel.narration.filter { !$0.isMusic } + viewModel.music) { clip in
                         Text(narrationLabel(clip)).tag(clip.id)
                     }
@@ -106,41 +107,41 @@ struct StudioAudioInspector<Original: View>: View {
                 StudioLiveControls(editorState: viewModel.editorState) { narrationCleanup(clip.id) }
             }
         } else {
-            StudioInspectorSection(title: "Original audio") { original() }
+            StudioInspectorSection(title: L10n.text("StudioLabelOriginalAudio")) { original() }
             StudioLiveControls(editorState: viewModel.editorState) { originalCleanup }
                 .id(viewModel.selectedClipID)
             silenceControls.id(viewModel.selectedClipID)
         }
     }
 
-    private static var cleanupNote: String { "Cleaned on this Mac in preview and export. Your recordings don’t change." }
+    private static var cleanupNote: String { L10n.text("StudioSpeechCleanupNote") }
 
     @ViewBuilder private var originalCleanup: some View {
         if let editor = viewModel.editor, !editor.voiceCleanupTargets.isEmpty {
             let targets = editor.voiceCleanupTargets
             let isMuted = editor.project.audio.muted
-            StudioInspectorSection(title: "Voice cleanup") {
+            StudioInspectorSection(title: L10n.text("StudioSpeechCleanup")) {
                 if targets.contains(.microphone) {
-                    cleanupControls(.microphone, editor.voiceCleanup(.microphone), name: "Microphone")
+                    cleanupControls(.microphone, editor.voiceCleanup(.microphone), name: L10n.text("StudioLabelMicrophone"))
                         .disabled(isMuted)
                 }
                 if targets.contains(.system) {
                     let isMixed = !editor.hasSystemSoundTrack
-                    let name = isMixed ? "Recording audio" : "Computer audio"
+                    let name = isMixed ? L10n.text("StudioSpeechRecordingAudio") : L10n.text("StudioSpeechComputerAudio")
                     let system = editor.voiceCleanup(.system)
                     if targets.contains(.microphone) {
                         DisclosureGroup(isExpanded: Binding(get: { showsSystemCleanup || system.isActive },
                                                             set: { showsSystemCleanup = $0 })) {
                             cleanupControls(.system, system, name: name)
                         } label: {
-                            Text("Also clean computer audio")
+                            Text(L10n.text("StudioSpeechAlsoClean"))
                         }
                         .disabled(isMuted)
-                        .help("Computer audio is left as recorded unless you clean it here")
+                        .help(L10n.text("StudioSpeechAlsoCleanHelp"))
                     } else {
                         cleanupControls(.system, system, name: name)
                             .disabled(isMuted)
-                        Text("This recording keeps the microphone and computer audio in one track, so cleanup applies to both.")
+                        Text(L10n.text("StudioSpeechMixedNote"))
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -164,9 +165,9 @@ struct StudioAudioInspector<Original: View>: View {
     @ViewBuilder private func narrationCleanup(_ id: String) -> some View {
         if let clip = viewModel.narration.first(where: { $0.id == id }) {
             let cleanup = clip.cleanup ?? StudioVoiceCleanup()
-            StudioInspectorSection(title: "Voice cleanup") {
+            StudioInspectorSection(title: L10n.text("StudioSpeechCleanup")) {
                 StudioVoiceCleanupControls(
-                    name: "Narration", cleanup: cleanup,
+                    name: L10n.text("StudioLabelNarration"), cleanup: cleanup,
                     setReduceNoise: { viewModel.setNarrationCleanup(id, reduceNoise: $0) },
                     setLevelVoice: { viewModel.setNarrationCleanup(id, levelVoice: $0) },
                     setNoiseStrength: { viewModel.setNarrationCleanup(id, noiseStrength: $0) },
@@ -186,61 +187,65 @@ struct StudioAudioInspector<Original: View>: View {
     }
 
     private func narrationLabel(_ clip: StudioAudioClip) -> String {
-        "\(clip.isMusic && !clip.name.isEmpty ? "Music: " : "")\(clip.title) · \(StudioEditorModel.formattedTime(clip.projectStart))\(clip.muted ? " · Muted" : "")\(clip.projectEnd > viewModel.videoDuration ? " · Past end" : "")"
+        var parts = [clip.trackTitle, StudioEditorModel.formattedTime(clip.projectStart)]
+        if clip.muted { parts.append(L10n.text("StudioSpeechMuted")) }
+        if clip.projectEnd > viewModel.videoDuration { parts.append(L10n.text("StudioSpeechPastEnd")) }
+        return parts.joined(separator: " · ")
     }
 
     private func narrationControls(_ clip: StudioAudioClip) -> some View {
-        let kind = clip.isMusic ? "music" : "narration"
-        return StudioInspectorSection(title: clip.isMusic ? "Music" : "Narration") {
-            Toggle("Mute \(kind)", isOn: Binding(get: { clip.muted }, set: { viewModel.editNarration(clip.id, muted: $0) }))
+        StudioInspectorSection(title: clip.kindTitle) {
+            Toggle(clip.isMusic ? L10n.text("StudioSpeechMuteMusic") : L10n.text("StudioSpeechMuteNarration"),
+                   isOn: Binding(get: { clip.muted }, set: { viewModel.editNarration(clip.id, muted: $0) }))
             StudioLiveControls(editorState: viewModel.editorState) {
                 let volume = viewModel.narration.first { $0.id == clip.id }?.volume ?? clip.volume
-                StudioSliderRow(title: "Volume", accessibilityTitle: "\(kind.capitalized) volume", value: volume, range: 0...1,
-                                step: 0.01, valueText: "\(Int((volume * 100).rounded()))%",
+                StudioSliderRow(title: L10n.text("StudioSpeechVolume"),
+                                accessibilityTitle: clip.isMusic ? L10n.text("StudioSpeechMusicVolume") : L10n.text("StudioSpeechVoiceVolume"),
+                                value: volume, range: 0...1, step: 0.01, valueText: volume.formatted(.percent.precision(.fractionLength(0))),
                                 onChange: { viewModel.setAudioClipGain(clip.id, volume: $0) },
                                 onEditingChanged: gestureChanged)
             }
             .disabled(clip.muted)
-            time("Video start", clip.projectStart) { viewModel.editNarration(clip.id, projectStart: $0) }
-            time("Audio in", clip.sourceStart) { viewModel.editNarration(clip.id, sourceStart: $0) }
-            time("Audio out", clip.sourceEnd) { viewModel.editNarration(clip.id, sourceEnd: $0) }
+            time(L10n.text("StudioSpeechVideoStart"), clip.projectStart) { viewModel.editNarration(clip.id, projectStart: $0) }
+            time(L10n.text("StudioSpeechAudioIn"), clip.sourceStart) { viewModel.editNarration(clip.id, sourceStart: $0) }
+            time(L10n.text("StudioSpeechAudioOut"), clip.sourceEnd) { viewModel.editNarration(clip.id, sourceEnd: $0) }
             if let music = clip.music {
-                time("Fade in", music.fadeIn, minimum: 0) { viewModel.editMusicFades(clip.id, fadeIn: $0) }
+                time(L10n.text("StudioSpeechFadeIn"), music.fadeIn, minimum: 0) { viewModel.editMusicFades(clip.id, fadeIn: $0) }
                     .disabled(clip.muted)
-                time("Fade out", music.fadeOut, minimum: 0) { viewModel.editMusicFades(clip.id, fadeOut: $0) }
+                time(L10n.text("StudioSpeechFadeOut"), music.fadeOut, minimum: 0) { viewModel.editMusicFades(clip.id, fadeOut: $0) }
                     .disabled(clip.muted)
             }
-            Text(clip.projectEnd > viewModel.videoDuration ? "Audio past the end of the video is kept but not played."
-                 : clip.isMusic ? "Music keeps its place when you edit the picture. Overlapping music with fades crossfades."
-                 : "Video start stays fixed when you edit the picture.")
+            Text(clip.projectEnd > viewModel.videoDuration ? L10n.text("StudioSpeechPastEndNote")
+                 : clip.isMusic ? L10n.text("StudioSpeechMusicNote")
+                 : L10n.text("StudioSpeechVideoStartNote"))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if clip.isMusic {
-                Button("Replace Music…", systemImage: "arrow.triangle.2.circlepath") { viewModel.importMusic(replacing: clip.id) }
+                Button(L10n.text("StudioLabelReplaceMusic"), systemImage: "arrow.triangle.2.circlepath") { viewModel.importMusic(replacing: clip.id) }
                     .disabled(!viewModel.canAddMusic)
-                    .help("Play another song from the same start, keeping volume and fades")
+                    .help(L10n.text("StudioSpeechReplaceMusicHelp"))
             }
-            Button(clip.isMusic ? "Remove Music" : "Remove Narration", systemImage: "minus.circle") { viewModel.editNarration(clip.id, remove: true) }
-                .help("Remove this \(kind) from the mix, not the project files")
+            Button(clip.isMusic ? L10n.text("StudioSpeechRemoveMusic") : L10n.text("StudioSpeechRemoveVoice"), systemImage: "minus.circle") { viewModel.editNarration(clip.id, remove: true) }
+                .help(clip.isMusic ? L10n.text("StudioSpeechRemoveMusicHelp") : L10n.text("StudioSpeechRemoveVoiceHelp"))
         }
     }
 
     private var silenceControls: some View {
-        StudioInspectorSection(title: "Silences") {
-            Button("Add Silence", systemImage: StudioSymbol.addSilence) { viewModel.addSilence() }
+        StudioInspectorSection(title: L10n.text("StudioSpeechSilences")) {
+            Button(L10n.text("StudioLabelAddSilence"), systemImage: StudioSymbol.addSilence) { viewModel.addSilence() }
                 .disabled(!viewModel.canAssemble || viewModel.playhead >= (viewModel.editor?.sourceDuration ?? 0))
             let ranges = viewModel.silences
             if !ranges.isEmpty {
                 let index = min(viewModel.selectedSilenceIndex ?? 0, ranges.count - 1)
-                Picker("Silence", selection: Binding(get: { index }, set: { viewModel.selectSound(silence: $0) })) {
+                Picker(L10n.text("StudioLabelSilence"), selection: Binding(get: { index }, set: { viewModel.selectSound(silence: $0) })) {
                     ForEach(ranges.indices, id: \.self) { i in
                         Text("\(i + 1) · \(StudioEditorModel.formattedTime(ranges[i].start))").tag(i)
                     }
                 }
-                time("Silence start", ranges[index].start, tenths: true) { viewModel.editSilence(index, part: .start, to: $0) }
-                time("Silence end", ranges[index].end, tenths: true) { viewModel.editSilence(index, part: .end, to: $0) }
-                Button("Remove Silence", systemImage: "minus.circle") { viewModel.removeSilence(index) }
+                time(L10n.text("StudioSpeechSilenceStart"), ranges[index].start, tenths: true) { viewModel.editSilence(index, part: .start, to: $0) }
+                time(L10n.text("StudioSpeechSilenceEnd"), ranges[index].end, tenths: true) { viewModel.editSilence(index, part: .end, to: $0) }
+                Button(L10n.text("StudioLabelRemoveSilence"), systemImage: "minus.circle") { viewModel.removeSilence(index) }
             }
-            Text("Silences follow this clip’s source time. They don’t mute narration, remove captions, or erase the original recording.")
+            Text(L10n.text("StudioSpeechSilenceNote"))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -257,11 +262,11 @@ struct StudioAudioInspector<Original: View>: View {
             Spacer(minLength: 4)
             TextField(label, value: binding, format: .number.precision(.fractionLength(tenths ? 1...1 : 0...5)))
                 .multilineTextAlignment(.trailing).monospacedDigit().frame(width: tenths ? 62 : 82)
-                .accessibilityLabel("\(label) in seconds")
-            Text("s").foregroundStyle(.secondary)
+                .accessibilityLabel(L10n.format("StudioSpeechSeconds", label))
+            Text(L10n.text("StudioSpeechUnit")).foregroundStyle(.secondary)
             if tenths {
                 Stepper(label, value: binding, step: 0.1).labelsHidden()
-                    .accessibilityLabel("Adjust \(label.lowercased()) in tenths of a second")
+                    .accessibilityLabel(L10n.format("StudioSpeechTenths", label))
             }
         }
     }
@@ -279,36 +284,38 @@ struct StudioVoiceCleanupControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Toggle("Reduce noise", isOn: Binding(get: { cleanup.reduceNoise }, set: setReduceNoise))
+            Toggle(L10n.text("StudioLabelReduceNoise"), isOn: Binding(get: { cleanup.reduceNoise }, set: setReduceNoise))
                 .toggleStyle(.checkbox)
-                .accessibilityLabel("Reduce noise in \(name.lowercased())")
-                .help("Lowers steady background sound such as a fan, hum, or hiss")
+                .accessibilityLabel(L10n.format("StudioSpeechReduceNoise", name))
+                .help(L10n.text("StudioSpeechNoiseHelp"))
             if cleanup.reduceNoise {
-                StudioSliderRow(title: "Noise strength", accessibilityTitle: "\(name) noise reduction strength",
+                StudioSliderRow(title: L10n.text("StudioSpeechNoiseStrength"), accessibilityTitle: L10n.format("StudioSpeechNoiseName", name),
                                 value: cleanup.noiseStrength, range: 0...1, step: 0.05,
                                 valueText: Self.percent(cleanup.noiseStrength),
                                 onChange: setNoiseStrength, onEditingChanged: onEditingChanged)
             }
-            Toggle("Level voice", isOn: Binding(get: { cleanup.levelVoice }, set: setLevelVoice))
+            Toggle(L10n.text("StudioLabelLevelVoice"), isOn: Binding(get: { cleanup.levelVoice }, set: setLevelVoice))
                 .toggleStyle(.checkbox)
-                .accessibilityLabel("Level voice in \(name.lowercased())")
-                .help("Evens out a voice that is too quiet or too loud, without raising pauses")
+                .accessibilityLabel(L10n.format("StudioSpeechLevelVoice", name))
+                .help(L10n.text("StudioSpeechLevelHelp"))
             if cleanup.levelVoice {
-                StudioSliderRow(title: "Leveling strength", accessibilityTitle: "\(name) leveling strength",
+                StudioSliderRow(title: L10n.text("StudioSpeechLevelStrength"), accessibilityTitle: L10n.format("StudioSpeechLevelName", name),
                                 value: cleanup.levelStrength, range: 0...1, step: 0.05,
                                 valueText: Self.percent(cleanup.levelStrength),
                                 onChange: setLevelStrength, onEditingChanged: onEditingChanged)
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(name) cleanup")
+        .accessibilityLabel(L10n.format("StudioSpeechCleanupName", name))
     }
 
-    private static func percent(_ value: Double) -> String { "\(Int((value * 100).rounded()))%" }
+    private static func percent(_ value: Double) -> String { value.formatted(.percent.precision(.fractionLength(0))) }
 }
 
 private extension StudioAudioClip {
-    var title: String { name.isEmpty ? (isMusic ? "Music" : "Narration") : name }
+    var kindTitle: String { isMusic ? L10n.text("StudioSpeechMusic") : L10n.text("StudioLabelNarration") }
+    var title: String { name.isEmpty ? kindTitle : name }
+    var trackTitle: String { isMusic && !name.isEmpty ? L10n.format("StudioSpeechNamedMusic", name) : title }
 }
 
 struct StudioNarrationRow: View {
@@ -319,7 +326,8 @@ struct StudioNarrationRow: View {
 
     private var isMusic: Bool { recordings.first?.isMusic ?? (row >= viewModel.musicRowStart && !viewModel.music.isEmpty) }
     private var title: String {
-        isMusic ? "music row \(row - viewModel.musicRowStart + 1)" : "narration row \(row + 1)"
+        isMusic ? L10n.format("StudioSpeechShowMusic", row - viewModel.musicRowStart + 1)
+            : L10n.format("StudioSpeechShowVoice", row + 1)
     }
 
     var body: some View {
@@ -333,10 +341,10 @@ struct StudioNarrationRow: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.link)
-            .accessibilityLabel("Show \(title) in Audio")
-            .help("Show \(title) in Audio")
+            .accessibilityLabel(title)
+            .help(title)
             if recordings.isEmpty {
-                Text("Narration and music start past the end of the video.").font(.caption).foregroundStyle(.secondary)
+                Text(L10n.text("StudioSpeechBeyondVideo")).font(.caption).foregroundStyle(.secondary)
                 Spacer()
             } else {
                 StudioSoundLane(viewModel: viewModel, recordings: recordings, window: window).frame(height: 28)
@@ -409,12 +417,12 @@ private struct StudioSoundBlock: View {
     }
     private var source: StudioAudioSource? { viewModel.manifest?.timeline?.audioSources.first { $0.id == clip?.sourceId } }
     private var label: String {
-        let name = clip.map { clip in
-            (clip.isMusic && !clip.name.isEmpty ? "Music, " : "") + clip.title + (clip.muted ? ", muted" : "")
-                + ((clip.music.map { music in music.fadeIn > 0 || music.fadeOut > 0 } ?? false) ? ", fades" : "")
-        } ?? "Silence"
-        return "\(name), \(StudioEditorModel.formattedTime(start)) to \(StudioEditorModel.formattedTime(end))"
-            + (end > duration ? ", audio past the end is not played" : "")
+        var parts = [clip?.trackTitle ?? L10n.text("StudioLabelSilence")]
+        if clip?.muted == true { parts.append(L10n.text("StudioSpeechMuted")) }
+        if let music = clip?.music, music.fadeIn > 0 || music.fadeOut > 0 { parts.append(L10n.text("StudioSpeechFades")) }
+        parts.append(L10n.format("StudioSpeechAudioRange", StudioEditorModel.formattedTime(start), StudioEditorModel.formattedTime(end)))
+        if end > duration { parts.append(L10n.text("StudioSpeechPastEndNote")) }
+        return parts.joined(separator: " · ")
     }
 
     var body: some View {
@@ -435,7 +443,7 @@ private struct StudioSoundBlock: View {
             if width >= 26 {
                 HStack(spacing: 3) {
                     Image(systemName: clip?.muted == false ? (clip?.isMusic == true ? StudioSymbol.addMusic : StudioSymbol.addNarration) : StudioSymbol.addSilence)
-                    if width > 90 { Text(clip?.title ?? "Silence").lineLimit(1).frame(maxWidth: width * 0.5, alignment: .leading) }
+                    if width > 90 { Text(clip?.title ?? L10n.text("StudioLabelSilence")).lineLimit(1).frame(maxWidth: width * 0.5, alignment: .leading) }
                     if end > duration, width > 62 { Image(systemName: "ellipsis") }
                 }.font(.caption2).padding(.horizontal, 3).background(Color(nsColor: .controlBackgroundColor))
                     .opacity(StudioNarrationLabelStyle.opacity(selected: selected, isNarration: clip != nil, contrast: contrast))
@@ -456,7 +464,7 @@ private struct StudioSoundBlock: View {
         }
         .onChange(of: holdingBlock) { _, active in if !active { endDrag() } }
         .onDisappear(perform: endDrag)
-        .help(label + ". Drag to move; drag either edge to trim.")
+        .help(L10n.format("StudioSpeechDragHelp", label))
         .accessibilityElement(children: .ignore).accessibilityLabel(label).accessibilityAddTraits(.isButton)
         .accessibilityAddTraits(selected ? .isSelected : []).accessibilityAction { select(at: start) }
     }

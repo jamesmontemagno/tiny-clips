@@ -18,30 +18,30 @@
                 Margin="4,8,0,4"
                 AutomationProperties.HeadingLevel="Level1"
                 Style="{StaticResource SubtitleTextBlockStyle}"
-                Text="GIF" />
+                x:Uid="VidPrefGifHeading" />
 
             <TextBlock
                 Margin="4,4,0,0"
                 AutomationProperties.HeadingLevel="Level2"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="GIF quality" />
+                x:Uid="VidPrefGifQuality" />
 
             <StackPanel Spacing="2">
-                <controls:SettingsCard Header="Frame rate">
+                <controls:SettingsCard x:Name="VidPrefGifFrameRate" x:Uid="VidPrefGifFrameRate">
                     <NumberBox
                         Width="120"
                         AutomationProperties.AutomationId="GifFrameRateNumberBox"
-                        AutomationProperties.Name="GIF frame rate"
+                        x:Uid="VidPrefGifFrameRateBox"
                         Maximum="50"
                         Minimum="5"
                         SpinButtonPlacementMode="Inline"
                         Value="{x:Bind ViewModel.GifFrameRate, Mode=TwoWay}" />
                 </controls:SettingsCard>
-                <controls:SettingsCard Header="Maximum width in pixels">
+                <controls:SettingsCard x:Name="VidPrefGifMaxWidth" x:Uid="VidPrefGifMaxWidth">
                     <NumberBox
                         Width="120"
                         AutomationProperties.AutomationId="GifMaxWidthNumberBox"
-                        AutomationProperties.Name="GIF maximum width"
+                        x:Uid="VidPrefGifMaxWidthBox"
                         Maximum="1920"
                         Minimum="240"
                         SpinButtonPlacementMode="Inline"
@@ -53,21 +53,22 @@
                 Margin="4,16,0,0"
                 AutomationProperties.HeadingLevel="Level2"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Before recording" />
+                x:Uid="VidPrefBefore" />
 
             <StackPanel Spacing="2">
                 <controls:SettingsCard
-                    Description="Choose Region, Screen, or Window before recording."
-                    Header="Show capture picker before recording"
+                    x:Name="VidPrefGifPickerBefore"
+                    x:Uid="VidPrefPickerBefore"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE722;}">
                     <ToggleSwitch
                         AutomationProperties.AutomationId="ShowGifCapturePickerToggle"
-                        AutomationProperties.Name="Show capture picker before GIF recording"
+                        x:Uid="VidPrefGifPickerBeforeToggle"
                         IsOn="{x:Bind ViewModel.ShowGifCapturePicker, Mode=TwoWay}" />
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Header="Countdown before recording"
+                    x:Name="VidPrefGifCountdown"
+                    x:Uid="VidPrefCountdown"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE823;}">
                     <StackPanel
                         Orientation="Horizontal"
@@ -75,7 +76,7 @@
                         <NumberBox
                             Width="120"
                             AutomationProperties.AutomationId="GifCountdownDurationNumberBox"
-                            AutomationProperties.Name="GIF countdown seconds"
+                            x:Uid="VidPrefGifCountdownBox"
                             IsEnabled="{x:Bind ViewModel.GifCountdownEnabled, Mode=OneWay}"
                             Maximum="10"
                             Minimum="1"
@@ -83,7 +84,7 @@
                             Value="{x:Bind ViewModel.GifCountdownDuration, Mode=TwoWay}" />
                         <ToggleSwitch
                             AutomationProperties.AutomationId="GifCountdownToggle"
-                            AutomationProperties.Name="Enable GIF countdown"
+                            x:Uid="VidPrefGifCountdownToggle"
                             IsOn="{x:Bind ViewModel.GifCountdownEnabled, Mode=TwoWay}" />
                     </StackPanel>
                 </controls:SettingsCard>
@@ -93,37 +94,37 @@
                 Margin="4,16,0,0"
                 AutomationProperties.HeadingLevel="Level2"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="After recording" />
+                x:Uid="VidPrefAfter" />
 
             <StackPanel Spacing="2">
                 <controls:SettingsCard
-                    Description="Start another GIF recording with the same picker after saving."
-                    Header="Show capture picker after recording"
+                    x:Name="VidPrefGifPickerAfter"
+                    x:Uid="VidPrefGifPickerAfter"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE81C;}">
                     <ToggleSwitch
                         AutomationProperties.AutomationId="ShowGifCapturePickerAfterCaptureToggle"
-                        AutomationProperties.Name="Show capture picker after GIF recording"
+                        x:Uid="VidPrefGifPickerAfterToggle"
                         IsEnabled="{x:Bind ViewModel.GifCapturePickerAfterCaptureEnabled, Mode=OneWay}"
                         IsOn="{x:Bind ViewModel.ShowGifCapturePickerAfterCapture, Mode=TwoWay}" />
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Description="Drop frames from the start and end before saving."
-                    Header="Open trimmer after recording"
+                    x:Name="VidPrefGifTrimmer"
+                    x:Uid="VidPrefGifTrimmer"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE70F;}">
                     <ToggleSwitch
                         AutomationProperties.AutomationId="ShowGifTrimmerToggle"
-                        AutomationProperties.Name="Open GIF trimmer after recording"
+                        x:Uid="VidPrefGifTrimmerToggle"
                         IsOn="{x:Bind ViewModel.ShowGifTrimmer, Mode=TwoWay}" />
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Description="Copy the recorded GIF file so it can be pasted into chats and editors."
-                    Header="Copy GIF to the clipboard"
+                    x:Name="VidPrefGifCopy"
+                    x:Uid="VidPrefGifCopy"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE8C8;}">
                     <ToggleSwitch
                         AutomationProperties.AutomationId="CopyGifToggle"
-                        AutomationProperties.Name="Copy GIF to the clipboard"
+                        x:Uid="VidPrefGifCopyToggle"
                         IsOn="{x:Bind ViewModel.CopyGifToClipboard, Mode=TwoWay}" />
                 </controls:SettingsCard>
             </StackPanel>

@@ -34,7 +34,7 @@ public partial class App
             var result = await _editorCloseAll.RunAsync(_editorWindows.ToArray(), ScreenshotEditorCloseMode.Interactive);
             if (!result.Cancelled && result.Blocked && !_isExiting)
             {
-                ShowMessageNotification("Some screenshot editors are busy or still opening. Finish their current action, then try Close all screenshot editors again.");
+                ShowMessageNotification(AppText.Get("EditorCloseAllBusy"));
             }
         }
         catch (Exception ex)

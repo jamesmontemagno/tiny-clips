@@ -90,12 +90,12 @@ public sealed partial class FilesAndSavingSettingsSection : UserControl, ISettin
         {
             if (await TryShowAsync(new ContentDialog
                 {
-                    Title = "Unable to purge temporary files",
-                    Content = "Some temporary files couldn't be accessed. Try again later.",
-                    CloseButtonText = "OK",
+                    Title = AppText.Get("ExtraPrefPurgeError"),
+                    Content = AppText.Get("ExtraPrefPurgeRetry"),
+                    CloseButtonText = AppText.Get("ExtraPrefOK"),
                 }) is null && !_closed)
             {
-                App.ShowMessageNotification("Unable to purge temporary files. Try again later.");
+                App.ShowMessageNotification(AppText.Get("ExtraPrefPurgeFailed"));
             }
         }
         finally
@@ -117,12 +117,12 @@ public sealed partial class FilesAndSavingSettingsSection : UserControl, ISettin
 
         var dialog = new ContentDialog
         {
-            Title = "Purge temporary files?",
+            Title = AppText.Get("ExtraPrefPurgeTitle"),
             Content = ViewModel.IsTempFolderSummaryAvailable
-                ? $"This deletes inactive files from Tiny Clips' temporary folder ({ViewModel.TempFolderSummary}). Your saved captures will not be affected."
-                : "This deletes inactive files from Tiny Clips' temporary folder. Your saved captures will not be affected.",
-            PrimaryButtonText = "Purge",
-            CloseButtonText = "Cancel",
+                ? AppText.Format("ExtraPrefPurgeSummary", ViewModel.TempFolderSummary)
+                : AppText.Get("ExtraPrefPurgeDetail"),
+            PrimaryButtonText = AppText.Get("ExtraPrefPurge"),
+            CloseButtonText = AppText.Get("GeneralCancel"),
             DefaultButton = ContentDialogButton.Close,
         };
 
@@ -135,16 +135,16 @@ public sealed partial class FilesAndSavingSettingsSection : UserControl, ISettin
         var result = await ViewModel.PurgeTempFilesAsync();
         if (result.SkippedFileCount > 0)
         {
-            var kept = $"{result.RemovedFileCount} temporary file(s) were removed. {result.SkippedFileCount} active or unavailable file(s) were kept.";
+            var kept = AppText.Format("ExtraPrefPurged", result.RemovedFileCount, result.SkippedFileCount);
             var skippedDialog = new ContentDialog
             {
-                Title = "Some temporary files are still in use",
+                Title = AppText.Get("ExtraPrefInUse"),
                 Content = kept,
-                CloseButtonText = "OK",
+                CloseButtonText = AppText.Get("ExtraPrefOK"),
             };
             if (await TryShowAsync(skippedDialog) is null)
             {
-                App.ShowMessageNotification($"Some temporary files are still in use. {kept}");
+                App.ShowMessageNotification($"{skippedDialog.Title}\n{kept}");
             }
         }
     }

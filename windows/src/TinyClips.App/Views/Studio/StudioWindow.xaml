@@ -42,12 +42,12 @@
                 Height="32"
                 HorizontalAlignment="Center"
                 AutomationProperties.AutomationId="StudioLoadingRing"
-                AutomationProperties.Name="Opening the project"
+                x:Uid="StudioOpeningRing"
                 IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}" />
             <TextBlock
                 HorizontalAlignment="Center"
                 AutomationProperties.AutomationId="StudioLoadingText"
-                Text="Opening&#x2026;" />
+                x:Uid="StudioOpening" />
         </StackPanel>
 
         <!--
@@ -105,7 +105,7 @@
                     AutomationProperties.HelpText="{x:Bind ViewModel.SaveScreenRecordingHelpText, Mode=OneWay}"
                     AutomationProperties.Name="{x:Bind ViewModel.SaveScreenRecordingName}"
                     Click="OnSaveScreenRecordingClick"
-                    ToolTipService.ToolTip="Save the screen recording to your videos folder as an ordinary video"
+                    x:Uid="ProjectUIRecover"
                     Visibility="{x:Bind ViewModel.CanSaveScreenRecording, Mode=OneWay}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <FontIcon
@@ -139,11 +139,9 @@
                     x:Name="DeleteUnavailableProjectButton"
                     HorizontalAlignment="Center"
                     AutomationProperties.AutomationId="StudioDeleteUnavailableProjectButton"
-                    AutomationProperties.HelpText="Deletes what is left of this project. Asks first."
-                    AutomationProperties.Name="Delete project&#x2026;"
-                    Click="{x:Bind ViewModel.RequestDeleteProject}"
-                    ToolTipService.ToolTip="Delete what is left of this project. Asks first.">
-                    <studio:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.DeleteProject}" Text="Delete project&#x2026;" />
+                    x:Uid="ProjectUIDeleteUnavailable"
+                    Click="{x:Bind ViewModel.RequestDeleteProject}">
+                    <studio:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.DeleteProject}" x:Uid="StudioControlDeleteProjectText" />
                 </Button>
             </StackPanel>
         </studio:StudioMessagePanel>
@@ -221,27 +219,22 @@
                                 x:Name="PlanToggleButton"
                                 VerticalAlignment="Stretch"
                                 AutomationProperties.AutomationId="StudioPlanToggleButton"
-                                AutomationProperties.HelpText="Show or hide the plan. In a narrow window choose Plan or a panel on the right."
-                                AutomationProperties.Name="Plan"
-                                IsChecked="{x:Bind ViewModel.IsPlanExpanded, Mode=TwoWay}"
-                                ToolTipService.ToolTip="Show or hide the plan">
+                                x:Uid="StudioPlanToggle"
+                                IsChecked="{x:Bind ViewModel.IsPlanExpanded, Mode=TwoWay}">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <FontIcon
                                         AutomationProperties.AccessibilityView="Raw"
                                         FontSize="14"
                                         Glyph="&#xE8FD;" />
-                                    <TextBlock AutomationProperties.AccessibilityView="Raw" Text="Plan" />
+                                    <TextBlock AutomationProperties.AccessibilityView="Raw" x:Uid="StudioPlan" />
                                 </StackPanel>
                             </ToggleButton>
                             <ToggleButton
                                 x:Name="BothPanesToggleButton"
                                 VerticalAlignment="Stretch"
                                 AutomationProperties.AutomationId="StudioBothPanesToggleButton"
-                                AutomationProperties.Name="Both panes"
-                                AutomationProperties.HelpText="Keep Plan and the inspector open together in a narrow window."
-                                Content="Both panes"
+                                x:Uid="StudioBothPanes"
                                 IsChecked="{x:Bind ViewModel.ShowBothPanes, Mode=TwoWay}"
-                                ToolTipService.ToolTip="Show Plan and the inspector together instead of switching between them"
                                 Visibility="{x:Bind ViewModel.OffersBothPanes, Mode=OneWay}" />
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Spacing="4">
@@ -260,22 +253,20 @@
                                 Margin="0,0,8,0"
                                 VerticalAlignment="Stretch"
                                 AutomationProperties.AutomationId="StudioProjectMenuButton"
-                                AutomationProperties.HelpText="Open another project, save this one as a folder, or delete it."
-                                AutomationProperties.Name="Project"
-                                ToolTipService.ToolTip="Open another project, save this one as a folder, or delete it">
+                                x:Uid="StudioProjectMenu">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <FontIcon
                                         x:Name="ProjectMenuIcon"
                                         AutomationProperties.AccessibilityView="Raw"
                                         FontSize="14" />
-                                    <TextBlock AutomationProperties.AccessibilityView="Raw" Text="Project" />
+                                    <TextBlock AutomationProperties.AccessibilityView="Raw" x:Uid="StudioProject" />
                                 </StackPanel>
                                 <DropDownButton.Flyout>
                                     <MenuFlyout Opening="OnProjectMenuOpening" Placement="BottomEdgeAlignedLeft">
                                         <MenuFlyoutSubItem
                                             x:Name="OpenRecentItem"
                                             AutomationProperties.AutomationId="StudioOpenRecentItem"
-                                            Text="Open recent">
+                                            x:Uid="StudioOpenRecent">
                                             <MenuFlyoutSubItem.Icon>
                                                 <FontIcon Glyph="{x:Bind editing:StudioGlyphs.OpenRecentProject}" />
                                             </MenuFlyoutSubItem.Icon>
@@ -286,7 +277,7 @@
                                             AutomationProperties.AutomationId="StudioOpenProjectItem"
                                             Click="{x:Bind ViewModel.RequestOpenProject}"
                                             KeyboardAcceleratorTextOverride="Ctrl+O"
-                                            Text="Open project&#x2026;">
+                                            x:Uid="StudioOpenProject">
                                             <MenuFlyoutItem.Icon>
                                                 <FontIcon Glyph="{x:Bind editing:StudioGlyphs.OpenProject}" />
                                             </MenuFlyoutItem.Icon>
@@ -298,7 +289,7 @@
                                             AutomationProperties.AutomationId="StudioSaveProjectItem"
                                             Click="{x:Bind ViewModel.RequestSaveProject}"
                                             KeyboardAcceleratorTextOverride="Ctrl+S"
-                                            Text="Save project">
+                                            x:Uid="StudioSaveProject">
                                             <MenuFlyoutItem.Icon>
                                                 <FontIcon Glyph="{x:Bind editing:StudioGlyphs.SaveProject}" />
                                             </MenuFlyoutItem.Icon>
@@ -309,14 +300,13 @@
                                             AutomationProperties.AutomationId="StudioSaveProjectAsItem"
                                             Click="{x:Bind ViewModel.RequestSaveProjectAs}"
                                             KeyboardAcceleratorTextOverride="Ctrl+Shift+S"
-                                            Text="Save project as&#x2026;" />
+                                            x:Uid="StudioSaveProjectAs" />
                                         <MenuFlyoutSeparator x:Name="CreatePlanSeparator" />
                                         <MenuFlyoutItem
                                             x:Name="CreatePlanItem"
                                             AutomationProperties.AutomationId="StudioCreatePlanItem"
-                                            AutomationProperties.HelpText="Turns the timeline into a plan, one recorded segment for each clip, so that more segments can be planned and recorded."
-                                            Click="OnCreatePlanClick"
-                                            Text="Create plan from timeline">
+                                            x:Uid="StudioCreatePlan"
+                                            Click="OnCreatePlanClick">
                                             <MenuFlyoutItem.Icon>
                                                 <FontIcon Glyph="&#xE8FD;" />
                                             </MenuFlyoutItem.Icon>
@@ -326,7 +316,7 @@
                                             x:Name="DeleteProjectItem"
                                             AutomationProperties.AutomationId="StudioDeleteProjectItem"
                                             Click="{x:Bind ViewModel.RequestDeleteProject}"
-                                            Text="Delete project&#x2026;">
+                                            x:Uid="StudioDeleteProject">
                                             <MenuFlyoutItem.Icon>
                                                 <FontIcon Glyph="{x:Bind editing:StudioGlyphs.DeleteProject}" />
                                             </MenuFlyoutItem.Icon>
@@ -338,20 +328,18 @@
                                 VerticalAlignment="Stretch"
                                 AutomationProperties.AcceleratorKey="Ctrl+Z"
                                 AutomationProperties.AutomationId="StudioUndoButton"
-                                AutomationProperties.Name="Undo"
+                                x:Uid="StudioUndo"
                                 Click="{x:Bind ViewModel.Undo}"
-                                IsEnabled="{x:Bind ViewModel.CanUndo, Mode=OneWay}"
-                                ToolTipService.ToolTip="Undo (Ctrl+Z)">
+                                IsEnabled="{x:Bind ViewModel.CanUndo, Mode=OneWay}">
                                 <FontIcon FontSize="14" Glyph="&#xE7A7;" />
                             </Button>
                             <Button
                                 VerticalAlignment="Stretch"
                                 AutomationProperties.AcceleratorKey="Ctrl+Y"
                                 AutomationProperties.AutomationId="StudioRedoButton"
-                                AutomationProperties.Name="Redo"
+                                x:Uid="StudioRedo"
                                 Click="{x:Bind ViewModel.Redo}"
-                                IsEnabled="{x:Bind ViewModel.CanRedo, Mode=OneWay}"
-                                ToolTipService.ToolTip="Redo (Ctrl+Y)">
+                                IsEnabled="{x:Bind ViewModel.CanRedo, Mode=OneWay}">
                                 <FontIcon FontSize="14" Glyph="&#xE7A6;" />
                             </Button>
                         </StackPanel>
@@ -379,7 +367,7 @@
                                 <TextBlock
                                     AutomationProperties.AccessibilityView="Raw"
                                     FontWeight="SemiBold"
-                                    Text="Styles" />
+                                    x:Uid="StudioStyles" />
                                 <TextBlock
                                     MaxWidth="96"
                                     AutomationProperties.AccessibilityView="Raw"
@@ -389,7 +377,7 @@
                                 <TextBlock
                                     AutomationProperties.AccessibilityView="Raw"
                                     Style="{StaticResource CaptionTextBlockStyle}"
-                                    Text="Modified"
+                                    x:Uid="StudioStyleModified"
                                     Visibility="{x:Bind ViewModel.StylesModified, Mode=OneWay}" />
                             </StackPanel>
                         </DropDownButton>
@@ -397,7 +385,7 @@
                         <ToggleButton
                             VerticalAlignment="Stretch"
                             AutomationProperties.AutomationId="StudioHighlightLaneToggleButton"
-                            AutomationProperties.Name="Highlights lane"
+                            x:Uid="StudioHighlightsLane"
                             IsChecked="{x:Bind ViewModel.IsHighlightLaneShown, Mode=TwoWay}"
                             ToolTipService.ToolTip="{x:Bind ViewModel.HighlightLaneToggleHelp, Mode=OneWay}"
                             Visibility="{x:Bind ViewModel.CanShowHighlights, Mode=OneWay}">
@@ -416,10 +404,9 @@
                             x:Name="CanvasButton"
                             VerticalAlignment="Stretch"
                             AutomationProperties.AutomationId="StudioCanvasSizeButton"
-                            AutomationProperties.HelpText="Choose the aspect ratio and the base resolution of the whole project"
+                            x:Uid="StudioCanvasButton"
                             AutomationProperties.Name="{x:Bind ViewModel.CanvasButtonAccessibleName, Mode=OneWay}"
-                            IsEnabled="{x:Bind ViewModel.IsEditable, Mode=OneWay}"
-                            ToolTipService.ToolTip="Canvas: the aspect ratio and the base resolution of the whole project">
+                            IsEnabled="{x:Bind ViewModel.IsEditable, Mode=OneWay}">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <FontIcon FontSize="14" Glyph="&#xE799;" />
                                 <TextBlock Text="{x:Bind ViewModel.CanvasButtonText, Mode=OneWay}" />
@@ -458,18 +445,18 @@
                                             Margin="12,6,12,2"
                                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                             Style="{StaticResource CaptionTextBlockStyle}"
-                                            Text="Aspect ratio" />
+                                            x:Uid="StudioAspectRatio" />
                                         <ListView
                                             x:Name="CanvasAspectList"
                                             AutomationProperties.AutomationId="StudioCanvasAspectList"
-                                            AutomationProperties.Name="Aspect ratio"
+                                            x:Uid="StudioAspectList"
                                             ItemContainerStyle="{StaticResource CanvasRowStyle}"
                                             ScrollViewer.VerticalScrollBarVisibility="Disabled"
                                             ScrollViewer.VerticalScrollMode="Disabled"
                                             SelectionChanged="OnCanvasAspectChosen"
                                             SelectionMode="Single"
                                             SingleSelectionFollowsFocus="False">
-                                            <ListViewItem AutomationProperties.Name="Auto, the shape of the recording" Tag="0">
+                                            <ListViewItem x:Uid="StudioAspectAutoItem" Tag="0">
                                                 <Grid ColumnSpacing="12">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="20" />
@@ -477,11 +464,11 @@
                                                         <ColumnDefinition Width="Auto" />
                                                     </Grid.ColumnDefinitions>
                                                     <Rectangle Width="16" Height="12" Style="{StaticResource CanvasShapeStyle}" StrokeDashArray="2 1.5" />
-                                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="Auto" />
+                                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" x:Uid="StudioAspectAuto" />
                                                     <FontIcon Grid.Column="2" Style="{StaticResource CanvasCheckStyle}" />
                                                 </Grid>
                                             </ListViewItem>
-                                            <ListViewItem AutomationProperties.Name="Square, 1:1" Tag="1">
+                                            <ListViewItem x:Uid="StudioAspectSquare" Tag="1">
                                                 <Grid ColumnSpacing="12">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="20" />
@@ -552,12 +539,11 @@
                                             Margin="12,0,12,2"
                                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                             Style="{StaticResource CaptionTextBlockStyle}"
-                                            Text="Base resolution" />
+                                            x:Uid="StudioResolution" />
                                         <ListView
                                             x:Name="CanvasSizeList"
                                             AutomationProperties.AutomationId="StudioCanvasSizeList"
-                                            AutomationProperties.HelpText="Clips fit inside this frame. Original recordings are unchanged."
-                                            AutomationProperties.Name="Base resolution"
+                                            x:Uid="StudioResolutionList"
                                             ItemContainerStyle="{StaticResource CanvasRowStyle}"
                                             ScrollViewer.VerticalScrollBarVisibility="Disabled"
                                             ScrollViewer.VerticalScrollMode="Disabled"
@@ -600,7 +586,7 @@
                                                     <FontIcon Grid.Column="2" Style="{StaticResource CanvasCheckStyle}" />
                                                 </Grid>
                                             </ListViewItem>
-                                            <ListViewItem AutomationProperties.Name="1080 × 1920, Portrait" Tag="3">
+                                            <ListViewItem x:Uid="StudioPortraitItem" Tag="3">
                                                 <Grid ColumnSpacing="12">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="*" />
@@ -608,11 +594,11 @@
                                                         <ColumnDefinition Width="Auto" />
                                                     </Grid.ColumnDefinitions>
                                                     <TextBlock VerticalAlignment="Center" Text="1080 × 1920" />
-                                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="Portrait" />
+                                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" x:Uid="StudioPortrait" />
                                                     <FontIcon Grid.Column="2" Style="{StaticResource CanvasCheckStyle}" />
                                                 </Grid>
                                             </ListViewItem>
-                                            <ListViewItem AutomationProperties.Name="1080 × 1080, Square" Tag="4">
+                                            <ListViewItem x:Uid="StudioSquareItem" Tag="4">
                                                 <Grid ColumnSpacing="12">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="*" />
@@ -620,27 +606,27 @@
                                                         <ColumnDefinition Width="Auto" />
                                                     </Grid.ColumnDefinitions>
                                                     <TextBlock VerticalAlignment="Center" Text="1080 × 1080" />
-                                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="Square" />
+                                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" x:Uid="StudioSquare" />
                                                     <FontIcon Grid.Column="2" Style="{StaticResource CanvasCheckStyle}" />
                                                 </Grid>
                                             </ListViewItem>
-                                            <ListViewItem AutomationProperties.Name="Match source, the size of the recording" Tag="5">
+                                            <ListViewItem x:Uid="StudioMatchSourceItem" Tag="5">
                                                 <Grid ColumnSpacing="12">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="*" />
                                                         <ColumnDefinition Width="Auto" />
                                                     </Grid.ColumnDefinitions>
-                                                    <TextBlock VerticalAlignment="Center" Text="Match source" />
+                                                    <TextBlock VerticalAlignment="Center" x:Uid="StudioMatchSource" />
                                                     <FontIcon Grid.Column="1" Style="{StaticResource CanvasCheckStyle}" />
                                                 </Grid>
                                             </ListViewItem>
-                                            <ListViewItem AutomationProperties.Name="Custom size" Tag="6">
+                                            <ListViewItem x:Uid="StudioCustomSizeItem" Tag="6">
                                                 <Grid ColumnSpacing="12">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="*" />
                                                         <ColumnDefinition Width="Auto" />
                                                     </Grid.ColumnDefinitions>
-                                                    <TextBlock x:Name="CanvasCustomLabel" VerticalAlignment="Center" Text="Custom…" />
+                                                    <TextBlock x:Name="CanvasCustomLabel" VerticalAlignment="Center" x:Uid="StudioCustomSize" />
                                                     <FontIcon Grid.Column="1" Style="{StaticResource CanvasCheckStyle}" />
                                                 </Grid>
                                             </ListViewItem>
@@ -655,7 +641,7 @@
                                                 <TextBox
                                                     x:Name="CustomCanvasWidth"
                                                     AutomationProperties.AutomationId="StudioCanvasWidthBox"
-                                                    Header="Width (px)"
+                                                    x:Uid="StudioCanvasWidth"
                                                     InputScope="Number"
                                                     KeyDown="OnCanvasDimensionKeyDown"
                                                     TextChanged="OnCanvasDimensionChanged" />
@@ -663,7 +649,7 @@
                                                     x:Name="CustomCanvasHeight"
                                                     Grid.Column="1"
                                                     AutomationProperties.AutomationId="StudioCanvasHeightBox"
-                                                    Header="Height (px)"
+                                                    x:Uid="StudioCanvasHeight"
                                                     InputScope="Number"
                                                     KeyDown="OnCanvasDimensionKeyDown"
                                                     TextChanged="OnCanvasDimensionChanged" />
@@ -671,14 +657,14 @@
                                             <TextBlock
                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                 Style="{StaticResource CaptionTextBlockStyle}"
-                                                Text="Use even numbers from 2 to 8192."
+                                                x:Uid="StudioCanvasHint"
                                                 TextWrapping="Wrap" />
                                             <Button
                                                 x:Name="ApplyCanvasSize"
                                                 HorizontalAlignment="Stretch"
                                                 AutomationProperties.AutomationId="StudioCanvasApplyButton"
                                                 Click="OnApplyCanvasSize"
-                                                Content="Apply"
+                                                x:Uid="StudioCanvasApply"
                                                 Style="{StaticResource AccentButtonStyle}" />
                                         </StackPanel>
                                     </StackPanel>
@@ -691,11 +677,9 @@
                             VerticalAlignment="Stretch"
                             AutomationProperties.AcceleratorKey="Ctrl+E"
                             AutomationProperties.AutomationId="StudioExportButton"
-                            AutomationProperties.Name="Export"
+                            x:Uid="StudioExportButton"
                             Click="OnExportClick"
-                            IsEnabled="{x:Bind ViewModel.CanExport, Mode=OneWay}"
-                            AutomationProperties.HelpText="Export the video. Open the menu to export a Demo Kit."
-                            ToolTipService.ToolTip="Export the video (Ctrl+E) or open the menu for Demo Kit">
+                            IsEnabled="{x:Bind ViewModel.CanExport, Mode=OneWay}">
                             <!--
                                 Export is the primary action, so it takes the accent look of an accent
                                 button. A split button has none of its own, but the one it has for its
@@ -763,11 +747,11 @@
                             </SplitButton.Resources>
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <FontIcon FontSize="14" Glyph="&#xEDE1;" />
-                                <TextBlock Text="Export" />
+                                <TextBlock x:Uid="StudioExport" />
                             </StackPanel>
                             <SplitButton.Flyout>
                                 <MenuFlyout>
-                                    <MenuFlyoutItem Text="Export video…" Click="OnExportVideoMenuClick" KeyboardAcceleratorTextOverride="Ctrl+E">
+                                    <MenuFlyoutItem x:Uid="StudioExportVideo" Click="OnExportVideoMenuClick" KeyboardAcceleratorTextOverride="Ctrl+E">
                                         <MenuFlyoutItem.Icon>
                                             <FontIcon Glyph="{x:Bind editing:StudioGlyphs.AddVideo}" />
                                         </MenuFlyoutItem.Icon>
@@ -776,10 +760,9 @@
                                     <MenuFlyoutItem
                                         AutomationProperties.AutomationId="StudioExportAudioButton"
                                         AutomationProperties.HelpText="{x:Bind ViewModel.ExportAudioToolTip, Mode=OneWay}"
-                                        AutomationProperties.Name="Export audio"
+                                        x:Uid="StudioExportAudio"
                                         Click="OnExportAudioMenuClick"
                                         IsEnabled="{x:Bind ViewModel.CanExportAudio, Mode=OneWay}"
-                                        Text="Export audio…"
                                         ToolTipService.ToolTip="{x:Bind ViewModel.ExportAudioToolTip, Mode=OneWay}">
                                         <MenuFlyoutItem.Icon>
                                             <FontIcon Glyph="&#xE8D6;" />
@@ -791,7 +774,7 @@
                                         AutomationProperties.HelpText="{x:Bind ViewModel.MakeGifToolTip, Mode=OneWay}"
                                         Click="OnMakeGifMenuClick"
                                         IsEnabled="{x:Bind ViewModel.CanMakeHighlightGif, Mode=OneWay}"
-                                        Text="Make GIF…"
+                                        x:Uid="StudioMakeGif"
                                         ToolTipService.ToolTip="{x:Bind ViewModel.MakeGifToolTip, Mode=OneWay}">
                                         <MenuFlyoutItem.Icon>
                                             <FontIcon Glyph="&#xE91B;" />
@@ -802,15 +785,14 @@
                                         AutomationProperties.HelpText="{x:Bind ViewModel.ExportHighlightToolTip, Mode=OneWay}"
                                         Click="OnExportHighlightMenuClick"
                                         IsEnabled="{x:Bind ViewModel.CanExportHighlight, Mode=OneWay}"
-                                        Text="Export highlight video…"
+                                        x:Uid="StudioExportHighlight"
                                         ToolTipService.ToolTip="{x:Bind ViewModel.ExportHighlightToolTip, Mode=OneWay}">
                                         <MenuFlyoutItem.Icon>
                                             <FontIcon Glyph="{x:Bind editing:StudioGlyphs.Highlight}" />
                                         </MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
                                     <MenuFlyoutItem AutomationProperties.AutomationId="StudioDemoKitButton"
-                                        Text="Demo Kit…" Click="OnDemoKitClick"
-                                        AutomationProperties.HelpText="Choose local release files: video, subtitles, GIF, PNG or chapters">
+                                        x:Uid="StudioDemoKit" Click="OnDemoKitClick">
                                         <MenuFlyoutItem.Icon>
                                             <FontIcon Glyph="&#xE7B8;" />
                                         </MenuFlyoutItem.Icon>
@@ -831,7 +813,7 @@
                         x:Name="ErrorBar"
                         Margin="16,8,16,0"
                         AutomationProperties.AutomationId="StudioErrorBar"
-                        AutomationProperties.Name="Error"
+                        x:Uid="ProjectUIError"
                         IsOpen="{x:Bind ViewModel.HasError, Mode=TwoWay}"
                         Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}"
                         Severity="Error"
@@ -846,7 +828,7 @@
                         x:Name="TakeNoticeBar"
                         Margin="16,8,16,0"
                         AutomationProperties.AutomationId="StudioTakeNoticeBar"
-                        AutomationProperties.Name="Recorded take"
+                        x:Uid="ProjectUITake"
                         Closed="OnTakeNoticeClosed"
                         IsOpen="False"
                         Severity="Informational"
@@ -854,9 +836,8 @@
                         <InfoBar.ActionButton>
                             <Button
                                 AutomationProperties.AutomationId="StudioTakeNoticeShowInLibrary"
-                                AutomationProperties.HelpText="Opens the Clips Library at the take's draft."
-                                Click="OnShowTakeInLibrary"
-                                Content="Show in Library" />
+                                x:Uid="ProjectUIShowTake"
+                                Click="OnShowTakeInLibrary" />
                         </InfoBar.ActionButton>
                     </InfoBar>
 
@@ -868,11 +849,10 @@
                         x:Name="AudioExportedBar"
                         Margin="16,8,16,0"
                         AutomationProperties.AutomationId="StudioAudioExportedBar"
-                        AutomationProperties.Name="Audio exported"
+                        x:Uid="ProjectUIAudioExported"
                         IsOpen="{x:Bind ViewModel.IsAudioExportedOpen, Mode=TwoWay}"
                         Message="{x:Bind ViewModel.AudioExportedMessage, Mode=OneWay}"
                         Severity="Success"
-                        Title="Audio exported"
                         Visibility="{x:Bind ViewModel.IsAudioExportedOpen, Mode=OneWay}">
                         <InfoBar.Content>
                             <StackPanel
@@ -881,14 +861,12 @@
                                 Spacing="8">
                                 <Button
                                     AutomationProperties.AutomationId="StudioAudioExportedShowInFolder"
-                                    AutomationProperties.HelpText="Opens File Explorer with the audio file selected."
                                     Click="OnShowAudioExportInFolder"
-                                    Content="Show in folder" />
+                                    x:Uid="ProjectUIRevealAudio" />
                                 <Button
                                     AutomationProperties.AutomationId="StudioAudioExportedOpen"
-                                    AutomationProperties.HelpText="Plays the audio file in the default app."
                                     Click="OnOpenAudioExport"
-                                    Content="Open" />
+                                    x:Uid="ProjectUIOpenAudio" />
                             </StackPanel>
                         </InfoBar.Content>
                     </InfoBar>
@@ -926,8 +904,7 @@
                                 Grid.Column="1"
                                 Width="8"
                                 AutomationProperties.AutomationId="StudioPlanSplitter"
-                                AutomationProperties.HelpText="Drag, or use the arrow keys, to make the plan wider or narrower."
-                                AutomationProperties.Name="Plan width" />
+                                x:Uid="ProjectUIPlanWidth" />
                         </Grid>
                     </Border>
 
@@ -946,7 +923,7 @@
                             x:Name="CanvasHost"
                             AutomationProperties.AutomationId="StudioPreview"
                             AutomationProperties.HelpText="{x:Bind ViewModel.PreviewDescription, Mode=OneWay}"
-                            AutomationProperties.Name="Preview"
+                            x:Uid="StudioControlPreviewName"
                             CanvasAspectRatio="{x:Bind ViewModel.CanvasAspectRatio, Mode=OneWay}" />
                     </Border>
                     <!--  Copy frame is a menu item, so its copy is confirmed over the preview.  -->
@@ -998,7 +975,7 @@
                                 x:Name="PlanCanvasRecordButton"
                                 AutomationProperties.AutomationId="StudioPlanCanvasRecordButton"
                                 AutomationProperties.HelpText="{x:Bind ViewModel.PlanCanvasHeading, Mode=OneWay}"
-                                AutomationProperties.Name="Record"
+                                x:Uid="StudioControlRecordName"
                                 Click="OnPlanCanvasRecordClick"
                                 Style="{StaticResource AccentButtonStyle}">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -1006,31 +983,31 @@
                                         AutomationProperties.AccessibilityView="Raw"
                                         FontSize="14"
                                         Glyph="&#xE7C8;" />
-                                    <TextBlock AutomationProperties.AccessibilityView="Raw" Text="Record" />
+                                    <TextBlock AutomationProperties.AccessibilityView="Raw" x:Uid="StudioControlRecordText" />
                                 </StackPanel>
                             </Button>
                             <DropDownButton
                                 x:Name="PlanCanvasImportButton"
                                 AutomationProperties.AutomationId="StudioPlanCanvasImportButton"
                                 AutomationProperties.HelpText="{x:Bind ViewModel.PlanCanvasHeading, Mode=OneWay}"
-                                AutomationProperties.Name="Import a take">
+                                x:Uid="StudioControlImportATakeName">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <FontIcon
                                         AutomationProperties.AccessibilityView="Raw"
                                         FontSize="14"
                                         Glyph="&#xE8E5;" />
-                                    <TextBlock AutomationProperties.AccessibilityView="Raw" Text="Import" />
+                                    <TextBlock AutomationProperties.AccessibilityView="Raw" x:Uid="StudioControlImportText" />
                                 </StackPanel>
                                 <DropDownButton.Flyout>
                                     <MenuFlyout Placement="BottomEdgeAlignedLeft">
                                         <MenuFlyoutItem
                                             AutomationProperties.AutomationId="StudioPlanCanvasImportFilesItem"
                                             Click="OnPlanCanvasImportFilesClick"
-                                            Text="From files…" />
+                                            x:Uid="ProjectUIFromFiles" />
                                         <MenuFlyoutItem
                                             AutomationProperties.AutomationId="StudioPlanCanvasImportLibraryItem"
                                             Click="OnPlanCanvasImportLibraryClick"
-                                            Text="From Clips Library…" />
+                                            x:Uid="StudioControlFromClipsLibraryText" />
                                     </MenuFlyout>
                                 </DropDownButton.Flyout>
                             </DropDownButton>
@@ -1077,21 +1054,19 @@
                             AutomationProperties.AutomationId="StudioCollapsedPlayPauseButton"
                             AutomationProperties.Name="{x:Bind ViewModel.PlayPauseLabel, Mode=OneWay}"
                             Click="{x:Bind ViewModel.TogglePlayback}"
-                            ToolTipService.ToolTip="Play or pause (Space)">
+                            x:Uid="StudioControlPlayOrPauseSpaceToolTip">
                             <FontIcon FontSize="14" Glyph="{x:Bind ViewModel.PlayPauseGlyph, Mode=OneWay}" />
                         </Button>
                         <Button
                             AutomationProperties.AutomationId="StudioCollapsedPreviousFrameButton"
-                            AutomationProperties.Name="Previous frame"
-                            Click="{x:Bind ViewModel.StepPreviousFrame}"
-                            ToolTipService.ToolTip="Previous frame (Left arrow)">
+                            x:Uid="StudioControlPreviousFrameName"
+                            Click="{x:Bind ViewModel.StepPreviousFrame}">
                             <FontIcon FontSize="14" Glyph="&#xE76B;" />
                         </Button>
                         <Button
                             AutomationProperties.AutomationId="StudioCollapsedNextFrameButton"
-                            AutomationProperties.Name="Next frame"
-                            Click="{x:Bind ViewModel.StepNextFrame}"
-                            ToolTipService.ToolTip="Next frame (Right arrow)">
+                            x:Uid="StudioControlNextFrameName"
+                            Click="{x:Bind ViewModel.StepNextFrame}">
                             <FontIcon FontSize="14" Glyph="&#xE76C;" />
                         </Button>
                         <DropDownButton
@@ -1099,7 +1074,7 @@
                             VerticalAlignment="Stretch"
                             AutomationProperties.AutomationId="StudioCollapsedFrameMenuButton"
                             AutomationProperties.HelpText="{x:Bind ViewModel.FrameActionsToolTip, Mode=OneWay}"
-                            AutomationProperties.Name="Frame actions"
+                            x:Uid="StudioControlFrameActionsName"
                             IsEnabled="{x:Bind ViewModel.CanUseFinishedFrames, Mode=OneWay}"
                             ToolTipService.ToolTip="{x:Bind ViewModel.FrameActionsToolTip, Mode=OneWay}">
                             <FontIcon AutomationProperties.AccessibilityView="Raw" FontSize="14" Glyph="&#xE722;" />
@@ -1107,21 +1082,20 @@
                                 <MenuFlyout Placement="BottomEdgeAlignedLeft">
                                     <MenuFlyoutItem
                                         AutomationProperties.AutomationId="StudioCollapsedAnnotateFrameItem"
-                                        AutomationProperties.HelpText="Open the finished frame at the playhead in the screenshot editor"
                                         Click="OnCollapsedAnnotateFrameClick"
                                         Icon="Edit"
-                                        Text="Annotate this frame" />
+                                        x:Uid="ProjectUIAnnotateFrame" />
                                     <MenuFlyoutSeparator />
                                     <MenuFlyoutItem
                                         AutomationProperties.AutomationId="StudioCollapsedCopyFrameItem"
                                         Click="OnCollapsedCopyFrameClick"
                                         Icon="Copy"
-                                        Text="Copy frame" />
+                                        x:Uid="StudioControlCopyFrameText" />
                                     <MenuFlyoutItem
                                         AutomationProperties.AutomationId="StudioCollapsedSaveFrameItem"
                                         Click="OnCollapsedSaveFrameClick"
                                         Icon="Save"
-                                        Text="Save frame as PNG" />
+                                        x:Uid="StudioControlSaveFrameAsPngText" />
                                 </MenuFlyout>
                             </DropDownButton.Flyout>
                         </DropDownButton>
@@ -1130,9 +1104,8 @@
                             x:Name="CollapsedHighlightsButton"
                             VerticalAlignment="Stretch"
                             AutomationProperties.AutomationId="StudioCollapsedHighlightsButton"
-                            AutomationProperties.Name="Highlights"
-                            IsEnabled="{x:Bind ViewModel.CanShowHighlights, Mode=OneWay}"
-                            ToolTipService.ToolTip="Highlights">
+                            x:Uid="StudioControlHighlightsName"
+                            IsEnabled="{x:Bind ViewModel.CanShowHighlights, Mode=OneWay}">
                             <FontIcon
                                 AutomationProperties.AccessibilityView="Raw"
                                 FontSize="14"
@@ -1160,7 +1133,7 @@
                         ToolTipService.ToolTip="{x:Bind ViewModel.TimelineToggleLabel, Mode=OneWay}">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <FontIcon FontSize="14" Glyph="{x:Bind ViewModel.TimelineToggleGlyph, Mode=OneWay}" />
-                            <TextBlock Text="Timeline" />
+                            <TextBlock x:Uid="ProjectUITimeline" />
                         </StackPanel>
                     </Button>
                 </Grid>
@@ -1187,7 +1160,7 @@
                 <ProgressBar
                     Width="80"
                     VerticalAlignment="Center"
-                    AutomationProperties.Name="Microphone level"
+                    x:Uid="ProjectUIMicLevel"
                     Maximum="1"
                     Value="{x:Bind ViewModel.NarrationLevel, Mode=OneWay}"
                     Visibility="{x:Bind ViewModel.IsRecordingNarration, Mode=OneWay}" />
@@ -1198,23 +1171,18 @@
                     Visibility="{x:Bind ViewModel.IsRecordingNarration, Mode=OneWay}" />
                 <Button
                     x:Name="StopNarrationButton"
-                    AutomationProperties.Name="Stop and keep narration"
                     Click="{x:Bind ViewModel.StopNarration}"
-                    Content="Stop"
+                    x:Uid="ProjectUIStopNarration"
                     Style="{StaticResource AccentButtonStyle}"
                     Visibility="{x:Bind ViewModel.IsRecordingNarration, Mode=OneWay}" />
                 <Button
-                    AutomationProperties.Name="Retry narration"
                     Click="{x:Bind ViewModel.RetryNarration}"
-                    Content="Retry"
-                    ToolTipService.ToolTip="Discard this take and record again from the same playhead after the countdown"
+                    x:Uid="ProjectUIRetryNarration"
                     Visibility="{x:Bind ViewModel.IsRecordingNarration, Mode=OneWay}" />
                 <Button
                     x:Name="CancelNarrationButton"
-                    AutomationProperties.Name="Cancel narration"
                     Click="{x:Bind ViewModel.CancelNarration}"
-                    Content="Cancel"
-                    ToolTipService.ToolTip="Discard this recording (Esc)" />
+                    x:Uid="ProjectUICancelNarration" />
             </StackPanel>
         </Border>
 
@@ -1246,10 +1214,8 @@
                 Grid.Column="1"
                 VerticalAlignment="Center"
                 AutomationProperties.AutomationId="StudioCancelAudioImportButton"
-                AutomationProperties.Name="Cancel audio import"
                 Click="{x:Bind ViewModel.CancelNarration}"
-                Content="Cancel"
-                ToolTipService.ToolTip="Stop adding this file (Esc)" />
+                x:Uid="ProjectUICancelImport" />
         </Grid>
 
         <!--  Over the disabled editor while a video or its audio is being rendered.  -->
@@ -1275,7 +1241,7 @@
                         Text="{x:Bind ViewModel.ExportingText, Mode=OneWay}" />
                     <ProgressBar
                         AutomationProperties.AutomationId="StudioExportProgressBar"
-                        AutomationProperties.Name="Export progress"
+                        x:Uid="ProjectUIExportProgress"
                         Maximum="100"
                         Minimum="0"
                         Value="{x:Bind ViewModel.ExportProgressPercent, Mode=OneWay}" />
@@ -1292,10 +1258,8 @@
                         x:Name="CancelExportButton"
                         HorizontalAlignment="Center"
                         AutomationProperties.AutomationId="StudioCancelExportButton"
-                        AutomationProperties.Name="Cancel export"
                         Click="{x:Bind ViewModel.CancelExport}"
-                        Content="Cancel"
-                        ToolTipService.ToolTip="Stop the export (Esc)" />
+                        x:Uid="ProjectUICancelExport" />
                 </StackPanel>
             </Border>
         </Grid>
@@ -1323,7 +1287,7 @@
                         Text="{x:Bind ViewModel.SavingProjectText}" />
                     <ProgressBar
                         AutomationProperties.AutomationId="StudioSaveProjectProgressBar"
-                        AutomationProperties.Name="Save progress"
+                        x:Uid="ProjectUISaveProgress"
                         Maximum="100"
                         Minimum="0"
                         Value="{x:Bind ViewModel.SaveProjectProgressPercent, Mode=OneWay}" />
@@ -1340,10 +1304,8 @@
                         x:Name="CancelSaveProjectButton"
                         HorizontalAlignment="Center"
                         AutomationProperties.AutomationId="StudioCancelSaveProjectButton"
-                        AutomationProperties.Name="Cancel save"
                         Click="{x:Bind ViewModel.CancelProjectSave}"
-                        Content="Cancel"
-                        ToolTipService.ToolTip="Stop saving the project (Esc)" />
+                        x:Uid="ProjectUICancelSave" />
                 </StackPanel>
             </Border>
         </Grid>

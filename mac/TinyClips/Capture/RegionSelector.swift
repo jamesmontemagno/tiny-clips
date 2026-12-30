@@ -360,10 +360,10 @@ private enum RegionMagnifierError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .displayNotFound: return "The selected display is no longer available."
-        case .applicationNotFound: return "The picker could not be excluded from the preview."
-        case .invalidGeometry: return "The display's capture geometry is unavailable."
-        case .invalidFrame: return "The display's preview frame could not be read."
+        case .displayNotFound: return L10n.text("OverlayUIDisplayGone")
+        case .applicationNotFound: return L10n.text("OverlayUIExcludeFailed")
+        case .invalidGeometry: return L10n.text("OverlayUIGeometryMissing")
+        case .invalidFrame: return L10n.text("OverlayUIFrameMissing")
         }
     }
 }
@@ -919,6 +919,7 @@ extension CaptureRegion {
 struct PrecisionMeasurement: Equatable {
     /// One value of the measurement, listed with its own copy button.
     struct Row: Identifiable, Equatable {
+        /// Stable row identity, independent of the localized label and clipboard text.
         let label: String
         /// The order of a row of numbers, shown quietly beside the label: "x, y".
         let hint: String?
@@ -932,7 +933,11 @@ struct PrecisionMeasurement: Equatable {
         let line: String
 
         var id: String { label }
-        var accessibilityLabel: String { "Copy \(spokenLabel), \(spokenValue)" }
+        var accessibilityLabel: String {
+            // English uses sentence case after "Copy". Other languages may require capitalized nouns.
+            let noun = L10n.language == "en" ? spokenLabel.lowercased() : spokenLabel
+            return L10n.format("OverlayUICopyValue", noun, spokenValue)
+        }
     }
 
     // The largest term a reduced ratio can have and still read as a ratio: 16:9 and 64:27 do,
@@ -962,10 +967,10 @@ struct PrecisionMeasurement: Equatable {
     /// The reduced aspect ratio, "16:9", or a decimal one such as "1.78:1" where the reduced one is no ratio.
     var aspectRatio: String { aspect.ratio }
 
-    var aspectCaption: String { "\(aspectRatio) aspect ratio" }
+    var aspectCaption: String { L10n.format("OverlayUIAspectCaption", aspectRatio) }
 
     /// The size in points, where the display is scaled: "640 × 360 pt at 2×".
-    var scaleCaption: String? { isScaled ? "\(pointSize) pt at \(scaleText)×" : nil }
+    var scaleCaption: String? { isScaled ? L10n.format("OverlayUIScaleCaption", pointSize, scaleText) : nil }
 
     var rows: [Row] { groups.flatMap { $0 } }
 
@@ -979,7 +984,8 @@ struct PrecisionMeasurement: Equatable {
         let area = Int64(width) * Int64(height)
         let diagonal = Self.number(hypot(Double(width), Double(height)))
         let (ratio, decimal, isExact) = aspect
-        let spokenRatio = ratio.replacingOccurrences(of: ":", with: " to ")
+        let terms = ratio.components(separatedBy: ":")
+        let spokenRatio = L10n.format("OverlayUIRatio", terms[0], terms[1])
         let right = x + width
         let bottom = y + height
         let position = "\(x), \(y)"
@@ -988,40 +994,40 @@ struct PrecisionMeasurement: Equatable {
 
         var dimensions = [
             Row(label: "Width", hint: nil, value: "\(width)", unit: "px", copyText: "\(width)",
-                spokenLabel: "width", spokenValue: "\(width) pixels", line: "Width: \(width) px"),
+                spokenLabel: L10n.text("OverlayUIWidth"), spokenValue: L10n.format("OverlayUIPixels", "\(width)"), line: "Width: \(width) px"),
             Row(label: "Height", hint: nil, value: "\(height)", unit: "px", copyText: "\(height)",
-                spokenLabel: "height", spokenValue: "\(height) pixels", line: "Height: \(height) px"),
+                spokenLabel: L10n.text("OverlayUIHeight"), spokenValue: L10n.format("OverlayUIPixels", "\(height)"), line: "Height: \(height) px"),
             Row(label: "Size", hint: nil, value: size, unit: "px", copyText: size,
-                spokenLabel: "size", spokenValue: "\(width) by \(height) pixels", line: "Size: \(size) px"),
+                spokenLabel: L10n.text("EditorLabelSize"), spokenValue: L10n.format("OverlayUIDimensions", width, height), line: "Size: \(size) px"),
         ]
         if isScaled {
             dimensions.append(
-                Row(label: "Size in points", hint: nil, value: pointSize, unit: "pt at \(scaleText)×", copyText: pointSize,
-                    spokenLabel: "size in points",
-                    spokenValue: "\(Self.number(Double(width) / scale)) by \(Self.number(Double(height) / scale)) points",
+                Row(label: "Size in points", hint: nil, value: pointSize, unit: L10n.format("OverlayUIPointsUnit", scaleText), copyText: pointSize,
+                    spokenLabel: L10n.text("OverlayUIPointSize"),
+                    spokenValue: L10n.format("OverlayUIPoints", Self.number(Double(width) / scale), Self.number(Double(height) / scale)),
                     line: "Size in points at \(scaleText)×: \(pointSize)")
             )
         }
 
         let measures = [
-            Row(label: "Aspect ratio", hint: nil, value: ratio, unit: isExact ? decimal : "approx.", copyText: ratio,
-                spokenLabel: "aspect ratio",
-                spokenValue: decimal.map { "\(spokenRatio), decimal \($0)" } ?? spokenRatio,
+            Row(label: "Aspect ratio", hint: nil, value: ratio, unit: isExact ? decimal : L10n.text("OverlayUIApprox"), copyText: ratio,
+                spokenLabel: L10n.text("StudioAspectRatio"),
+                spokenValue: decimal.map { L10n.format("OverlayUIDecimalRatio", spokenRatio, $0) } ?? spokenRatio,
                 line: "Aspect ratio: " + (decimal.map { "\(ratio) (\($0))" } ?? ratio)),
-            Row(label: "Area", hint: nil, value: Self.grouped(area), unit: "px²", copyText: "\(area)",
-                spokenLabel: "area", spokenValue: "\(area) square pixels", line: "Area: \(area) px²"),
+            Row(label: "Area", hint: nil, value: area.formatted(), unit: "px²", copyText: "\(area)",
+                spokenLabel: L10n.text("OverlayUIArea"), spokenValue: L10n.format("OverlayUISquarePixels", "\(area)"), line: "Area: \(area) px²"),
             Row(label: "Diagonal", hint: nil, value: diagonal, unit: "px", copyText: diagonal,
-                spokenLabel: "diagonal", spokenValue: "\(diagonal) pixels", line: "Diagonal: \(diagonal) px"),
+                spokenLabel: L10n.text("OverlayUIDiagonal"), spokenValue: L10n.format("OverlayUIPixels", diagonal), line: "Diagonal: \(diagonal) px"),
         ]
 
         let placement = [
             Row(label: "Position", hint: "x, y", value: position, unit: "px", copyText: position,
-                spokenLabel: "position", spokenValue: "x \(x), y \(y) pixels", line: "Position (x, y): \(position) px"),
-            Row(label: "Region", hint: "x, y, w, h", value: region, unit: "px", copyText: region,
-                spokenLabel: "region", spokenValue: "x \(x), y \(y), width \(width), height \(height) pixels",
+                spokenLabel: L10n.text("StudioLabelPosition"), spokenValue: L10n.format("OverlayUIPosition", x, y), line: "Position (x, y): \(position) px"),
+            Row(label: "Region", hint: L10n.text("OverlayUIRegionHint"), value: region, unit: "px", copyText: region,
+                spokenLabel: L10n.text("PickerRegion"), spokenValue: L10n.format("OverlayUIRegionValue", x, y, width, height),
                 line: "Region (x, y, width, height): \(region) px"),
-            Row(label: "Edges", hint: "l, t, r, b", value: edges, unit: "px", copyText: edges,
-                spokenLabel: "edges", spokenValue: "left \(x), top \(y), right \(right), bottom \(bottom) pixels",
+            Row(label: "Edges", hint: L10n.text("OverlayUIEdgesHint"), value: edges, unit: "px", copyText: edges,
+                spokenLabel: L10n.text("OverlayUIEdges"), spokenValue: L10n.format("OverlayUIEdgesValue", x, y, right, bottom),
                 line: "Edges (left, top, right, bottom): \(edges) px"),
         ]
         return [dimensions, measures, placement]
@@ -1059,14 +1065,6 @@ struct PrecisionMeasurement: Equatable {
         return text
     }
 
-    private static func grouped(_ value: Int64) -> String {
-        var text = ""
-        for (offset, digit) in String(value).reversed().enumerated() {
-            if offset > 0, offset % 3 == 0 { text.append(",") }
-            text.append(digit)
-        }
-        return String(text.reversed())
-    }
 }
 
 @MainActor
@@ -1143,7 +1141,7 @@ private class RegionSelectorController {
                 guard let id = CaptureRegion.fullScreen(for: screen)?.displayID,
                       let frame = frozenFrames[id], frame.geometry.screenFrame == screen.frame else {
                     finish(with: nil)
-                    SaveService.shared.showError("The display changed. Press the shortcut again.")
+                    SaveService.shared.showError(L10n.text("OverlayUIDisplayChanged"))
                     return
                 }
                 window.isOpaque = true
@@ -1170,15 +1168,17 @@ private class RegionSelectorController {
             view.cursorController = cursor
             view.aspectRatio = aspectRatio
             view.setAccessibilityElement(true)
-            let confirmation = confirmRegionSelection
-                ? "Press Return to confirm the selected region."
-                : "Selecting a region captures it immediately."
-            let modeHint = (frozenFrames == nil ? "" : "Screen frozen. ")
-                + "Press S to snap to the area under the pointer. Use Up Arrow and Down Arrow to choose a larger or smaller area, then click or press Return to select it."
+            let confirmation = confirmRegionSelection ? L10n.text("OverlayUIConfirmRegion") : L10n.text("OverlayUIImmediate")
             view.setAccessibilityLabel(
                 precisionTool?.picksPixel == true
-                    ? "Pick a color. Click or press Return to copy. Arrow keys move one capture pixel; hold Shift to move ten. Hold Command to slow the pointer. Escape cancels."
-                    : "Choose a screen region. Use arrow keys to move one capture pixel, or Shift and an arrow key to move ten pixels. Press Space to start, then press Space or click to finish. You can also drag with the mouse. While dragging, arrow keys move the pointer one capture pixel, Shift and an arrow key ten pixels. Hold Command to slow the pointer, Space to move the whole region, Shift to lock it to a ratio, and C to draw it from the center. Press 1 to 5 to choose 1 to 1, 16 to 9, 9 to 16, 4 to 3 or 3 to 2. \(modeHint) \(precisionTool == nil ? confirmation : "") Press M to toggle the pixel magnifier, or Escape to cancel."
+                    ? L10n.text("OverlayUIPickColorHelp")
+                    : [
+                        L10n.text("OverlayUIRegionHelp"),
+                        frozenFrames == nil ? nil : L10n.text("OverlayUIFrozen"),
+                        L10n.text("OverlayUISnapHelp"),
+                        precisionTool == nil ? confirmation : nil,
+                        L10n.text("OverlayUIMagnifyHelp"),
+                    ].compactMap { $0 }.joined(separator: " ")
             )
             view.onComplete = { [weak self] region in
                 self?.finish(with: region)
@@ -1281,14 +1281,14 @@ private class RegionSelectorController {
                 guard let self else { return }
                 if self.frozenFrames != nil {
                     self.finish(with: nil)
-                    SaveService.shared.showError("The display changed. Press the shortcut again.")
+                    SaveService.shared.showError(L10n.text("OverlayUIDisplayChanged"))
                     return
                 }
                 if !self.keyboardGeometrySessions.isEmpty
                     || self.selectionViews.contains(where: { $0.keyboardSelectionActive || $0.isMouseDragging }) {
                     self.finish(with: nil)
                     AccessibilityAnnouncementService.shared.announce(
-                        "Display geometry changed. Region selection was cancelled.", priority: .high
+                        L10n.text("OverlayUIGeometryChanged"), priority: .high
                     )
                     return
                 }
@@ -1308,10 +1308,10 @@ private class RegionSelectorController {
             (windows.first(where: { $0.screen?.frame.contains(cursor) == true }) ?? windows.first)?.makeKey()
             let announcement: String
             switch precisionTool {
-            case .color: announcement = "Screen frozen. Choose a pixel to copy its color."
-            case .measure: announcement = "Screen frozen. Select an area to measure."
-            case .barcode: announcement = "Screen frozen. Select an area to scan for codes."
-            case nil: announcement = "Screen frozen. Select a region to capture."
+            case .color: announcement = L10n.text("OverlayUIFrozenColor")
+            case .measure: announcement = L10n.text("OverlayUIFrozenMeasure")
+            case .barcode: announcement = L10n.text("OverlayUIFrozenScan")
+            case nil: announcement = L10n.text("OverlayUIFrozenCapture")
             }
             AccessibilityAnnouncementService.shared.announce(announcement, priority: .high)
         } else {
@@ -1414,7 +1414,7 @@ private class RegionSelectorController {
                 }
                 setSnapActive(active)
                 AccessibilityAnnouncementService.shared.announce(
-                    active ? "Snapping on" : "Snapping off", priority: .medium
+                    active ? L10n.text("OverlayUISnapOn") : L10n.text("OverlayUISnapOff"), priority: .medium
                 )
             }
             return nil
@@ -1511,7 +1511,7 @@ private class RegionSelectorController {
         aspectRatio = ratio
         CaptureSettings.shared.regionAspectRatio = ratio.id
         selectionViews.forEach { $0.aspectRatio = ratio }
-        AccessibilityAnnouncementService.shared.announce("Shift locks the region to \(ratio.id)", priority: .medium)
+        AccessibilityAnnouncementService.shared.announce(L10n.format("OverlayUILockRatio", ratio.id), priority: .medium)
     }
 
     /// Space moving a region shows a magnifier on the pointer and one on the opposite corner,
@@ -1554,7 +1554,7 @@ private class RegionSelectorController {
             keyboardGeometrySessions[identifier] = nil
             view.showKeyboardGeometryUnavailable()
             AccessibilityAnnouncementService.shared.announce(
-                "Pixel coordinates are unavailable. Use the mouse to select a region.", priority: .high
+                L10n.text("OverlayUIUseMouse"), priority: .high
             )
             return
         }
@@ -1589,7 +1589,7 @@ private class RegionSelectorController {
                 view.showKeyboardGeometryUnavailable()
                 NSLog("Region keyboard geometry unavailable: %@", error.localizedDescription)
                 AccessibilityAnnouncementService.shared.announce(
-                    "Pixel coordinates are unavailable. Use the mouse to select a region.", priority: .high
+                    L10n.text("OverlayUIUseMouse"), priority: .high
                 )
             }
         }
@@ -1920,7 +1920,7 @@ private class RegionSelectorController {
         NSLog("Region magnifier unavailable: %@", error.localizedDescription)
         view.showMagnifierUnavailable()
         AccessibilityAnnouncementService.shared.announce(
-            "Magnifier unavailable. You can still select a region.", priority: .medium
+            L10n.text("OverlayUIMagnifierFallback"), priority: .medium
         )
     }
 
@@ -2021,7 +2021,7 @@ private class RegionSelectionView: NSView {
     private var snapMode = false
     /// The snapped area in view coordinates, shown until a drag turns freeform.
     private(set) var snapFrame: NSRect?
-    private var snapLabel = "Window"
+    private var snapLabel = L10n.text("PickerWindow")
     private var snapScrollDistance: CGFloat = 0
     private var freeform = false
     private static let clickSlop: CGFloat = 4
@@ -2198,7 +2198,7 @@ private class RegionSelectionView: NSView {
     private func selectPixel(at point: NSPoint) {
         guard let geometry = magnifierGeometry, let screen = window?.screen,
               let displayID = CaptureRegion.fullScreen(for: screen)?.displayID else {
-            SaveService.shared.showError("The selected display is unavailable.")
+            SaveService.shared.showError(L10n.text("OverlayUIDisplayGone"))
             return
         }
         let pixel = magnifierPixel(geometry, at: point)
@@ -2227,7 +2227,7 @@ private class RegionSelectionView: NSView {
         keyboardGeometryUnavailable = true
         keyboardSelectionActive = false
         needsDisplay = true
-        setAccessibilityValue("Pixel coordinates unavailable")
+        setAccessibilityValue(L10n.text("OverlayUINoCoordinates"))
     }
 
     func beginKeyboardSelection(at point: NSPoint, geometry: RegionMagnifierGeometry) {
@@ -2309,11 +2309,11 @@ private class RegionSelectionView: NSView {
             announceReady()
         } else if wasAiming {
             AccessibilityAnnouncementService.shared.announce(
-                "Start corner set. Press Space or click to finish.", priority: .medium
+                L10n.text("OverlayUIStartSet"), priority: .medium
             )
         } else {
             AccessibilityAnnouncementService.shared.announce(
-                "Move the crosshair to a different pixel to set the end corner.", priority: .medium
+                L10n.text("OverlayUIChangeCorner"), priority: .medium
             )
         }
         updateKeyboardAccessibilityValue()
@@ -2322,7 +2322,7 @@ private class RegionSelectionView: NSView {
 
     private func announceReady() {
         AccessibilityAnnouncementService.shared.announce(
-            "Region ready. Press Return to capture.", priority: .medium
+            L10n.text("OverlayUIReady"), priority: .medium
         )
     }
 
@@ -2347,18 +2347,18 @@ private class RegionSelectionView: NSView {
     private func updateKeyboardAccessibilityValue() {
         guard let selection = keyboardSelection else { return }
         if precisionTool?.picksPixel == true {
-            setAccessibilityValue("X \(selection.point.x), Y \(selection.point.y). Press Return or Space to copy the color.")
+            setAccessibilityValue(L10n.format("OverlayUIColorCoordinates", selection.point.x, selection.point.y))
             return
         }
-        let dimensions = selection.previewRegion.map { "\($0.width) by \($0.height)" } ?? "0 by 0"
+        let preview = selection.previewRegion
         let stage: String
         switch selection.phase {
-        case .aiming: stage = "Choose the start corner"
-        case .anchored: stage = "Press Space or click to set the end corner"
-        case .ready: stage = "Press Return to capture"
+        case .aiming: stage = L10n.text("OverlayUIChooseStart")
+        case .anchored: stage = L10n.text("OverlayUIChooseEnd")
+        case .ready: stage = L10n.text("OverlayUIConfirmCapture")
         }
         setAccessibilityValue(
-            "\(stage). X \(selection.point.x), Y \(selection.point.y), \(dimensions) pixels."
+            L10n.format("OverlayUISelectionValue", stage, selection.point.x, selection.point.y, preview?.width ?? 0, preview?.height ?? 0)
         )
     }
 
@@ -2442,7 +2442,7 @@ private class RegionSelectionView: NSView {
     }
 
     private func drawKeyboardPreparation() {
-        let text = "Preparing pixel coordinates…"
+        let text = L10n.text("OverlayUIPreparing")
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 13, weight: .medium),
             .foregroundColor: NSColor.white,
@@ -2456,7 +2456,7 @@ private class RegionSelectionView: NSView {
     }
 
     private func drawKeyboardGeometryUnavailable() {
-        let text = "Pixel coordinates unavailable. Use the mouse or try again."
+        let text = L10n.text("OverlayUIMouseRetry")
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 13, weight: .medium),
             .foregroundColor: NSColor.white,
@@ -2557,37 +2557,50 @@ private class RegionSelectionView: NSView {
 
     private func drawHint() {
         guard showRegionCaptureInstructions else { return }
-        let action: String
-        switch precisionTool {
-        case .measure: action = "measure"
-        case .barcode: action = "scan"
-        default: action = confirmRegionSelection ? "review" : "capture"
-        }
-        let text: String
+        let hints: [String]
         if case .color = precisionTool {
-            text = "Click or press Return to copy HEX and see colors · Arrows to aim · Esc to cancel"
+            hints = [L10n.text("OverlayUIColorHint")]
         } else if keyboardPreparation {
-            text = "Preparing pixel coordinates…  ·  Esc to cancel"
+            hints = [L10n.text("OverlayUIPreparing")]
         } else if keyboardGeometryUnavailable {
-            text = "Pixel coordinates unavailable  ·  Arrow keys to retry  ·  Esc to cancel"
+            hints = [L10n.text("OverlayUINoCoordinates"), L10n.text("OverlayUIArrowRetry")]
         } else if keyboardSelectionActive, let keyboardSelection {
             switch keyboardSelection.phase {
             case .aiming:
-                text = "Arrows to move · Shift for 10 px · Space to start · Esc to cancel"
+                hints = [L10n.text("OverlayUIAim")]
             case .anchored:
-                text = "Move to the other corner · Space or click to \(action) · Esc to cancel"
+                let action = switch precisionTool {
+                case .measure: L10n.text("OverlayUIFinishMeasure")
+                case .barcode: L10n.text("OverlayUIFinishScan")
+                default: confirmRegionSelection ? L10n.text("OverlayUIFinishReview") : L10n.text("OverlayUIFinishCapture")
+                }
+                hints = [L10n.text("OverlayUIMoveCorner"), action]
             case .ready:
-                text = "Return to capture · Esc to cancel"
+                hints = [L10n.text("OverlayUIConfirmCapture")]
             }
         } else if isMouseDragging && freeform {
-            text = "Space moves · Shift locks \(aspectRatio.id) (1–5 change) · Hold C for center · Arrows nudge · ⌘ slows · Release to \(action) · Esc to cancel"
+            let action = switch precisionTool {
+            case .measure: L10n.text("OverlayUIReleaseMeasure")
+            case .barcode: L10n.text("OverlayUIReleaseScan")
+            default: confirmRegionSelection ? L10n.text("OverlayUIReleaseReview") : L10n.text("OverlayUIReleaseCapture")
+            }
+            hints = [L10n.format("OverlayUIDragHint", aspectRatio.id), action]
         } else if snapMode {
-            text = "Click or Return to \(action)  ·  Scroll or ↑ ↓ for a larger or smaller area  ·  Drag to select  ·  S to stop snapping  ·  Esc to cancel"
+            let action = switch precisionTool {
+            case .measure: L10n.text("OverlayUISnapMeasure")
+            case .barcode: L10n.text("OverlayUISnapScan")
+            default: confirmRegionSelection ? L10n.text("OverlayUISnapReview") : L10n.text("OverlayUISnapCapture")
+            }
+            hints = [action, L10n.text("OverlayUISnapHint")]
         } else {
-            text = (frozenImage == nil ? "" : "Screen frozen · ")
-                + (precisionTool == nil ? "" : "Select an area to \(action) · ")
-                + "Drag or use arrows · Space to start · ⌘ to slow · Shift locks \(aspectRatio.id) (1–5) · S to snap · M to magnify · Esc to cancel"
+            var items: [String] = []
+            if frozenImage != nil { items.append(L10n.text("OverlayUIFrozen")) }
+            if case .measure = precisionTool { items.append(L10n.text("OverlayUISelectMeasure")) }
+            if case .barcode = precisionTool { items.append(L10n.text("OverlayUISelectScan")) }
+            items.append(L10n.format("OverlayUIStartHint", aspectRatio.id))
+            hints = items
         }
+        let text = (hints + [L10n.text("OverlayUIEsc")]).joined(separator: " · ")
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 11, weight: .medium),
             .foregroundColor: NSColor.white,
@@ -2667,14 +2680,14 @@ private class RegionSelectionView: NSView {
     func setSnapFrame(_ globalFrame: CGRect?, label: String?) {
         guard snapMode, !(isDragging && freeform), !keyboardSelectionActive else { return }
         let frame = globalFrame.flatMap(localSnapFrame)
-        let label = label ?? "Window"
+        let label = label ?? L10n.text("PickerWindow")
         guard frame != snapFrame || label != snapLabel else { return }
         snapFrame = frame
         snapLabel = label
         needsDisplay = true
         if let frame, let region = captureRegion(for: frame) {
             AccessibilityAnnouncementService.shared.announce(
-                "\(label), \(region.pixelWidth) by \(region.pixelHeight) pixels", priority: .low
+                L10n.format("OverlayUISnapped", label, region.pixelWidth, region.pixelHeight), priority: .low
             )
         }
     }
@@ -2775,7 +2788,7 @@ private class RegionSelectionView: NSView {
                 sample, geometry: geometry, pixel: pixel, edge: edge, in: imageRect, context: context
             )
         } else {
-            let message = magnifierUnavailable ? "Magnifier unavailable" : "Loading magnifier…"
+            let message = magnifierUnavailable ? L10n.text("OverlayUINoMagnifier") : L10n.text("OverlayUILoadingMagnifier")
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: 12, weight: .medium),
                 .foregroundColor: NSColor.white,
@@ -2792,7 +2805,7 @@ private class RegionSelectionView: NSView {
             .font: NSFont.systemFont(ofSize: 10, weight: .medium),
             .foregroundColor: NSColor(white: 0.75, alpha: 1),
         ]
-        ("PIXEL EDGE" as NSString).draw(
+        (L10n.text("OverlayUIEdge") as NSString).draw(
             at: NSPoint(x: panel.minX + 10, y: panel.minY + 11), withAttributes: labelAttributes
         )
         if let labelEdge {

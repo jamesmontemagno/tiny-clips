@@ -37,11 +37,11 @@ final class HotKeyManager {
             guard !failures.isEmpty else { return nil }
 
             let rejectedNames = failures.map(\.name).joined(separator: ", ")
-            var message = "macOS could not register \(rejectedNames). Another app may already use this shortcut. Choose a different combination."
+            var message = L10n.format("WelcomeRegisterError", rejectedNames)
 
             if !restorationFailures.isEmpty {
                 let restoredNames = restorationFailures.map(\.name).joined(separator: ", ")
-                message += " The previous shortcut remains in Settings, but macOS could not reactivate \(restoredNames). Close the competing app or restart TinyClips."
+                message += " " + L10n.format("WelcomeRestoreError", restoredNames)
             }
 
             return message

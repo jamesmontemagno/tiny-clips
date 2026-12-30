@@ -129,11 +129,11 @@ private struct ScrollingCapturePanelView: View {
     @State private var isPulsing = false
 
     private var frameLabel: String {
-        state.frameCount == 1 ? "1 frame" : "\(state.frameCount) frames"
+        L10n.count("TrimFrames", state.frameCount)
     }
 
     private var statusText: String {
-        state.statusMessage ?? (state.isFinishing ? "Saving..." : "Scroll the page, then press Return")
+        state.statusMessage ?? (state.isFinishing ? L10n.text("TrimSavingProgress") : L10n.text("OverlayUIScrollPrompt"))
     }
 
     var body: some View {
@@ -141,12 +141,12 @@ private struct ScrollingCapturePanelView: View {
             HStack(spacing: 4) {
                 Image(systemName: "arrow.down.doc")
                     .font(.system(size: 11))
-                Text("Scrolling")
+                Text(L10n.text("OverlayUIScrolling"))
                     .font(.system(size: 12, weight: .semibold))
             }
             .foregroundStyle(.secondary)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("Scrolling capture mode")
+            .accessibilityLabel(L10n.text("OverlayUIScrollMode"))
             .allowsHitTesting(false)
 
             Divider()
@@ -165,7 +165,7 @@ private struct ScrollingCapturePanelView: View {
                     .foregroundStyle(.primary)
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("Captured frames")
+            .accessibilityLabel(L10n.text("OverlayUIFrames"))
             .accessibilityValue(frameLabel)
             .allowsHitTesting(false)
 
@@ -175,7 +175,7 @@ private struct ScrollingCapturePanelView: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(width: 260, alignment: .leading)
-                .accessibilityLabel(state.statusMessage ?? (state.isFinishing ? "Saving scrolling capture." : "Scroll the page, then press Return to finish."))
+                .accessibilityLabel(state.statusMessage ?? (state.isFinishing ? L10n.text("OverlayUIScrollSaving") : L10n.text("OverlayUIScrollPromptHelp")))
                 .allowsHitTesting(false)
 
             Divider()
@@ -186,7 +186,7 @@ private struct ScrollingCapturePanelView: View {
                 HStack(spacing: 5) {
                     Image(systemName: "checkmark")
                         .font(.system(size: 12))
-                    Text("Done")
+                    Text(L10n.text("TrimDone"))
                         .font(.system(size: 13, weight: .medium))
                 }
                 .foregroundStyle(.white)
@@ -196,12 +196,12 @@ private struct ScrollingCapturePanelView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.plain)
-            .help("Finish scrolling capture (Return)")
+            .help(L10n.text("OverlayUIScrollFinishTip"))
             .keyboardShortcut(.defaultAction)
             .disabled(state.isFinishing)
             .opacity(state.isFinishing ? 0.45 : 1)
-            .accessibilityLabel("Finish scrolling capture")
-            .accessibilityHint(state.isFinishing ? "Saving captured frames." : "Stops scrolling capture and stitches the captured frames.")
+            .accessibilityLabel(L10n.text("OverlayUIScrollFinish"))
+            .accessibilityHint(state.isFinishing ? L10n.text("OverlayUISavingFrames") : L10n.text("OverlayUIScrollFinishHelp"))
 
             Button(action: onCancel) {
                 Image(systemName: "xmark")
@@ -212,17 +212,17 @@ private struct ScrollingCapturePanelView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.plain)
-            .help("Cancel (Esc)")
+            .help(L10n.text("PickerCancelTip"))
             .keyboardShortcut(.cancelAction)
             .disabled(state.isFinishing)
             .opacity(state.isFinishing ? 0.45 : 1)
-            .accessibilityLabel("Cancel scrolling capture")
-            .accessibilityHint(state.isFinishing ? "Saving captured frames." : "Discards the capture without saving.")
+            .accessibilityLabel(L10n.text("OverlayUIScrollCancel"))
+            .accessibilityHint(state.isFinishing ? L10n.text("OverlayUISavingFrames") : L10n.text("OverlayUIScrollCancelHelp"))
         }
         .modifier(CaptureBarChrome())
         .fixedSize()
         .onAppear { isPulsing = true }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(state.isFinishing ? "Scrolling capture saving" : "Scrolling capture in progress")
+        .accessibilityLabel(state.isFinishing ? L10n.text("OverlayUIScrollSaving") : L10n.text("OverlayUIScrollProgress"))
     }
 }

@@ -3,8 +3,7 @@
     x:Class="TinyClips.App.ScreenPickerWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:local="using:TinyClips.App"
-    Title="Choose a screen">
+    xmlns:local="using:TinyClips.App">
 
     <Window.SystemBackdrop>
         <DesktopAcrylicBackdrop />
@@ -18,7 +17,7 @@
             BorderThickness="1"
             CornerRadius="8">
             <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
-                <TextBlock Style="{StaticResource SubtitleTextBlockStyle}" Text="Choose a screen" />
+                <TextBlock x:Uid="PickerDisplayHeading" Style="{StaticResource SubtitleTextBlockStyle}" />
                 <GridView
                     x:Name="ScreenList"
                     Grid.Row="1"
@@ -53,6 +52,8 @@
                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                 Style="{StaticResource CaptionTextBlockStyle}"
                                                 Text="{x:Bind PreviewStatus, Mode=OneWay}"
+                                                TextAlignment="Center"
+                                                TextWrapping="Wrap"
                                                 Visibility="{x:Bind PreviewPlaceholderVisibility, Mode=OneWay}" />
                                         </Grid>
                                     </Border>
@@ -73,12 +74,11 @@
                     </GridView.ItemTemplate>
                 </GridView>
                 <Button
+                    x:Uid="PickerDisplayCancel"
                     Grid.Row="2"
                     HorizontalAlignment="Right"
                     AutomationProperties.AutomationId="ScreenPickerCancel"
-                    AutomationProperties.Name="Cancel screen capture"
-                    Click="OnCancel"
-                    Content="Cancel" />
+                    Click="OnCancel" />
             </Grid>
         </Border>
     </Grid>

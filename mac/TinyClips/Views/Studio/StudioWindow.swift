@@ -15,7 +15,7 @@ extension Notification.Name {
 enum StudioVideoOpenError: LocalizedError {
     case noVideoTrack
 
-    var errorDescription: String? { "The file has no readable video." }
+    var errorDescription: String? { L10n.text("ProjectUINoReadableVideo") }
 }
 
 struct StudioEditorInputError: LocalizedError {
@@ -103,10 +103,10 @@ final class StudioWindowRegistry {
     ) async throws -> Output {
         try Task.checkCancellation()
         guard let window = windows[id], let manager = CaptureManager.current else {
-            throw StudioEditorInputError("Open the destination Studio project before recording a segment.")
+            throw StudioEditorInputError(L10n.text("ProjectUIOpenBeforeSegment"))
         }
         guard editorHiddenForRecording == nil, !manager.isAnyCaptureInProgress else {
-            throw StudioEditorInputError("Finish the current capture before recording another segment.")
+            throw StudioEditorInputError(L10n.text("ProjectUIFinishCapture"))
         }
         window.automationViewModel.pause()
         // Ordering out, not closing, retains the project, selection and undo stack. The registry
@@ -126,14 +126,14 @@ final class StudioWindowRegistry {
     func chooseLibraryVideo(forProjectID id: String) async throws -> StudioLibraryVideoSelection? {
         try Task.checkCancellation()
         guard let window = windows[id], window.attachedSheet == nil else {
-            throw StudioEditorInputError("Finish the current Studio dialog before choosing a video.")
+            throw StudioEditorInputError(L10n.text("ProjectUIFinishDialog"))
         }
         guard let url = await ClipsLibraryVideoChooser.choose(attachedTo: window) else { return nil }
         try Task.checkCancellation()
         let selection = try await StudioLibraryVideoSelection.resolve(url: url) { linkedID in
             guard let model = automationViewModel(forProjectID: linkedID) else { return nil }
             guard let current = model.timelineImportSnapshot() else {
-                throw StudioEditorInputError("The linked Studio project is not ready. Wait for it to load and try again.")
+                throw StudioEditorInputError(L10n.text("ProjectUILinkedNotReady"))
             }
             return current
         }
@@ -182,7 +182,7 @@ final class StudioWindowRegistry {
         do {
             exportedProjectID = try StudioProjectStore.shared.findProjectID(exportedPath: url.path)
         } catch {
-            SaveService.shared.showError("This video could not be opened in Studio: \(error.localizedDescription)")
+            SaveService.shared.showError(L10n.format("ProjectUIOpenVideoError", error.studioDisplayMessage))
             return false
         }
         if let projectID = exportedProjectID {
@@ -195,7 +195,7 @@ final class StudioWindowRegistry {
             request = try await (prepare ?? Self.flatProjectRequest)(url)
         } catch {
             try validateAccess()
-            SaveService.shared.showError("This video could not be opened in Studio: \(error.localizedDescription)")
+            SaveService.shared.showError(L10n.format("ProjectUIOpenVideoError", error.studioDisplayMessage))
             return false
         }
         try validateAccess()
@@ -229,7 +229,7 @@ final class StudioWindowRegistry {
         } catch {
             if let validationFailure { throw validationFailure }
             try validateAccess()
-            SaveService.shared.showError("This video could not be opened in Studio: \(error.localizedDescription)")
+            SaveService.shared.showError(L10n.format("ProjectUIOpenVideoError", error.studioDisplayMessage))
             return false
         }
         if let model = windows[project.id]?.automationViewModel, !project.sources.screen.external,
@@ -253,7 +253,7 @@ final class StudioWindowRegistry {
         if draft == nil {
             var request = try await Self.flatProjectRequest(for: handoff.url)
             guard request.identityBeforeReadingMetadata == handoff.source else {
-                throw StudioEditorInputError("The video changed since it was opened. Reopen it before continuing.")
+                throw StudioEditorInputError(L10n.text("ProjectUIVideoChanged"))
             }
             while draft == nil {
                 try Task.checkCancellation()
@@ -294,17 +294,17 @@ final class StudioWindowRegistry {
         let model = window.automationViewModel
         await model.load(from: (draft, handoff.initialSourceTime))
         guard windows[id] === window else {
-            throw StudioEditorInputError("The Studio window closed before the preview was ready.")
+            throw StudioEditorInputError(L10n.text("ProjectUIClosedBeforePreview"))
         }
         guard model.isReady, model.player?.currentItem?.status == .readyToPlay else {
             window.close()
             if case .unavailable(let message) = model.state { throw StudioEditorInputError(message) }
-            throw StudioEditorInputError("The Studio preview didn't open.")
+            throw StudioEditorInputError(L10n.text("ProjectUIPreviewNotOpen"))
         }
         guard trimmer.isContinuing else { return nil }
         // The host removes the disposable take on completion. Never discard a replacement.
         if !handoff.plan.sourceIsSaved, try store.videoSourceIdentity(at: handoff.url) != handoff.source {
-            throw StudioEditorInputError("The temporary recording changed while Studio was opening.")
+            throw StudioEditorInputError(L10n.text("ProjectUITemporaryChanged"))
         }
         WindowPresenter.shared.present(window)
         return id
@@ -389,18 +389,18 @@ final class StudioWindowRegistry {
     /// The open panel for a saved project, for `openProjectFile(at:)`.
     static func makeOpenProjectPanel() -> NSOpenPanel {
         let panel = NSOpenPanel()
-        panel.title = "Open Project"
-        panel.prompt = "Open"
+        panel.title = L10n.text("StudioOpenTitle")
+        panel.prompt = L10n.text("StudioOpen")
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = true
         #if APPSTORE
         // The App Store build may read only what was chosen. A `.tinyclips` file chosen by
         // itself would leave the recordings beside it out of reach, so the folder is chosen.
         panel.canChooseFiles = false
-        panel.message = "Choose the folder of a saved Tiny Clips project."
+        panel.message = L10n.text("StudioChooseProjectFolder")
         #else
         panel.canChooseFiles = true
-        panel.message = "Choose a .tinyclips file, or the folder of a saved project."
+        panel.message = L10n.text("StudioChooseProjectFile")
         if let type = UTType(filenameExtension: StudioProjectStore.projectFileExtension) {
             panel.allowedContentTypes = [type, .folder]
         }
@@ -430,7 +430,7 @@ final class StudioWindowRegistry {
                         options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
                     try store.rememberDestination(id: projectID, file: file, bookmark: bookmark)
                 } catch {
-                    SaveService.shared.showError("The project opened, but its folder access could not be remembered: \(error.localizedDescription)")
+                    SaveService.shared.showError(L10n.format("ProjectUIRememberError", error.studioDisplayMessage))
                 }
                 #endif
                 self.open(projectID: projectID)
@@ -446,7 +446,7 @@ final class StudioWindowRegistry {
                     return
                 }
                 #endif
-                SaveService.shared.showError("Studio could not open this project: \(error.localizedDescription)")
+                SaveService.shared.showError(L10n.format("ProjectUIOpenFailure", error.studioDisplayMessage))
             }
         }
     }
@@ -454,9 +454,9 @@ final class StudioWindowRegistry {
     #if APPSTORE
     private func chooseFolder(of projectFile: URL) -> URL? {
         let panel = NSOpenPanel()
-        panel.title = "Open Project"
-        panel.message = "To open \(projectFile.lastPathComponent), choose the folder it is in. Tiny Clips needs the recordings saved beside it."
-        panel.prompt = "Open"
+        panel.title = L10n.text("StudioOpenTitle")
+        panel.message = L10n.format("ProjectUIContainingFolder", projectFile.lastPathComponent)
+        panel.prompt = L10n.text("StudioOpen")
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
@@ -506,109 +506,109 @@ enum StudioMenuCommands {
         guard let mainMenu = NSApp.mainMenu, mainMenu.item(withTitle: menuTitle) == nil else { return }
 
         let menu = NSMenu(title: menuTitle)
-        let openItem = menuItem("Open Project…", action: "studioOpenProject:")
+        let openItem = menuItem(L10n.text("StudioOpenProject"), action: "studioOpenProject:")
         openItem.keyEquivalent = "o"
         openItem.keyEquivalentModifierMask = [.command]
         menu.addItem(openItem)
-        let recentItem = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
-        let recentMenu = NSMenu(title: "Open Recent")
+        let recentItem = NSMenuItem(title: L10n.text("StudioOpenRecent"), action: nil, keyEquivalent: "")
+        let recentMenu = NSMenu(title: L10n.text("StudioOpenRecent"))
         recentMenu.delegate = StudioRecentProjectsMenu.shared
         recentItem.submenu = recentMenu
         menu.addItem(recentItem)
-        let saveItem = menuItem("Save Project", action: "studioSaveProject:")
+        let saveItem = menuItem(L10n.text("StudioSaveProject"), action: "studioSaveProject:")
         saveItem.keyEquivalent = "s"
         saveItem.keyEquivalentModifierMask = [.command]
         menu.addItem(saveItem)
-        let saveAsItem = menuItem("Save Project As…", action: "studioSaveProjectAs:")
+        let saveAsItem = menuItem(L10n.text("StudioSaveProjectAs"), action: "studioSaveProjectAs:")
         saveAsItem.keyEquivalent = "s"
         saveAsItem.keyEquivalentModifierMask = [.command, .shift]
         menu.addItem(saveAsItem)
-        let exportItem = menuItem("Export", action: "studioExport:")
+        let exportItem = menuItem(L10n.text("StudioExport"), action: "studioExport:")
         exportItem.keyEquivalent = "e"
         exportItem.keyEquivalentModifierMask = [.command]
         menu.addItem(exportItem)
-        menu.addItem(menuItem("Make GIF…", action: "studioMakeGif:"))
-        menu.addItem(menuItem("Export Highlight Video…", action: "studioExportHighlightVideo:"))
-        menu.addItem(menuItem("Delete Project…", action: "studioDeleteProject:"))
+        menu.addItem(menuItem(L10n.text("StudioMakeGif"), action: "studioMakeGif:"))
+        menu.addItem(menuItem(L10n.text("StudioExportHighlight"), action: "studioExportHighlightVideo:"))
+        menu.addItem(menuItem(L10n.text("StudioDeleteProject"), action: "studioDeleteProject:"))
         menu.addItem(.separator())
-        menu.addItem(menuItem("Undo", action: "studioUndo:"))
-        menu.addItem(menuItem("Redo", action: "studioRedo:"))
+        menu.addItem(menuItem(L10n.text("StudioUndo"), action: "studioUndo:"))
+        menu.addItem(menuItem(L10n.text("StudioRedo"), action: "studioRedo:"))
         menu.addItem(.separator())
-        menu.addItem(menuItem("Add Video…", action: "studioAddVideo:"))
-        menu.addItem(menuItem("Split Clip", action: "studioSplitClip:"))
+        menu.addItem(menuItem(L10n.text("ProjectUIAddVideoMenu"), action: "studioAddVideo:"))
+        menu.addItem(menuItem(L10n.text("ProjectUISplitClip"), action: "studioSplitClip:"))
         menu.addItem(planMenuItem())
-        menu.addItem(menuItem("Hide Editor Controls", action: "studioToggleInspector:"))
-        let timelineItem = menuItem("Hide Timeline", action: "studioToggleTimeline:")
+        menu.addItem(menuItem(L10n.text("ProjectUIHideControls"), action: "studioToggleInspector:"))
+        let timelineItem = menuItem(L10n.text("ProjectUIHideTimeline"), action: "studioToggleTimeline:")
         timelineItem.keyEquivalent = "t"
         timelineItem.keyEquivalentModifierMask = [.command, .option]
         menu.addItem(timelineItem)
         menu.addItem(.separator())
-        menu.addItem(menuItem("Play/Pause", action: "studioTogglePlayback:"))
-        menu.addItem(menuItem("Previous Frame", action: "studioPreviousFrame:"))
-        menu.addItem(menuItem("Next Frame", action: "studioNextFrame:"))
-        menu.addItem(menuItem("Back One Second", action: "studioBackOneSecond:"))
-        menu.addItem(menuItem("Forward One Second", action: "studioForwardOneSecond:"))
-        menu.addItem(menuItem("Go to Start", action: "studioGoToStart:"))
-        menu.addItem(menuItem("Go to End", action: "studioGoToEnd:"))
+        menu.addItem(menuItem(L10n.text("ProjectUIPlayPause"), action: "studioTogglePlayback:"))
+        menu.addItem(menuItem(L10n.text("TrimPreviousFrameMenu"), action: "studioPreviousFrame:"))
+        menu.addItem(menuItem(L10n.text("TrimNextFrameMenu"), action: "studioNextFrame:"))
+        menu.addItem(menuItem(L10n.text("ProjectUIBackSecond"), action: "studioBackOneSecond:"))
+        menu.addItem(menuItem(L10n.text("ProjectUIForwardSecond"), action: "studioForwardOneSecond:"))
+        menu.addItem(menuItem(L10n.text("ProjectUIGoStart"), action: "studioGoToStart:"))
+        menu.addItem(menuItem(L10n.text("ProjectUIGoEnd"), action: "studioGoToEnd:"))
         menu.addItem(.separator())
-        menu.addItem(menuItem("Annotate This Frame", action: "studioAnnotateFrame:"))
-        menu.addItem(menuItem("Copy Frame", action: "studioCopyFrame:"))
-        menu.addItem(menuItem("Save Frame as Image", action: "studioSaveFrame:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelAnnotateThisFrame"), action: "studioAnnotateFrame:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelCopyFrame"), action: "studioCopyFrame:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelSaveFrameAsImage"), action: "studioSaveFrame:"))
         menu.addItem(.separator())
-        menu.addItem(menuItem("Start Here", action: "studioMarkIn:"))
-        menu.addItem(menuItem("End Here", action: "studioMarkOut:"))
+        menu.addItem(menuItem(L10n.text("LaneUIStartHere"), action: "studioMarkIn:"))
+        menu.addItem(menuItem(L10n.text("LaneUIEndHere"), action: "studioMarkOut:"))
         menu.addItem(.separator())
-        menu.addItem(menuItem("Add Highlight at Playhead", action: "studioAddHighlight:"))
-        menu.addItem(menuItem("Set Highlight In", action: "studioHighlightIn:"))
-        menu.addItem(menuItem("Set Highlight Out", action: "studioHighlightOut:"))
-        menu.addItem(menuItem("Loop Highlight", action: "studioLoopHighlight:"))
-        menu.addItem(menuItem("Remove Highlight", action: "studioRemoveHighlight:"))
+        menu.addItem(menuItem(L10n.text("ProjectUIAddHighlight"), action: "studioAddHighlight:"))
+        menu.addItem(menuItem(L10n.text("ProjectUIHighlightIn"), action: "studioHighlightIn:"))
+        menu.addItem(menuItem(L10n.text("ProjectUIHighlightOut"), action: "studioHighlightOut:"))
+        menu.addItem(menuItem(L10n.text("ProjectUILoopHighlight"), action: "studioLoopHighlight:"))
+        menu.addItem(menuItem(L10n.text("ProjectUIRemoveHighlight"), action: "studioRemoveHighlight:"))
         menu.addItem(.separator())
-        menu.addItem(menuItem("Add Zoom", action: "studioAddZoom:"))
-        menu.addItem(menuItem("Delete Zoom", action: "studioDeleteZoom:"))
-        menu.addItem(menuItem("Previous Zoom", action: "studioPreviousZoom:"))
-        menu.addItem(menuItem("Next Zoom", action: "studioNextZoom:"))
-        menu.addItem(menuItem("Suggest Zooms", action: "studioSuggestZooms:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelAddZoom"), action: "studioAddZoom:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelDeleteZoom"), action: "studioDeleteZoom:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelPreviousZoom"), action: "studioPreviousZoom:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelNextZoom"), action: "studioNextZoom:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelSuggestZooms"), action: "studioSuggestZooms:"))
         menu.addItem(.separator())
-        menu.addItem(menuItem("Split Scene", action: "studioSplitScene:"))
-        menu.addItem(menuItem("Delete Scene", action: "studioDeleteScene:"))
-        menu.addItem(menuItem("Previous Scene", action: "studioPreviousScene:"))
-        menu.addItem(menuItem("Next Scene", action: "studioNextScene:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelSplitScene"), action: "studioSplitScene:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelDeleteScene"), action: "studioDeleteScene:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelPreviousScene"), action: "studioPreviousScene:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelNextScene"), action: "studioNextScene:"))
         menu.addItem(.separator())
-        menu.addItem(menuItem("Add Cut", action: "studioAddCut:"))
-        menu.addItem(menuItem("Delete Cut", action: "studioDeleteCut:"))
-        menu.addItem(menuItem("Previous Cut", action: "studioPreviousCut:"))
-        menu.addItem(menuItem("Next Cut", action: "studioNextCut:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelAddCut"), action: "studioAddCut:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelDeleteCut"), action: "studioDeleteCut:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelPreviousCut"), action: "studioPreviousCut:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelNextCut"), action: "studioNextCut:"))
         menu.addItem(.separator())
-        menu.addItem(menuItem("Add Speed Change", action: "studioAddSpeed:"))
-        menu.addItem(menuItem("Delete Speed Change", action: "studioDeleteSpeed:"))
-        menu.addItem(menuItem("Previous Speed Change", action: "studioPreviousSpeed:"))
-        menu.addItem(menuItem("Next Speed Change", action: "studioNextSpeed:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelAddSpeedChange"), action: "studioAddSpeed:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelDeleteSpeedChange"), action: "studioDeleteSpeed:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelPreviousSpeedChange"), action: "studioPreviousSpeed:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelNextSpeedChange"), action: "studioNextSpeed:"))
         menu.addItem(.separator())
-        menu.addItem(menuItem("Add Arrow", action: "studioAddArrow:"))
-        menu.addItem(menuItem("Add Callout", action: "studioAddCallout:"))
-        menu.addItem(menuItem("Add Text", action: "studioAddText:"))
-        menu.addItem(menuItem("Add Rectangle", action: "studioAddRectangle:"))
-        menu.addItem(menuItem("Add Ellipse", action: "studioAddEllipse:"))
-        menu.addItem(menuItem("Add Redaction", action: "studioAddRedaction:"))
-        menu.addItem(menuItem("Add Emoji", action: "studioAddEmoji:"))
-        menu.addItem(menuItem("Add Magnifying Lens", action: "studioAddMagnify:"))
-        menu.addItem(menuItem("Copy Annotation", action: "studioCopyAnnotation:"))
-        menu.addItem(menuItem("Paste Annotation", action: "studioPasteAnnotation:"))
-        let duplicateItem = menuItem("Duplicate Annotation", action: "studioDuplicateAnnotation:")
+        menu.addItem(menuItem(L10n.text("ProjectUIAddArrow"), action: "studioAddArrow:"))
+        menu.addItem(menuItem(L10n.text("ProjectUIAddCallout"), action: "studioAddCallout:"))
+        menu.addItem(menuItem(L10n.text("ProjectUIAddText"), action: "studioAddText:"))
+        menu.addItem(menuItem(L10n.text("ProjectUIAddRectangle"), action: "studioAddRectangle:"))
+        menu.addItem(menuItem(L10n.text("ProjectUIAddEllipse"), action: "studioAddEllipse:"))
+        menu.addItem(menuItem(L10n.text("ProjectUIAddRedaction"), action: "studioAddRedaction:"))
+        menu.addItem(menuItem(L10n.text("ProjectUIAddEmoji"), action: "studioAddEmoji:"))
+        menu.addItem(menuItem(L10n.text("ProjectUIAddLens"), action: "studioAddMagnify:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelCopyAnnotation"), action: "studioCopyAnnotation:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelPasteAnnotation"), action: "studioPasteAnnotation:"))
+        let duplicateItem = menuItem(L10n.text("ProjectUIDuplicateAnnotation"), action: "studioDuplicateAnnotation:")
         duplicateItem.keyEquivalent = "d"
         duplicateItem.keyEquivalentModifierMask = [.command]
         menu.addItem(duplicateItem)
-        menu.addItem(menuItem("Delete Annotation", action: "studioDeleteAnnotation:"))
-        menu.addItem(menuItem("Previous Annotation", action: "studioPreviousAnnotation:"))
-        menu.addItem(menuItem("Next Annotation", action: "studioNextAnnotation:"))
-        menu.addItem(menuItem("Bring Forward", action: "studioBringAnnotationForward:"))
-        menu.addItem(menuItem("Send Back", action: "studioSendAnnotationBack:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelDeleteAnnotation"), action: "studioDeleteAnnotation:"))
+        menu.addItem(menuItem(L10n.text("ProjectUIPreviousAnnotation"), action: "studioPreviousAnnotation:"))
+        menu.addItem(menuItem(L10n.text("ProjectUINextAnnotation"), action: "studioNextAnnotation:"))
+        menu.addItem(menuItem(L10n.text("ProjectUIBringForward"), action: "studioBringAnnotationForward:"))
+        menu.addItem(menuItem(L10n.text("ProjectUISendBack"), action: "studioSendAnnotationBack:"))
         menu.addItem(.separator())
-        menu.addItem(menuItem("Screen Only", action: "studioLayoutScreen:"))
-        menu.addItem(menuItem("Screen with Camera Bubble", action: "studioLayoutBubble:"))
-        menu.addItem(menuItem("Side by Side", action: "studioLayoutSideBySide:"))
-        menu.addItem(menuItem("Camera Only", action: "studioLayoutCamera:"))
+        menu.addItem(menuItem(StudioLaneText.layout(.screen), action: "studioLayoutScreen:"))
+        menu.addItem(menuItem(StudioLaneText.layout(.bubble), action: "studioLayoutBubble:"))
+        menu.addItem(menuItem(StudioLaneText.layout(.sideBySide), action: "studioLayoutSideBySide:"))
+        menu.addItem(menuItem(StudioLaneText.layout(.camera), action: "studioLayoutCamera:"))
 
         let item = NSMenuItem(title: menuTitle, action: nil, keyEquivalent: "")
         item.submenu = menu
@@ -621,22 +621,22 @@ enum StudioMenuCommands {
 
     /// Option-Command and an arrow move the chosen segment; `StudioWindow` handles them itself too.
     private static func planMenuItem() -> NSMenuItem {
-        let menu = NSMenu(title: "Plan")
-        menu.addItem(menuItem("Show Plan", action: "studioTogglePlan:"))
-        menu.addItem(menuItem("Create Plan from Timeline", action: "studioCreatePlan:"))
+        let menu = NSMenu(title: L10n.text("StudioPlan"))
+        menu.addItem(menuItem(L10n.text("StudioShowPlan"), action: "studioTogglePlan:"))
+        menu.addItem(menuItem(L10n.text("StudioCreatePlan"), action: "studioCreatePlan:"))
         menu.addItem(.separator())
-        menu.addItem(menuItem("Add Segment", action: "studioAddSegment:"))
-        menu.addItem(menuItem("Record Segment…", action: "studioRecordSegment:"))
-        menu.addItem(menuItem("Next Segment to Record", action: "studioNextSegment:"))
-        let upItem = menuItem("Move Segment Up", action: "studioMoveSegmentUp:")
+        menu.addItem(menuItem(L10n.text("StudioLabelAddSegment"), action: "studioAddSegment:"))
+        menu.addItem(menuItem(L10n.text("ProjectUIRecordSegment"), action: "studioRecordSegment:"))
+        menu.addItem(menuItem(L10n.text("StudioLabelNextSegmentToRecord"), action: "studioNextSegment:"))
+        let upItem = menuItem(L10n.text("ProjectUIMoveUp"), action: "studioMoveSegmentUp:")
         upItem.keyEquivalent = String(utf16CodeUnits: [unichar(NSUpArrowFunctionKey)], count: 1)
         upItem.keyEquivalentModifierMask = [.command, .option]
         menu.addItem(upItem)
-        let downItem = menuItem("Move Segment Down", action: "studioMoveSegmentDown:")
+        let downItem = menuItem(L10n.text("ProjectUIMoveDown"), action: "studioMoveSegmentDown:")
         downItem.keyEquivalent = String(utf16CodeUnits: [unichar(NSDownArrowFunctionKey)], count: 1)
         downItem.keyEquivalentModifierMask = [.command, .option]
         menu.addItem(downItem)
-        let item = NSMenuItem(title: "Plan", action: nil, keyEquivalent: "")
+        let item = NSMenuItem(title: L10n.text("StudioPlan"), action: nil, keyEquivalent: "")
         item.submenu = menu
         return item
     }
@@ -650,7 +650,7 @@ final class StudioRecentProjectsMenu: NSObject, NSMenuDelegate {
         menu.removeAllItems()
         let recent = (NSApp.keyWindow as? StudioWindow)?.recentProjects ?? []
         guard !recent.isEmpty else {
-            let empty = NSMenuItem(title: "No Other Projects", action: nil, keyEquivalent: "")
+            let empty = NSMenuItem(title: L10n.text("StudioNoProjects"), action: nil, keyEquivalent: "")
             empty.isEnabled = false
             menu.addItem(empty)
             return
@@ -676,7 +676,7 @@ final class StudioRecentProjectsMenu: NSObject, NSMenuDelegate {
     /// A project's name with when it was recorded: two recordings can have one name.
     static func title(for summary: StudioProjectSummary) -> String {
         let name = summary.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let shown = name.isEmpty ? "Untitled Recording" : name
+        let shown = name.isEmpty ? L10n.text("MenuUntitledRecording") : name
         return "\(shown), \(dateFormatter.string(from: summary.createdAt))"
     }
 }
@@ -875,7 +875,7 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
         case #selector(studioRemoveHighlight(_:)):
             return viewModel.selectedHighlight.map { viewModel.canEdit($0) } ?? false
         case #selector(studioLoopHighlight(_:)):
-            menuItem.title = viewModel.isLoopingHighlight ? "Stop Looping Highlight" : "Loop Highlight"
+            menuItem.title = viewModel.isLoopingHighlight ? L10n.text("ProjectUIStopLoop") : L10n.text("ProjectUILoopHighlight")
             return viewModel.isLoopingHighlight || viewModel.selectedHighlight?.needsReview == false
         case #selector(studioMakeGif(_:)),
             #selector(studioAnnotateFrame(_:)),
@@ -891,7 +891,7 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
         case #selector(studioSplitClip(_:)):
             return viewModel.canSplitTimelineClip
         case #selector(studioTogglePlan(_:)):
-            menuItem.title = viewModel.isPlanned && viewModel.isPlanSidebarVisible ? "Hide Plan" : "Show Plan"
+            menuItem.title = viewModel.isPlanned && viewModel.isPlanSidebarVisible ? L10n.text("StudioHidePlan") : L10n.text("StudioShowPlan")
             return viewModel.isPlanned
         case #selector(studioToggleInspector(_:)):
             menuItem.title = viewModel.inspectorToggleLabel

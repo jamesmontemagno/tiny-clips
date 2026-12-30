@@ -6,14 +6,14 @@ enum ScreenshotReplacementError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .busy: return "Finish the current capture before capturing a replacement."
-        case .unsupported: return "Choose a readable still PNG, JPEG, or WebP image."
-        case .tooLarge: return "Choose an image up to 128 MB, 32 megapixels and 16,384 pixels per side."
-        case .changedCopy: return "The saved copy changed. Use Save As to create a new copy."
-        case .missingDisplay: return "The selected display is no longer available. Try capturing again."
-        case .protectedFile: return "Choose a new filename outside the temporary folder. Neither input can be overwritten."
-        case .reviewRequired: return "Finish editing and review the replacement before copying or saving."
-        case .renderFailed: return "Could not render the edited screenshot."
+        case .busy: return L10n.text("ShotRecoveryReplacementBusy")
+        case .unsupported: return L10n.text("ShotRecoveryUnsupportedImage")
+        case .tooLarge: return L10n.text("ShotRecoveryImageTooLarge")
+        case .changedCopy: return L10n.text("ShotRecoveryChangedCopy")
+        case .missingDisplay: return L10n.text("ShotRecoveryMissingDisplay")
+        case .protectedFile: return L10n.text("ShotRecoveryProtectedFile")
+        case .reviewRequired: return L10n.text("ShotRecoveryReviewRequired")
+        case .renderFailed: return L10n.text("ShotRecoveryRenderFailed")
         }
     }
 }

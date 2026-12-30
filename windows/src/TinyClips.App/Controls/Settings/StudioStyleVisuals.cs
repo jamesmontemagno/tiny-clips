@@ -79,7 +79,25 @@ internal static class StudioStyleVisuals
             Background = BackgroundBrush(style.Canvas.Background),
             Child = card,
         };
-        AutomationProperties.SetName(swatch, $"Preview of {name}");
+        AutomationProperties.SetName(swatch, AppText.Format("SavedStylePreviewName", name));
         return swatch;
     }
+
+    internal static string ShapeName(StudioCameraShape shape) => shape switch
+    {
+        StudioCameraShape.Circle => AppText.Get("VidPrefCircle.Content"),
+        StudioCameraShape.RoundedRectangle => AppText.Get("VidPrefRounded.Content"),
+        StudioCameraShape.Squircle => AppText.Get("SavedStyleSquircle"),
+        _ => AppText.Get("VidPrefRectangle.Content"),
+    };
+
+    internal static string ClickName(StudioClickStyle style) => style switch
+    {
+        StudioClickStyle.Ripple => AppText.Get("SavedStyleRipple"),
+        StudioClickStyle.Pulse => AppText.Get("SavedStylePulse"),
+        StudioClickStyle.Target => AppText.Get("SavedStyleTarget"),
+        StudioClickStyle.Burst => AppText.Get("SavedStyleBurst"),
+        StudioClickStyle.Confetti => AppText.Get("SavedStyleConfetti"),
+        _ => AppText.Get("SavedStyleRing"),
+    };
 }

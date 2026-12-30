@@ -146,7 +146,7 @@ public sealed partial class RecordingSetupWindow : Window
         {
             CameraCard.Visibility = Visibility.Visible;
             CameraCard.Width = 460;
-            CameraCue.Text = segment?.Cue ?? "Camera take";
+            CameraCue.Text = segment?.Cue ?? AppText.Get("DeviceSetupCameraTake");
             CameraScriptHint.Visibility = hasScript ? Visibility.Visible : Visibility.Collapsed;
             _cameraMonitor = new CameraTakeMonitor();
             CameraMonitorHost.Content = _cameraMonitor;
@@ -158,7 +158,7 @@ public sealed partial class RecordingSetupWindow : Window
             Toolbar.HorizontalAlignment = HorizontalAlignment.Right;
             CancelButton.Width = double.NaN;
             CancelButton.Padding = new Thickness(12, 0, 12, 0);
-            CancelButton.Content = "Cancel";
+            CancelButton.Content = AppText.Get("GeneralCancel");
 
             // The camera and microphone are switched on once access is confirmed, so nothing
             // starts (or fails) before the person has agreed to it.
@@ -178,8 +178,8 @@ public sealed partial class RecordingSetupWindow : Window
             {
                 RecordingSettingsButton.Visibility = Visibility.Visible;
                 var settingsHint = _isStudioRecording
-                    ? "Choose the microphone, keyboard shortcuts and webcam options for this take."
-                    : "Choose the microphone and webcam options for this take.";
+                    ? AppText.Get("DeviceSetupStudioSettingsHint")
+                    : AppText.Get("DeviceSetupSettingsHint");
                 ToolTipService.SetToolTip(RecordingSettingsButton, settingsHint);
                 AutomationProperties.SetHelpText(RecordingSettingsButton, settingsHint);
                 AudioDevices.UseMicrophoneMenu(MicrophoneMenu);
@@ -335,12 +335,12 @@ public sealed partial class RecordingSetupWindow : Window
             string? notice = null;
             if (!cameraAllowed)
             {
-                _cameraMonitor?.HidePreview("Camera access is off");
-                notice = "Camera access is off for Tiny Clips. Turn it on in Windows Settings > Privacy & security > Camera, then record again.";
+                _cameraMonitor?.HidePreview(AppText.Get("NoticeCameraAccessOff"));
+                notice = AppText.Get("NoticeEnableWindowsCamera");
             }
             else if (wantMicrophone && !microphoneAllowed)
             {
-                notice = "Microphone access is off, so this take has no sound. Turn it on in Windows Settings > Privacy & security > Microphone.";
+                notice = AppText.Get("NoticeEnableWindowsMicrophone");
             }
 
             if (notice is not null)
@@ -375,7 +375,7 @@ public sealed partial class RecordingSetupWindow : Window
         {
             AudioDevices.SetSystemAudioVisible(false);
             WebcamOptions.ConfigureCameraOnly();
-            AutomationProperties.SetHelpText(StartButton, "Records the camera and microphone for the Studio plan.");
+            AutomationProperties.SetHelpText(StartButton, AppText.Get("DeviceSetupCameraRecordHint"));
         }
         else if (_isStudioRecording)
         {
@@ -384,15 +384,17 @@ public sealed partial class RecordingSetupWindow : Window
             StudioShortcuts.Visibility = Visibility.Visible;
 
             // Read after the Record button's name, which changes with the devices being ready.
-            AutomationProperties.SetHelpText(StartButton, "Starts a Studio recording. Tiny Clips Studio opens when it ends.");
+            AutomationProperties.SetHelpText(StartButton, AppText.Get("DeviceSetupStudioRecordHint"));
         }
 
         if (_segment is { } segment)
         {
             StudioRecordingText.Text = segment.Cue;
-            AutomationProperties.SetName(StudioRecordingText, _cameraOnly ? $"Camera only recording, {segment.Cue}" : $"Studio recording, {segment.Cue}");
-            ToolTipService.SetToolTip(StudioRecordingLabel, $"{segment.Cue}. The take goes to this segment of the plan in Tiny Clips Studio.");
-            AutomationProperties.SetHelpText(StartButton, $"Records {segment.Cue} for the Studio plan.");
+            AutomationProperties.SetName(StudioRecordingText, _cameraOnly
+                ? AppText.Format("DeviceSetupCameraCue", segment.Cue)
+                : AppText.Format("DeviceSetupStudioCue", segment.Cue));
+            ToolTipService.SetToolTip(StudioRecordingLabel, AppText.Format("DeviceSetupSegmentTip", segment.Cue));
+            AutomationProperties.SetHelpText(StartButton, AppText.Format("DeviceSetupSegmentRecordHint", segment.Cue));
         }
 
         if (_segment is { Notices.Count: > 0 } needsChoice)
@@ -401,7 +403,7 @@ public sealed partial class RecordingSetupWindow : Window
             SegmentNoticeText.Text = notices;
             SegmentNoticeButton.Visibility = Visibility.Visible;
             ToolTipService.SetToolTip(SegmentNoticeButton, notices);
-            AutomationProperties.SetName(SegmentNoticeButton, $"This segment needs a choice: {notices}");
+            AutomationProperties.SetName(SegmentNoticeButton, AppText.Format("DeviceSetupSegmentNotices", notices));
         }
     }
 
@@ -742,13 +744,13 @@ public sealed partial class RecordingSetupWindow : Window
                 if (!_closed)
                 {
                     ShowMicrophoneInputReading(_microphoneAccessDenied
-                        ? new(0, "Microphone access is off. Allow it in Windows Settings.", true)
+                        ? new(0, AppText.Get("NoticeWindowsMicrophoneOff"), true)
                         : null);
                 }
                 return;
             }
 
-            ShowMicrophoneInputReading(new(0, "Starting microphone…"));
+            ShowMicrophoneInputReading(new(0, AppText.Get("DeviceSetupMicStarting")));
             if (!_mediaPermissions.HasMicrophoneAccess)
             {
                 var allowed = await _mediaPermissions.RequestMicrophoneAccessAsync();
@@ -759,7 +761,7 @@ public sealed partial class RecordingSetupWindow : Window
                 if (!allowed)
                 {
                     _microphoneAccessDenied = true;
-                    ShowMicrophoneInputReading(new(0, "Microphone access is off. Allow it in Windows Settings.", true));
+                    ShowMicrophoneInputReading(new(0, AppText.Get("NoticeWindowsMicrophoneOff"), true));
                     return;
                 }
             }
@@ -790,7 +792,7 @@ public sealed partial class RecordingSetupWindow : Window
             Debug.WriteLine($"Microphone preview failed: {ex}");
             if (!_closed && !_completed && revision == _microphonePreviewRevision)
             {
-                ShowMicrophoneInputReading(new(0, "Microphone preview couldn't start. Check the device or choose another input.", true));
+                ShowMicrophoneInputReading(new(0, AppText.Get("NoticeMicrophonePreviewFailed"), true));
             }
         }
         finally
@@ -804,7 +806,17 @@ public sealed partial class RecordingSetupWindow : Window
         if (!_closed && !_completed && _microphonePreview is { } monitor)
         {
             var reading = monitor.Read();
-            ShowMicrophoneInputReading(reading);
+            // The Core monitor reports invariant status text, not resource keys.
+            var status = reading.Status switch
+            {
+                "Starting microphone…" => AppText.Get("DeviceSetupMicStarting"),
+                "Listening" => AppText.Get("DeviceSetupListening"),
+                "No input detected" => AppText.Get("DeviceSetupNoInput"),
+                "Microphone unavailable. Check its connection or choose another input." => AppText.Get("DeviceSetupMicDisconnected"),
+                "Microphone data couldn't be read. Choose another input." => AppText.Get("DeviceSetupMicReadError"),
+                _ => reading.Status,
+            };
+            ShowMicrophoneInputReading(reading with { Status = status });
             if (reading.Failed)
             {
                 Debug.WriteLine($"Microphone preview failed: {reading.Status}");
@@ -831,7 +843,7 @@ public sealed partial class RecordingSetupWindow : Window
             Debug.WriteLine($"Microphone preview cleanup failed: {ex}");
             if (!_closed)
             {
-                ShowMicrophoneInputReading(new(0, "Microphone preview couldn't stop. Close setup and try again.", true));
+                ShowMicrophoneInputReading(new(0, AppText.Get("NoticeMicrophonePreviewStopFailed"), true));
             }
         }
         finally
@@ -854,7 +866,7 @@ public sealed partial class RecordingSetupWindow : Window
     {
         if (_cameraMonitor is not null && !_cameraDenied)
         {
-            _cameraMonitor.HidePreview("Waiting for camera…");
+            _cameraMonitor.HidePreview(AppText.Get("DeviceSetupCameraWaiting.Text"));
         }
         var cancellation = new CancellationTokenSource();
         var previous = Interlocked.Exchange(ref _previewCts, cancellation);
@@ -914,7 +926,7 @@ public sealed partial class RecordingSetupWindow : Window
             Debug.WriteLine($"Webcam setup preview failed: {ex}");
             if (!_closed)
             {
-                _cameraMonitor?.HidePreview("Camera preview unavailable");
+                _cameraMonitor?.HidePreview(AppText.Get("NoticeCameraPreviewUnavailable"));
                 WebcamOptions.HidePreview();
                 ResizeToContent();
             }
@@ -1014,19 +1026,19 @@ public sealed partial class RecordingSetupWindow : Window
             ToolTipService.SetToolTip(
                 StartButton,
                 _cameraOnly
-                    ? "Start recording (Enter). The take goes to the plan."
+                    ? AppText.Get("DeviceSetupStartCameraTip")
                     : _isStudioRecording
-                        ? "Start recording (Enter). Tiny Clips Studio opens when it ends."
-                        : "Start recording (Enter)");
-            AutomationProperties.SetName(StartButton, "Start recording");
+                        ? AppText.Get("DeviceSetupStartStudioTip")
+                        : AppText.Get("DeviceSetupStartTip"));
+            AutomationProperties.SetName(StartButton, AppText.Get("DeviceSetupStart"));
         }
         else
         {
             var reason = _captureType == CaptureType.Gif
-                ? "Start recording (unavailable: this GIF can't record here)"
+                ? AppText.Get("DeviceSetupStartGifUnavailable")
                 : _cameraOnly && _cameraDenied
-                ? "Start recording (camera access is off)"
-                : "Start recording (waiting for microphone/webcam device setup to finish)";
+                ? AppText.Get("NoticeStartCameraOff")
+                : AppText.Get("NoticeWaitingForDevices");
             ToolTipService.SetToolTip(StartButton, reason);
             AutomationProperties.SetName(StartButton, reason);
         }
@@ -1069,24 +1081,39 @@ public sealed partial class RecordingSetupWindow : Window
 
         _gifCapacity = capacity;
         GifDurationButton.Visibility = Visibility.Visible;
-        GifManualItem.Text = capacity?.ManualLabel ?? "Manual";
+        GifManualItem.Text = capacity is { CanRecord: true }
+            ? AppText.Format("DeviceSetupManualLimit", GifSeconds(capacity.ManualLimitSeconds))
+            : AppText.Get("DeviceSetupManual");
         ConfigureGifPreset(GifFiveItem, GifTakeDuration.FiveSeconds);
         ConfigureGifPreset(GifTenItem, GifTakeDuration.TenSeconds);
 
         string? note;
         if (capacity is null)
         {
-            note = "Tiny Clips couldn't measure this target, so it can't record a GIF. Cancel and select it again.";
+            note = AppText.Get("DeviceSetupGifMeasureFailed");
         }
         else
         {
-            note = capacity.UnavailableReason(GifTakeDuration.FiveSeconds)
-                ?? capacity.UnavailableReason(GifTakeDuration.TenSeconds);
+            note = GifUnavailableReason(capacity, GifTakeDuration.FiveSeconds)
+                ?? GifUnavailableReason(capacity, GifTakeDuration.TenSeconds);
         }
 
         if (notice is not null)
         {
-            note = note is null || note == notice ? notice : $"{notice} {note}";
+            // A retry may carry the Core reason for the previous choice.
+            if (notice == "The selected target changed and couldn't be measured.")
+            {
+                notice = AppText.Get("DeviceSetupGifTargetChanged");
+            }
+            else if (capacity is not null)
+            {
+                if (notice == capacity.UnavailableReason(GifTakeDuration.FiveSeconds))
+                    notice = GifUnavailableReason(capacity, GifTakeDuration.FiveSeconds) ?? notice;
+                else if (notice == capacity.UnavailableReason(GifTakeDuration.TenSeconds))
+                    notice = GifUnavailableReason(capacity, GifTakeDuration.TenSeconds) ?? notice;
+            }
+
+            note = note is null || note == notice ? notice : AppText.Format("DeviceSetupGifNotes", notice, note);
         }
 
         GifDurationNote.Text = note ?? string.Empty;
@@ -1094,14 +1121,34 @@ public sealed partial class RecordingSetupWindow : Window
         SelectGifDuration(GifTakeDuration.Manual);
     }
 
+    private static string GifSeconds(double seconds) => seconds is > 0 and < 1
+        ? AppText.Get("DeviceSetupSubsecond")
+        : AppText.Format("DeviceSetupSeconds", Math.Floor(Math.Max(0, seconds)));
+
+    private static string SpokenManualLimit(double seconds) => seconds < 1
+        ? AppText.Get("DeviceSetupManualSubsecondSpoken")
+        : AppText.Format("DeviceSetupManualLimitSpoken", AppText.Count("DeviceSetupSecondsSpoken", Math.Floor(seconds)));
+
+    private static string? GifUnavailableReason(GifCapacity? capacity, GifTakeDuration duration)
+    {
+        if (capacity is null || capacity.Fits(duration))
+        {
+            return null;
+        }
+
+        return capacity.CanRecord && duration.Seconds() is { } seconds
+            ? AppText.Format("DeviceSetupGifLimit", GifSeconds(capacity.ManualLimitSeconds), capacity.FramesPerSecond, GifSeconds(seconds))
+            : AppText.Get("DeviceSetupGifTooLarge");
+    }
+
     private void ConfigureGifPreset(RadioMenuFlyoutItem item, GifTakeDuration duration)
     {
-        var reason = _gifCapacity?.UnavailableReason(duration);
+        var reason = GifUnavailableReason(_gifCapacity, duration);
         var available = _gifCapacity?.Fits(duration) == true;
-        var label = GifTakeText.Seconds(duration.Seconds() ?? 0);
+        var label = GifSeconds(duration.Seconds() ?? 0);
         item.IsEnabled = available;
-        item.Text = available ? label : $"{label} · unavailable";
-        AutomationProperties.SetHelpText(item, available ? $"Records {label}, then finishes the GIF." : reason ?? string.Empty);
+        item.Text = available ? label : AppText.Format("DeviceSetupGifUnavailable", label);
+        AutomationProperties.SetHelpText(item, available ? AppText.Format("DeviceSetupGifPresetHint", label) : reason ?? string.Empty);
         ToolTipService.SetToolTip(item, available ? null : reason);
     }
 
@@ -1121,13 +1168,13 @@ public sealed partial class RecordingSetupWindow : Window
         GifFiveItem.IsChecked = duration == GifTakeDuration.FiveSeconds;
         GifTenItem.IsChecked = duration == GifTakeDuration.TenSeconds;
         var seconds = duration.Seconds();
-        GifDurationText.Text = seconds.HasValue ? GifTakeText.Seconds(seconds.Value) : GifManualItem.Text;
+        GifDurationText.Text = seconds.HasValue ? GifSeconds(seconds.Value) : GifManualItem.Text;
         var detail = seconds.HasValue
-            ? GifTakeText.SpokenSeconds(seconds.Value)
+            ? AppText.Count("DeviceSetupSecondsSpoken", seconds.Value)
             : _gifCapacity is { CanRecord: true } capacity
-                ? $"Manual, up to {GifTakeText.SpokenSeconds(capacity.ManualLimitSeconds)}"
-                : "Manual";
-        AutomationProperties.SetName(GifDurationButton, $"GIF duration, {detail}");
+                ? SpokenManualLimit(capacity.ManualLimitSeconds)
+                : AppText.Get("DeviceSetupManual");
+        AutomationProperties.SetName(GifDurationButton, AppText.Format("DeviceSetupGifDuration", detail));
         UpdateStartButtonEnabled();
     }
 
@@ -1256,10 +1303,11 @@ public sealed partial class RecordingSetupWindow : Window
             _suppressEvents = false;
         }
 
-        var state = showMouseClicks ? "On" : "Off";
-        var label = _isStudioRecording ? "Click highlights in Studio" : "Mouse click visuals";
-        ToolTipService.SetToolTip(MouseClicksToggle, $"{label}: {state}");
-        AutomationProperties.SetName(MouseClicksToggle, $"{label} {state}");
+        var label = _isStudioRecording
+            ? (showMouseClicks ? AppText.Get("DeviceSetupStudioClicksOn") : AppText.Get("DeviceSetupStudioClicksOff"))
+            : (showMouseClicks ? AppText.Get("DeviceSetupClicksOn") : AppText.Get("DeviceSetupClicksOff"));
+        ToolTipService.SetToolTip(MouseClicksToggle, label);
+        AutomationProperties.SetName(MouseClicksToggle, label);
     }
 
     // Drag-anywhere support: interactive controls mark pointer events handled; dragging

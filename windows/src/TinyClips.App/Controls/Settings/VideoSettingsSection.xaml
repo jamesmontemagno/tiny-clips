@@ -20,23 +20,23 @@
                 Margin="4,8,0,4"
                 AutomationProperties.HeadingLevel="Level1"
                 Style="{StaticResource SubtitleTextBlockStyle}"
-                Text="Video" />
+                x:Uid="VidPrefVideoHeading" />
 
             <TextBlock
                 Margin="4,4,0,0"
                 AutomationProperties.HeadingLevel="Level2"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Video quality" />
+                x:Uid="VidPrefQuality" />
 
             <StackPanel Spacing="2">
                 <controls:SettingsCard
-                    Description="Frames per second for recorded video."
-                    Header="Frame rate"
+                    x:Name="VidPrefFrameRate"
+                    x:Uid="VidPrefFrameRate"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE714;}">
                     <NumberBox
                         Width="120"
                         AutomationProperties.AutomationId="VideoFrameRateNumberBox"
-                        AutomationProperties.Name="Video frame rate"
+                        x:Uid="VidPrefFrameRateBox"
                         Maximum="60"
                         Minimum="10"
                         SpinButtonPlacementMode="Inline"
@@ -44,16 +44,16 @@
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Description="HEVC (H.265) files are roughly 40% smaller at the same quality but need an HEVC-capable player. H.264 plays everywhere."
-                    Header="Video codec"
+                    x:Name="VidPrefCodec"
+                    x:Uid="VidPrefCodec"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE8B2;}">
                     <ComboBox
                         MinWidth="220"
                         AutomationProperties.AutomationId="VideoCodecCombo"
-                        AutomationProperties.Name="Video codec"
+                        x:Uid="VidPrefCodecPicker"
                         SelectedIndex="{x:Bind ViewModel.VideoCodecIndex, Mode=TwoWay}">
-                        <ComboBoxItem Content="H.264 (compatible)" />
-                        <ComboBoxItem Content="HEVC / H.265 (smaller files)" />
+                        <ComboBoxItem x:Uid="VidPrefH264" />
+                        <ComboBoxItem x:Uid="VidPrefHevc" />
                     </ComboBox>
                 </controls:SettingsCard>
             </StackPanel>
@@ -62,29 +62,31 @@
                 Margin="4,16,0,0"
                 AutomationProperties.HeadingLevel="Level2"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Audio" />
+                x:Uid="VidPrefAudio" />
 
             <StackPanel Spacing="2">
                 <controls:SettingsCard
-                    Header="Record system audio"
+                    x:Name="VidPrefOutputAudio"
+                    x:Uid="VidPrefOutputAudio"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE767;}">
                     <ToggleSwitch
                         AutomationProperties.AutomationId="RecordAudioToggle"
-                        AutomationProperties.Name="Record system audio"
+                        x:Uid="VidPrefOutputAudioToggle"
                         IsOn="{x:Bind ViewModel.RecordAudio, Mode=TwoWay}" />
                 </controls:SettingsCard>
 
                 <controls:SettingsExpander
-                    Header="Microphone"
+                    x:Name="VidPrefMicrophone"
+                    x:Uid="VidPrefMicrophone"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE720;}"
                     IsExpanded="True">
                     <ToggleSwitch
                         AutomationProperties.AutomationId="RecordMicrophoneToggle"
-                        AutomationProperties.Name="Record microphone"
+                        x:Uid="VidPrefRecordMicToggle"
                         IsOn="{x:Bind ViewModel.RecordMicrophone, Mode=OneWay}"
                         Toggled="OnRecordMicrophoneToggled" />
                     <controls:SettingsExpander.Items>
-                        <controls:SettingsCard Header="Microphone device used for recording">
+                        <controls:SettingsCard x:Name="VidPrefMicInput" x:Uid="VidPrefMicInput">
                             <Grid MinWidth="220">
                                 <StackPanel
                                     Orientation="Horizontal"
@@ -95,11 +97,11 @@
                                         VerticalAlignment="Center"
                                         Style="{StaticResource CaptionTextBlockStyle}"
                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                        Text="Loading microphones…" />
+                                        x:Uid="VidPrefMicLoading" />
                                 </StackPanel>
                                 <ComboBox
                                     AutomationProperties.AutomationId="MicrophoneDeviceCombo"
-                                    AutomationProperties.Name="Microphone device"
+                                    x:Uid="VidPrefMicPicker"
                                     IsEnabled="{x:Bind ViewModel.MicrophoneSelectorEnabled, Mode=OneWay}"
                                     ItemsSource="{x:Bind ViewModel.Microphones, Mode=OneWay}"
                                     SelectedItem="{x:Bind ViewModel.SelectedMicrophone, Mode=TwoWay}"
@@ -112,14 +114,12 @@
                                 </ComboBox>
                             </Grid>
                         </controls:SettingsCard>
-                        <controls:SettingsCard ContentAlignment="Left">
+                        <controls:SettingsCard x:Name="VidPrefMicLimiter" ContentAlignment="Left">
                             <CheckBox
                                 AutomationProperties.AutomationId="MicrophoneLimiterToggle"
-                                AutomationProperties.Name="Limit microphone peaks"
-                                Content="Limit microphone peaks"
+                                x:Uid="VidPrefMicLimiterToggle"
                                 IsChecked="{x:Bind ViewModel.MicrophoneLimiterEnabled, Mode=TwoWay}"
-                                IsEnabled="{x:Bind ViewModel.RecordMicrophone, Mode=OneWay}"
-                                ToolTipService.ToolTip="Softly rounds off loud microphone peaks so hot input doesn't distort. Does not affect timing or system audio." />
+                                IsEnabled="{x:Bind ViewModel.RecordMicrophone, Mode=OneWay}" />
                         </controls:SettingsCard>
                     </controls:SettingsExpander.Items>
                 </controls:SettingsExpander>
@@ -136,10 +136,11 @@
                 Margin="4,16,0,0"
                 AutomationProperties.HeadingLevel="Level2"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Webcam overlay" />
+                x:Uid="VidPrefWebcamHeading" />
 
             <controls:SettingsExpander
-                Header="Webcam overlay"
+                x:Name="VidPrefWebcam"
+                x:Uid="VidPrefWebcam"
                 HeaderIcon="{ui:FontIcon Glyph=&#xE722;}"
                 IsExpanded="True">
                 <Grid MinWidth="220">
@@ -152,12 +153,12 @@
                             VerticalAlignment="Center"
                             Style="{StaticResource CaptionTextBlockStyle}"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="Loading webcams…" />
+                            x:Uid="VidPrefWebcamLoading" />
                     </StackPanel>
                     <ComboBox
                         MinWidth="220"
                         AutomationProperties.AutomationId="WebcamDeviceCombo"
-                        AutomationProperties.Name="Webcam device"
+                        x:Uid="VidPrefWebcamPicker"
                         IsEnabled="{x:Bind ViewModel.WebcamDeviceSelectorEnabled, Mode=OneWay}"
                         ItemsSource="{x:Bind ViewModel.Webcams, Mode=OneWay}"
                         SelectedItem="{x:Bind ViewModel.SelectedWebcam, Mode=TwoWay}"
@@ -170,54 +171,53 @@
                     </ComboBox>
                 </Grid>
                 <controls:SettingsExpander.Items>
-                    <controls:SettingsCard ContentAlignment="Left">
+                    <controls:SettingsCard x:Name="VidPrefEnableWebcam" ContentAlignment="Left">
                         <CheckBox
                             AutomationProperties.AutomationId="EnableWebcamToggle"
-                            AutomationProperties.Name="Enable webcam by default"
+                            x:Uid="VidPrefWebcamToggle"
                             Checked="OnEnableWebcamChecked"
-                            Content="Enable webcam by default"
                             IsChecked="{x:Bind ViewModel.WebcamEnabled, Mode=OneWay}"
                             Unchecked="OnEnableWebcamUnchecked" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Webcam shape">
+                    <controls:SettingsCard x:Name="VidPrefShape" x:Uid="VidPrefShape">
                         <ComboBox
                             MinWidth="220"
                             AutomationProperties.AutomationId="WebcamShapeCombo"
-                            AutomationProperties.Name="Webcam shape"
+                            x:Uid="VidPrefShapePicker"
                             SelectedIndex="{x:Bind ViewModel.WebcamShapeIndex, Mode=TwoWay}">
-                            <ComboBoxItem Content="Rectangle" />
-                            <ComboBoxItem Content="Rounded rectangle" />
-                            <ComboBoxItem Content="Circle" />
+                            <ComboBoxItem x:Uid="VidPrefRectangle" />
+                            <ComboBoxItem x:Uid="VidPrefRounded" />
+                            <ComboBoxItem x:Uid="VidPrefCircle" />
                         </ComboBox>
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Webcam corner">
+                    <controls:SettingsCard x:Name="VidPrefCorner" x:Uid="VidPrefCorner">
                         <ComboBox
                             MinWidth="220"
                             AutomationProperties.AutomationId="WebcamCornerPositionCombo"
-                            AutomationProperties.Name="Webcam corner"
+                            x:Uid="VidPrefCornerPicker"
                             SelectedIndex="{x:Bind ViewModel.WebcamCornerPositionIndex, Mode=TwoWay}">
-                            <ComboBoxItem Content="Top left" />
-                            <ComboBoxItem Content="Top right" />
-                            <ComboBoxItem Content="Bottom left" />
-                            <ComboBoxItem Content="Bottom right" />
+                            <ComboBoxItem x:Uid="VidPrefTopLeft" />
+                            <ComboBoxItem x:Uid="VidPrefTopRight" />
+                            <ComboBoxItem x:Uid="VidPrefBottomLeft" />
+                            <ComboBoxItem x:Uid="VidPrefBottomRight" />
                         </ComboBox>
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Webcam size">
+                    <controls:SettingsCard x:Name="VidPrefSize" x:Uid="VidPrefSize">
                         <ComboBox
                             MinWidth="220"
                             AutomationProperties.AutomationId="WebcamSizePresetCombo"
-                            AutomationProperties.Name="Webcam size"
+                            x:Uid="VidPrefSizePicker"
                             SelectedIndex="{x:Bind ViewModel.WebcamSizePresetIndex, Mode=TwoWay}">
-                            <ComboBoxItem Content="Small" />
-                            <ComboBoxItem Content="Medium" />
-                            <ComboBoxItem Content="Large" />
+                            <ComboBoxItem x:Uid="VidPrefSmall" />
+                            <ComboBoxItem x:Uid="VidPrefMedium" />
+                            <ComboBoxItem x:Uid="VidPrefLarge" />
                         </ComboBox>
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Rounded corner value (-1 uses the default)">
+                    <controls:SettingsCard x:Name="VidPrefRadius" x:Uid="VidPrefRadius">
                         <NumberBox
                             Width="120"
                             AutomationProperties.AutomationId="WebcamCornerRadiusNumberBox"
-                            AutomationProperties.Name="Webcam rounded corner value"
+                            x:Uid="VidPrefRadiusBox"
                             IsEnabled="{x:Bind ViewModel.WebcamCornerRadiusEnabled, Mode=OneWay}"
                             Maximum="200"
                             Minimum="-1"
@@ -231,21 +231,22 @@
                 Margin="4,16,0,0"
                 AutomationProperties.HeadingLevel="Level2"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Before recording" />
+                x:Uid="VidPrefBefore" />
 
             <StackPanel Spacing="2">
                 <controls:SettingsCard
-                    Description="Choose Region, Screen, or Window before recording."
-                    Header="Show capture picker before recording"
+                    x:Name="VidPrefPickerBefore"
+                    x:Uid="VidPrefPickerBefore"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE722;}">
                     <ToggleSwitch
                         AutomationProperties.AutomationId="ShowVideoCapturePickerToggle"
-                        AutomationProperties.Name="Show capture picker before recording"
+                        x:Uid="VidPrefPickerBeforeToggle"
                         IsOn="{x:Bind ViewModel.ShowVideoCapturePicker, Mode=TwoWay}" />
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Header="Countdown before recording"
+                    x:Name="VidPrefCountdown"
+                    x:Uid="VidPrefCountdown"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE823;}">
                     <StackPanel
                         Orientation="Horizontal"
@@ -253,7 +254,7 @@
                         <NumberBox
                             Width="120"
                             AutomationProperties.AutomationId="VideoCountdownDurationNumberBox"
-                            AutomationProperties.Name="Video countdown seconds"
+                            x:Uid="VidPrefCountdownBox"
                             IsEnabled="{x:Bind ViewModel.VideoCountdownEnabled, Mode=OneWay}"
                             Maximum="10"
                             Minimum="1"
@@ -261,7 +262,7 @@
                             Value="{x:Bind ViewModel.VideoCountdownDuration, Mode=TwoWay}" />
                         <ToggleSwitch
                             AutomationProperties.AutomationId="VideoCountdownToggle"
-                            AutomationProperties.Name="Enable video countdown"
+                            x:Uid="VidPrefCountdownToggle"
                             IsOn="{x:Bind ViewModel.VideoCountdownEnabled, Mode=TwoWay}" />
                     </StackPanel>
                 </controls:SettingsCard>
@@ -271,27 +272,27 @@
                 Margin="4,16,0,0"
                 AutomationProperties.HeadingLevel="Level2"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="During recording" />
+                x:Uid="VidPrefDuring" />
 
             <StackPanel Spacing="2">
                 <controls:SettingsCard
-                    Description="Prevent the display from dimming or sleeping during video and GIF recordings."
-                    Header="Keep display awake while recording"
+                    x:Name="VidPrefAwake"
+                    x:Uid="VidPrefAwake"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE7F4;}">
                     <ToggleSwitch
                             AutomationProperties.AutomationId="KeepDisplayAwakeToggle"
-                            AutomationProperties.Name="Keep display awake while recording"
+                            x:Uid="VidPrefAwakeToggle"
                             IsOn="{x:Bind ViewModel.KeepDisplayAwakeWhileRecording, Mode=TwoWay}" />
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Description="Stop recording automatically after this many minutes (0 = no limit)."
-                    Header="Recording time limit"
+                    x:Name="VidPrefTimeLimit"
+                    x:Uid="VidPrefTimeLimit"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE823;}">
                     <NumberBox
                         Width="120"
                         AutomationProperties.AutomationId="VideoTimeLimitNumberBox"
-                        AutomationProperties.Name="Video recording time limit in minutes"
+                        x:Uid="VidPrefTimeLimitBox"
                         Maximum="180"
                         Minimum="0"
                         SpinButtonPlacementMode="Inline"
@@ -303,37 +304,37 @@
                 Margin="4,16,0,0"
                 AutomationProperties.HeadingLevel="Level2"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="After recording" />
+                x:Uid="VidPrefAfter" />
 
             <StackPanel Spacing="2">
                 <controls:SettingsCard
-                    Description="Start another recording with the same picker after saving."
-                    Header="Show capture picker after recording"
+                    x:Name="VidPrefPickerAfter"
+                    x:Uid="VidPrefPickerAfter"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE81C;}">
                     <ToggleSwitch
                         AutomationProperties.AutomationId="ShowVideoCapturePickerAfterCaptureToggle"
-                        AutomationProperties.Name="Show capture picker after recording"
+                        x:Uid="VidPrefPickerAfterToggle"
                         IsEnabled="{x:Bind ViewModel.VideoCapturePickerAfterCaptureEnabled, Mode=OneWay}"
                         IsOn="{x:Bind ViewModel.ShowVideoCapturePickerAfterCapture, Mode=TwoWay}" />
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Description="Review and trim the start and end before saving."
-                    Header="Open trimmer after recording"
+                    x:Name="VidPrefTrimmer"
+                    x:Uid="VidPrefTrimmer"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE70F;}">
                     <ToggleSwitch
                         AutomationProperties.AutomationId="ShowVideoTrimmerToggle"
-                        AutomationProperties.Name="Open video trimmer after recording"
+                        x:Uid="VidPrefTrimmerToggle"
                         IsOn="{x:Bind ViewModel.ShowTrimmer, Mode=TwoWay}" />
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Description="Copy the recorded MP4 file so it can be pasted into chats and editors."
-                    Header="Copy video to the clipboard"
+                    x:Name="VidPrefCopy"
+                    x:Uid="VidPrefCopy"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE8C8;}">
                     <ToggleSwitch
                         AutomationProperties.AutomationId="CopyVideoToggle"
-                        AutomationProperties.Name="Copy video to the clipboard"
+                        x:Uid="VidPrefCopyToggle"
                         IsOn="{x:Bind ViewModel.CopyVideoToClipboard, Mode=TwoWay}" />
                 </controls:SettingsCard>
             </StackPanel>
@@ -342,58 +343,55 @@
                 Margin="0,12,0,0"
                 AutomationProperties.AutomationId="AdvancedVideoSettingsExpander"
                 AutomationProperties.HeadingLevel="Level2"
-                AutomationProperties.Name="Advanced video settings"
-                Description="Adjust recording performance and audio timing. Change these only if recordings misbehave on your PC."
-                Header="Advanced"
+                x:Name="VidPrefAdvanced"
+                x:Uid="VidPrefAdvanced"
                 HeaderIcon="{ui:FontIcon Glyph=&#xE713;}"
                 IsExpanded="False">
                 <controls:SettingsExpander.Items>
                     <controls:SettingsCard
-                        Description="Keep frames on the graphics card from capture through encoding. Lower CPU use and no dropped frames at high resolutions. Turn off to use the previous pipeline if recordings misbehave on your PC."
-                        Header="GPU recording pipeline"
+                        x:Name="VidPrefGpu"
+                        x:Uid="VidPrefGpu"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE950;}">
                         <ToggleSwitch
                             AutomationProperties.AutomationId="UseGpuRecordingPipelineToggle"
-                            AutomationProperties.Name="GPU recording pipeline"
+                            x:Uid="VidPrefGpuToggle"
                             IsOn="{x:Bind ViewModel.UseGpuRecordingPipeline, Mode=TwoWay}" />
                     </controls:SettingsCard>
 
                     <controls:SettingsCard
-                        Description="Low latency tunes the hardware encoder for real-time capture (no look-ahead, no B-frames) so high frame rates don't drop frames. Choose Standard to use the previous encoder."
-                        Header="Video encoder"
+                        x:Name="VidPrefEncoder"
+                        x:Uid="VidPrefEncoder"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE9D9;}">
                         <ComboBox
                             MinWidth="220"
                             AutomationProperties.AutomationId="VideoEncoderBackendCombo"
-                            AutomationProperties.Name="Video encoder"
+                            x:Uid="VidPrefEncoderPicker"
                             SelectedIndex="{x:Bind ViewModel.VideoEncoderBackendIndex, Mode=TwoWay}">
-                            <ComboBoxItem Content="Standard" />
-                            <ComboBoxItem Content="Low latency" />
+                            <ComboBoxItem x:Uid="VidPrefStandard" />
+                            <ComboBoxItem x:Uid="VidPrefLowLatency" />
                         </ComboBox>
                     </controls:SettingsCard>
 
                     <controls:SettingsCard
-                        Description="Fine-tune audio timing if recorded sound lands early or late. Positive delays audio; negative plays it earlier (try negative for Bluetooth headsets). 0 is right for most setups."
-                        Header="Audio offset"
+                        x:Name="VidPrefOffset"
+                        x:Uid="VidPrefOffset"
                         HeaderIcon="{ui:FontIcon Glyph=&#xEC4A;}">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <NumberBox
                                 Width="140"
                                 AutomationProperties.AutomationId="AudioOffsetNumberBox"
-                                AutomationProperties.Name="Audio offset in milliseconds"
+                                x:Uid="VidPrefOffsetBox"
                                 LargeChange="50"
                                 Maximum="500"
                                 Minimum="-500"
                                 SmallChange="10"
                                 SpinButtonPlacementMode="Inline"
-                                ToolTipService.ToolTip="Milliseconds, -500 to +500"
                                 Value="{x:Bind ViewModel.AudioOffsetMilliseconds, Mode=TwoWay}" />
                             <Button
                                 AutomationProperties.AutomationId="AudioOffsetResetButton"
-                                AutomationProperties.Name="Reset audio offset to zero"
+                                x:Uid="VidPrefResetButton"
                                 Command="{x:Bind ViewModel.ResetAudioOffsetCommand}"
-                                IsEnabled="{x:Bind ViewModel.AudioOffsetIsNonZero, Mode=OneWay}"
-                                ToolTipService.ToolTip="Reset to 0 ms">
+                                IsEnabled="{x:Bind ViewModel.AudioOffsetIsNonZero, Mode=OneWay}">
                                 <FontIcon FontSize="14" Glyph="&#xE72C;" />
                             </Button>
                         </StackPanel>

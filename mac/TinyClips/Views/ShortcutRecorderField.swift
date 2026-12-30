@@ -24,31 +24,48 @@ struct ShortcutRecorderField: View {
     }
 
     var body: some View {
-        HStack {
-            Label {
-                Text(label)
-            } icon: {
-                Image(systemName: iconName)
-                    .frame(width: Self.iconWidth)
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                actionLabel
+                Spacer()
+                controls
             }
+            VStack(alignment: .leading) {
+                actionLabel
+                controls
+            }
+        }
+        .onDisappear {
+            stopRecording()
+        }
+    }
 
-            Spacer()
+    private var actionLabel: some View {
+        Label {
+            Text(label)
+        } icon: {
+            Image(systemName: iconName)
+                .frame(width: Self.iconWidth)
+        }
+    }
 
+    private var controls: some View {
+        HStack {
             if isRecording {
-                Text("Press shortcut…")
+                Text(L10n.text("WelcomePressShortcut"))
                     .foregroundStyle(.secondary)
                     .frame(minWidth: 110, alignment: .center)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
                     .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
-                    .accessibilityLabel("Waiting for shortcut input")
+                    .accessibilityLabel(L10n.text("WelcomeWaiting"))
 
-                Button("Cancel") {
+                Button(L10n.text("WelcomeCancel")) {
                     stopRecording()
                 }
                 .buttonStyle(.bordered)
-                .accessibilityHint("Cancels recording and keeps the current shortcut.")
-                .help("Cancel shortcut recording.")
+                .accessibilityHint(L10n.text("WelcomeCancelHint"))
+                .help(L10n.text("WelcomeCancelHelp"))
             } else {
                 Text(binding.displayString)
                     .font(.system(.body, design: .monospaced))
@@ -56,35 +73,32 @@ struct ShortcutRecorderField: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
                     .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
-                    .accessibilityLabel("Current shortcut: \(binding.displayString)")
+                    .accessibilityLabel(L10n.format("WelcomeCurrentShortcut", binding.displayString))
 
-                Button("Record") {
+                Button(L10n.text("WelcomeRecord")) {
                     startRecording()
                 }
                 .buttonStyle(.bordered)
-                .accessibilityHint("Click to record a new keyboard shortcut.")
-                .help("Record a new shortcut.")
+                .accessibilityHint(L10n.text("WelcomeRecordHint"))
+                .help(L10n.text("WelcomeRecordHelp"))
 
-                Button("Clear") {
+                Button(L10n.text("WelcomeClear")) {
                     onBindingRecorded(.unbound)
                 }
                 .buttonStyle(.bordered)
-                .accessibilityHint("Clears this shortcut so it no longer triggers an action.")
-                .help("Clear this shortcut.")
+                .accessibilityHint(L10n.text("WelcomeClearHint"))
+                .help(L10n.text("WelcomeClearHelp"))
                 .disabled(binding.isUnbound)
 
                 if isCustom {
-                    Button("Reset") {
+                    Button(L10n.text("WelcomeReset")) {
                         onBindingRecorded(defaultBinding)
                     }
                     .buttonStyle(.bordered)
-                    .accessibilityHint("Resets this shortcut to its default value.")
-                    .help("Reset to the default shortcut.")
+                    .accessibilityHint(L10n.text("WelcomeResetHint"))
+                    .help(L10n.text("WelcomeResetHelp"))
                 }
             }
-        }
-        .onDisappear {
-            stopRecording()
         }
     }
 

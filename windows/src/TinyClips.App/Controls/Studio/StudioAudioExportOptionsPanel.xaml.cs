@@ -79,7 +79,13 @@ public sealed partial class StudioAudioExportOptionsPanel : UserControl
 
     private void ShowFormat(bool announce)
     {
-        FormatDescription.Text = _options.DescriptionText;
+        FormatDescription.Text = _options.Format switch
+        {
+            StudioAudioExportFormat.M4a => AppText.Get("StudioSpeechM4aNote"),
+            StudioAudioExportFormat.Mp3 => AppText.Get("StudioSpeechMp3Note"),
+            StudioAudioExportFormat.Wav => AppText.Get("StudioSpeechWavNote"),
+            _ => throw new ArgumentOutOfRangeException(nameof(_options.Format)),
+        };
         var qualities = _options.Qualities;
         _isFilling = true;
         QualityChoice.Items.Clear();
@@ -99,9 +105,10 @@ public sealed partial class StudioAudioExportOptionsPanel : UserControl
 
         QualitySection.Visibility = _options.HasQuality ? Visibility.Visible : Visibility.Collapsed;
         LosslessNote.Visibility = _options.HasQuality ? Visibility.Collapsed : Visibility.Visible;
-        LosslessText.Text = _options.HasQuality ? string.Empty : _options.LosslessText;
+        LosslessText.Text = _options.HasQuality ? string.Empty
+            : AppText.Format("StudioSpeechLossless", StudioExportText.Estimate(_options.EstimatedBytes));
         TooLongWarning.Visibility = _options.Fits ? Visibility.Collapsed : Visibility.Visible;
-        TooLongText.Text = _options.Fits ? string.Empty : StudioAudioExportPresets.WavTooLongMessage;
+        TooLongText.Text = _options.Fits ? string.Empty : AppText.Get("StudioSpeechWavTooLong");
         ConfirmButton.IsEnabled = _options.Fits;
         DescribeConfirm();
 
@@ -117,20 +124,28 @@ public sealed partial class StudioAudioExportOptionsPanel : UserControl
     {
         var label = StudioAudioExportPresets.Label(_options.Format);
         var text = !_options.Fits
-            ? StudioAudioExportPresets.WavTooLongMessage
+            ? TooLongText.Text
             : _options.HasQuality && StudioAudioExportPresets.Bitrate(_options.Format, _options.Quality) is { } bitrate
-                ? $"{label} at {StudioAudioExportPresets.BitrateText(bitrate)}. {_options.EstimateText}."
-                : $"{label}. {_options.LosslessText}.";
+                ? AppText.Format("StudioSpeechAtBitrate", label, BitrateText(bitrate), StudioExportText.Estimate(_options.EstimatedBytes))
+                : AppText.Format("StudioSpeechExportDetails", label, LosslessText.Text);
         AutomationProperties.SetHelpText(ConfirmButton, text);
     }
 
+    private static string BitrateText(int bitrate) => AppText.Format("StudioSpeechBitrate", bitrate / 1000);
+
     private RadioButton CreateQualityItem(StudioAudioExportQualityOption option)
     {
-        var estimate = StudioExportPresets.GetEstimateText(option.EstimatedBytes);
-        var label = new TextBlock { Text = option.Label, VerticalAlignment = VerticalAlignment.Center };
+        var estimate = StudioExportText.Estimate(option.EstimatedBytes);
+        var bitrate = BitrateText(option.Bitrate);
+        var label = new TextBlock
+        {
+            Text = StudioExportText.Quality(option.Quality),
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
         var details = new TextBlock
         {
-            Text = $"{option.BitrateText} · {estimate}",
+            Text = $"{bitrate} · {estimate}",
             Style = (Style)Resources["QualityDetailsTextStyle"],
         };
         Grid.SetColumn(details, 1);
@@ -147,7 +162,7 @@ public sealed partial class StudioAudioExportOptionsPanel : UserControl
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
         };
         AutomationProperties.SetAutomationId(item, "StudioAudioExportQuality" + option.Label);
-        AutomationProperties.SetName(item, $"{option.Label}, {option.BitrateText}, {char.ToLowerInvariant(estimate[0])}{estimate[1..]}");
+        AutomationProperties.SetName(item, AppText.Format("StudioSpeechQualityDetails", label.Text, bitrate, estimate));
         return item;
     }
 

@@ -16,39 +16,39 @@ internal static class ClipContextMenu
         var owner = item.Owner;
         var menu = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
 
-        menu.Items.Add(Item("Open", "\uE8A7", owner.OpenCommand, item, Id(item, surface, "Open"), "Enter"));
+        menu.Items.Add(Item(AppText.Get("LibraryOpen"), "\uE8A7", owner.OpenCommand, item, Id(item, surface, "Open"), "Enter"));
         menu.Items.Add(Item($"{item.EditVerb}…", item.EditGlyph, owner.OpenCommand, item, Id(item, surface, "Edit")));
         if (item.IsScreenshot)
         {
-            menu.Items.Add(Item("Pin to screen", "\uE718", owner.PinToScreenCommand, item, Id(item, surface, "Pin")));
+            menu.Items.Add(Item(AppText.Get("LibraryPin"), "\uE718", owner.PinToScreenCommand, item, Id(item, surface, "Pin")));
         }
         if (item.IsVideo)
         {
-            menu.Items.Add(Item("Open in Studio…", "\uE81E", owner.OpenInStudioCommand, item, Id(item, surface, "Studio")));
+            menu.Items.Add(Item(AppText.Get("LibraryStudioAction"), "\uE81E", owner.OpenInStudioCommand, item, Id(item, surface, "Studio")));
         }
 
         menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(Item(item.IsFavorite ? "Remove from favorites" : "Add to favorites", item.IsFavorite ? "\uE8D9" : "\uE734", owner.ToggleFavoriteCommand, item, Id(item, surface, "Favorite")));
-        menu.Items.Add(Item("Rename…", "\uE8AC", owner.RenameCommand, item, Id(item, surface, "Rename"), "F2"));
-        menu.Items.Add(Item("Edit tags…", "\uE8EC", owner.EditTagsCommand, item, Id(item, surface, "Tags")));
-        menu.Items.Add(Item("Notes…", "\uE70B", owner.EditNotesCommand, item, Id(item, surface, "Notes")));
-        menu.Items.Add(Item("Set collection…", "\uE8B7", owner.SetCollectionCommand, item, Id(item, surface, "Collection")));
+        menu.Items.Add(Item(ClipGridCard.FavoriteLabel(item.IsFavorite), item.IsFavorite ? "\uE8D9" : "\uE734", owner.ToggleFavoriteCommand, item, Id(item, surface, "Favorite")));
+        menu.Items.Add(Item(AppText.Get("LibraryRenameAction"), "\uE8AC", owner.RenameCommand, item, Id(item, surface, "Rename"), "F2"));
+        menu.Items.Add(Item(AppText.Get("LibraryTagsAction"), "\uE8EC", owner.EditTagsCommand, item, Id(item, surface, "Tags")));
+        menu.Items.Add(Item(AppText.Get("LibraryNotesAction"), "\uE70B", owner.EditNotesCommand, item, Id(item, surface, "Notes")));
+        menu.Items.Add(Item(AppText.Get("LibraryCollectionAction"), "\uE8B7", owner.SetCollectionCommand, item, Id(item, surface, "Collection")));
         menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(Item("Copy", "\uE8C8", owner.CopyCommand, item, Id(item, surface, "Copy"), "Ctrl+C"));
-        menu.Items.Add(Item("Share…", "\uE72D", owner.ShareCommand, item, Id(item, surface, "Share")));
-        menu.Items.Add(Item("Show in Explorer", "\uEC50", owner.RevealCommand, item, Id(item, surface, "Reveal")));
+        menu.Items.Add(Item(AppText.Get("LibraryCopy"), "\uE8C8", owner.CopyCommand, item, Id(item, surface, "Copy"), "Ctrl+C"));
+        menu.Items.Add(Item(AppText.Get("LibraryShareAction"), "\uE72D", owner.ShareCommand, item, Id(item, surface, "Share")));
+        menu.Items.Add(Item(AppText.Get("LibraryExplorer"), "\uEC50", owner.RevealCommand, item, Id(item, surface, "Reveal")));
 
         if (item.HasUploadedUrl)
         {
             menu.Items.Add(new MenuFlyoutSeparator());
-            menu.Items.Add(Item("Copy link", "\uE71B", owner.CopyLinkCommand, item, Id(item, surface, "CopyLink")));
-            menu.Items.Add(Item("Open link", "\uE8A7", owner.OpenLinkCommand, item, Id(item, surface, "OpenLink")));
+            menu.Items.Add(Item(AppText.Get("LibraryCopyLink"), "\uE71B", owner.CopyLinkCommand, item, Id(item, surface, "CopyLink")));
+            menu.Items.Add(Item(AppText.Get("LibraryOpenLink"), "\uE8A7", owner.OpenLinkCommand, item, Id(item, surface, "OpenLink")));
         }
 
         menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(Item("Rename file on disk…", "\uE8E5", owner.RenameFileCommand, item, Id(item, surface, "RenameFile")));
-        menu.Items.Add(Item("Move to Archive", "\uE7B8", owner.ArchiveCommand, item, Id(item, surface, "Archive")));
-        menu.Items.Add(Item("Delete", "\uE74D", owner.DeleteCommand, item, Id(item, surface, "Delete"), "Delete", destructive: true));
+        menu.Items.Add(Item(AppText.Get("LibraryRenameFileAction"), "\uE8E5", owner.RenameFileCommand, item, Id(item, surface, "RenameFile")));
+        menu.Items.Add(Item(AppText.Get("LibraryArchive"), "\uE7B8", owner.ArchiveCommand, item, Id(item, surface, "Archive")));
+        menu.Items.Add(Item(AppText.Get("LibraryDelete"), "\uE74D", owner.DeleteCommand, item, Id(item, surface, "Delete"), "Delete", destructive: true));
 
         return menu;
     }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using TinyClips.Core.Capture;
 using TinyClips.Core.Editing;
 
@@ -27,7 +28,7 @@ internal sealed class GifEditorSession(GifEditorSource source) : IAsyncDisposabl
     public long JoinHeadEnd => Math.Min(100, Duration - Edit.FinalHoldCentiseconds);
     public long JoinTailStart => Duration - Edit.FinalHoldCentiseconds - JoinHeadEnd;
     public string SelectionSummary => source.Count == 1
-        ? "1 source frame selected" : $"{Edited.Count} of {source.Count} source frames selected";
+        ? AppText.Get("TrimOneSourceFrame") : AppText.Format("TrimSourceFrames", Edited.Count, source.Count);
 
     // Comparison changes Samples, not the file that Save writes.
     public string OutputSummary
@@ -36,11 +37,11 @@ internal sealed class GifEditorSession(GifEditorSource source) : IAsyncDisposabl
         {
             if (Result?.Winner is { } winner)
             {
-                var frames = winner.Samples.Count == 1 ? "1 frame" : $"{winner.Samples.Count} frames";
-                return $"Fitted · {winner.Width} × {winner.Height} · {frames} · {Duration / 100d:0.00} s";
+                var frames = AppText.Count("TrimFrames", winner.Samples.Count);
+                return $"{AppText.Get("TrimFittedButton.Content")} · {winner.Width} × {winner.Height} · {frames} · {Duration / 100d:0.00} s";
             }
             var bounds = Edit.Bounds;
-            return $"{(Limit is null ? "GIF" : "Edited")} · {bounds.Width} × {bounds.Height} · {Duration / 100d:0.00} s";
+            return $"{(Limit is null ? "GIF" : AppText.Get("TrimEditedButton.Content"))} · {bounds.Width} × {bounds.Height} · {Duration / 100d:0.00} s";
         }
     }
 
@@ -48,20 +49,21 @@ internal sealed class GifEditorSession(GifEditorSource source) : IAsyncDisposabl
     {
         string Size(long count, long? cap = null)
         {
-            if (count < 1_000) return count == 1 ? "1 byte" : $"{count:N0} bytes";
+            if (count < 1_000) return AppText.Count("TrimBytes", count);
             var mb = count >= 1_000_000;
             var amount = count / (mb ? 1_000_000m : 1_000m);
             // Within half a rounding step, keep enough digits to show which side of the limit we're on.
             var nearLimit = cap is { } threshold && Math.Abs(count - threshold) <= (mb ? 5_000 : 50);
             var value = amount.ToString(nearLimit ? "#,##0.######" : mb ? "#,##0.##" : "#,##0.#");
             var label = $"{value} {(mb ? "MB" : "KB")}";
-            return includeBytes ? $"{label} ({count:N0} bytes)" : label;
+            return includeBytes ? AppText.Format("TrimByteDetails", label, count.ToString("N0", CultureInfo.CurrentCulture)) : label;
         }
 
         var size = Size(bytes, limit);
-        if (bytes < limit) return $"File size: {size}";
-        var reason = bytes == limit ? "At the limit; needs 1 byte less" : $"{Size(bytes - limit)} over limit";
-        return $"Smallest tried: {size}. {reason}.";
+        if (bytes < limit) return AppText.Format("TrimSize", size);
+        return bytes == limit
+            ? AppText.Format("TrimAtLimit", size)
+            : AppText.Format("TrimOverLimit", size, Size(bytes - limit));
     }
 
     public event Action? Changed;
@@ -113,7 +115,7 @@ internal sealed class GifEditorSession(GifEditorSource source) : IAsyncDisposabl
             catch (Exception ex)
             {
                 if (job != _measurement) return;
-                Error = $"Could not measure this GIF: {ex.Message}";
+                Error = AppText.Format("TrimMeasureError", ex.Message);
             }
             if (job != _measurement) return;
             _measurement = null;

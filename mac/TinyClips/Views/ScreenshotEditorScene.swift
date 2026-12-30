@@ -56,7 +56,7 @@ private struct ScreenshotEditorMenuCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .appTermination) {
-            Button("Close Window") {
+            Button(L10n.text("EditorCloseWindow")) {
                 if let editor {
                     editor.close()
                 } else {
@@ -71,7 +71,7 @@ private struct ScreenshotEditorMenuCommands: Commands {
             // Replacing `.saveItem` removes SwiftUI's default Close item app-wide, and a separate
             // `before: .saveItem` group never reaches the menu, so Close has to live in this group.
             // The editor routes through its unsaved-changes prompt; other windows close normally.
-            Button("Close") {
+            Button(L10n.text("EditorClose")) {
                 if let editor {
                     editor.close()
                 } else {
@@ -80,7 +80,7 @@ private struct ScreenshotEditorMenuCommands: Commands {
             }
             .keyboardShortcut("w", modifiers: .command)
 
-            Button("Close All Screenshot Editors") {
+            Button(L10n.text("EditorCloseAll")) {
                 registry.closeAllInteractively()
             }
             .disabled(!registry.hasOpenSessions || registry.isClosingAll)
@@ -88,19 +88,19 @@ private struct ScreenshotEditorMenuCommands: Commands {
 
             Divider()
 
-            Menu("Replace Image") {
-                Button("Choose File…") { editor?.chooseReplacement() }
-                Button("Capture Replacement…") { editor?.captureReplacement() }
+            Menu(L10n.text("EditorReplace")) {
+                Button(L10n.text("EditorChooseFile")) { editor?.chooseReplacement() }
+                Button(L10n.text("EditorCaptureReplacement")) { editor?.captureReplacement() }
             }
             .disabled(editor?.canReplace != true)
 
-            Button("Save") {
+            Button(L10n.text("EditorSave")) {
                 editor?.save()
             }
             .disabled(editor?.canSave != true)
             .keyboardShortcut("s", modifiers: .command)
 
-            Button("Save As…") {
+            Button(L10n.text("EditorSaveAs")) {
                 editor?.saveAs()
             }
             .disabled(editor?.canSave != true)
@@ -108,7 +108,7 @@ private struct ScreenshotEditorMenuCommands: Commands {
 
             Divider()
 
-            Button("Reveal in Finder") {
+            Button(L10n.text("EditorReveal")) {
                 editor?.revealInFinder()
             }
             .disabled(editor == nil)
@@ -116,14 +116,14 @@ private struct ScreenshotEditorMenuCommands: Commands {
         }
 
         CommandGroup(after: .saveItem) {
-            Button("Delete Screenshot…", role: .destructive) {
+            Button(L10n.text("EditorDeleteMenu"), role: .destructive) {
                 editor?.deleteSource?()
             }
             .disabled(editor?.deleteSource == nil)
         }
 
         CommandGroup(replacing: .undoRedo) {
-            Button("Undo") {
+            Button(L10n.text("EditorUndo")) {
                 if editor?.isEditingText == true {
                     performTextAction("undo:")
                 } else {
@@ -133,7 +133,7 @@ private struct ScreenshotEditorMenuCommands: Commands {
             .disabled(editor == nil || (editor?.isEditingText != true && editor?.canUndo != true))
             .keyboardShortcut("z", modifiers: .command)
 
-            Button("Redo") {
+            Button(L10n.text("EditorRedo")) {
                 if editor?.isEditingText == true {
                     performTextAction("redo:")
                 } else {
@@ -145,55 +145,55 @@ private struct ScreenshotEditorMenuCommands: Commands {
         }
 
         CommandGroup(after: .pasteboard) {
-            Button("Delete Annotation", role: .destructive) {
+            Button(L10n.text("EditorDeleteAnnotation"), role: .destructive) {
                 editor?.deleteSelectedAnnotation()
             }
             .disabled(editor?.canDeleteSelectedAnnotation != true || editor?.isEditingText == true)
 
-            Button("Clear Annotations…") {
+            Button(L10n.text("EditorClearMenu")) {
                 editor?.clearAnnotations()
             }
             .disabled(editor?.hasAnnotations != true)
 
             Divider()
-            Button("Find sensitive text") { editor?.findSensitiveText() }
+            Button(L10n.text("EditorFindSensitive")) { editor?.findSensitiveText() }
                 .disabled(editor?.canFindSensitiveText != true)
-            Button("Find name or phrase") { editor?.findNameOrPhrase() }
+            Button(L10n.text("EditorFindPhrase")) { editor?.findNameOrPhrase() }
                 .disabled(editor?.canFindSensitiveText != true)
         }
 
         CommandGroup(after: .toolbar) {
             if let editor {
-                Toggle("Show Tool Options", isOn: editor.showsToolOptions)
+                Toggle(L10n.text("EditorShowOptionsMenu"), isOn: editor.showsToolOptions)
                     .keyboardShortcut("s", modifiers: [.control, .command])
             }
 
-            Button("Apply Crop") {
+            Button(L10n.text("EditorApplyCrop")) {
                 editor?.applyCrop()
             }
             .disabled(editor?.canApplyCrop != true)
 
             Divider()
 
-            Button("Zoom In") {
+            Button(L10n.text("EditorZoomInMenu")) {
                 editor?.zoomIn()
             }
             .disabled(editor?.canZoomIn != true)
             .keyboardShortcut("+", modifiers: .command)
 
-            Button("Zoom Out") {
+            Button(L10n.text("EditorZoomOutMenu")) {
                 editor?.zoomOut()
             }
             .disabled(editor?.canZoomOut != true)
             .keyboardShortcut("-", modifiers: .command)
 
-            Button("Fit to Window") {
+            Button(L10n.text("EditorFitMenu")) {
                 editor?.fitZoom()
             }
             .disabled(editor == nil)
             .keyboardShortcut("0", modifiers: .command)
 
-            Button("Actual Size (1:1)") {
+            Button(L10n.text("EditorActualSizeMenu")) {
                 editor?.nativeSizeZoom()
             }
             .disabled(editor == nil)
@@ -209,7 +209,7 @@ struct ScreenshotEditorScene: Scene {
     let captureManager: CaptureManager
 
     var body: some Scene {
-        WindowGroup("Edit Screenshot", id: ScreenshotEditorRegistry.windowID, for: UUID.self) { $sessionID in
+        WindowGroup(L10n.text("EditorTitle"), id: ScreenshotEditorRegistry.windowID, for: UUID.self) { $sessionID in
             ScreenshotEditorSceneRoot(sessionID: sessionID)
                 .environmentObject(captureManager)
         }
@@ -737,7 +737,7 @@ final class ScreenshotEditorRegistry: ObservableObject {
         Task {
             guard let result = try? await closeAll(mode: .interactive) else { return }
             if !result.cancelled, result.blocked {
-                SaveService.shared.showError("Some screenshot editors are busy or still opening. Finish their current action, then try Close All Screenshot Editors again.")
+                SaveService.shared.showError(L10n.text("EditorCloseAllBusy"))
             }
         }
     }

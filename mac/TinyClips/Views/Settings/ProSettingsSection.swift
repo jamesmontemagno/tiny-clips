@@ -7,23 +7,23 @@ struct ProSettingsSection: View {
 
     var body: some View {
         if storeService.hasProTip {
-            SettingsFormSection("Supporter", icon: "star.fill") {
+            SettingsFormSection(L10n.text("StoreSupporter"), searchID: "StoreSupporter", icon: "star.fill") {
                 LabeledContent {
-                    Label("Supporter", systemImage: "star.fill")
+                    Label(L10n.text("StoreSupporter"), systemImage: "star.fill")
                         .foregroundStyle(.orange)
                 } label: {
-                    Text("Thank you for supporting independent development!")
+                    Text(L10n.text("StoreThankYou"))
                     if let plan = storeService.activeProPlan {
-                        Text("Plan: \(plan.label)")
+                        Text(L10n.format("StoreActivePlan", plan.label))
                     }
                 }
 
-                SettingsActionRow(title: "Subscription") {
-                    Button("Manage Subscription") {
+                SettingsActionRow(title: L10n.text("StoreSubscription"), searchID: "StoreSubscription") {
+                    Button(L10n.text("StoreManageSubscription")) {
                         storeService.manageSubscriptions()
                     }
 
-                    Button("Restore Purchases") {
+                    Button(L10n.text("StoreRestorePurchases")) {
                         Task { await storeService.restore() }
                     }
                     .disabled(storeService.isPurchasing)

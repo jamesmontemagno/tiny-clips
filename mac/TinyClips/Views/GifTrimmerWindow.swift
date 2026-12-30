@@ -94,7 +94,7 @@ final class GifTrimmerWindow: NSWindow, NSWindowDelegate {
         )
         self.onComplete = onComplete
         self.discardsCaptureOnCancel = discardsCaptureOnCancel
-        title = "Edit GIF"
+        title = L10n.text("TrimEditGif")
         isReleasedWhenClosed = false
         delegate = self
         contentMinSize = NSSize(width: 560, height: 460)
@@ -108,7 +108,7 @@ final class GifTrimmerWindow: NSWindow, NSWindowDelegate {
     }
 
     private func load(_ url: URL, outputURL: URL, defaultFrameDelay: Double) {
-        contentView = NSHostingView(rootView: ProgressView("Opening GIF…").padding())
+        contentView = NSHostingView(rootView: ProgressView(L10n.text("TrimOpeningGif")).padding())
         loadTask = Task.detached(priority: .userInitiated) { [weak self] in
             do {
                 let source = try GifEditorSource(contentsOf: url, defaultFrameDelay: defaultFrameDelay)
@@ -125,9 +125,9 @@ final class GifTrimmerWindow: NSWindow, NSWindowDelegate {
     private func loadFailed(_ message: String, url: URL, outputURL: URL, delay: Double) {
         guard !didComplete else { return }
         contentView = NSHostingView(rootView: VStack(spacing: 12) {
-            Label("Could not open the GIF", systemImage: "exclamationmark.triangle").font(.headline)
+            Label(L10n.text("TrimOpenFailed"), systemImage: "exclamationmark.triangle").font(.headline)
             Text(message)
-            Button("Retry") { [weak self] in self?.load(url, outputURL: outputURL, defaultFrameDelay: delay) }
+            Button(L10n.text("TrimRetry")) { [weak self] in self?.load(url, outputURL: outputURL, defaultFrameDelay: delay) }
         }.padding())
     }
 
@@ -135,7 +135,7 @@ final class GifTrimmerWindow: NSWindow, NSWindowDelegate {
         guard !didComplete else { return }
         let model = GifTrimmerViewModel(source: source, sourceURL: sourceURL)
         self.model = model
-        title = "Edit GIF — \(source.suggestedName)"
+        title = "\(L10n.text("TrimEditGif")) — \(source.suggestedName)"
         contentView = NSHostingView(rootView: GifTrimmerView(
             model: model, outputURL: outputURL, sourceURL: sourceURL,
             discardsCaptureOnCancel: discardsCaptureOnCancel, menuActions: menuActions,
@@ -262,16 +262,16 @@ private struct GifTrimmerView: View {
         .padding(12)
         .frame(minWidth: 560, minHeight: 460)
         .disabled(model.isSaving)
-        .overlay { if model.isSaving { ProgressOverlayView(title: "Saving…") } }
+        .overlay { if model.isSaving { ProgressOverlayView(title: L10n.text("TrimSavingProgress")) } }
         .trimmerEscapeConfirmation(escapePrompt, media: .gif, isPresented: $showEscapeConfirmation, onConfirm: { onDone(nil) })
         .confirmationDialog(
-            "Delete \(sourceURL?.lastPathComponent ?? "the original GIF")?",
+            sourceURL.map { L10n.format("TrimDeleteFile", $0.lastPathComponent) } ?? L10n.text("TrimDeleteGifTitle"),
             isPresented: $showDeleteConfirmation, titleVisibility: .visible
         ) {
-            Button("Delete Original", role: .destructive, action: deleteSource)
-            Button("Cancel", role: .cancel) {}.keyboardShortcut(.defaultAction)
+            Button(L10n.text("TrimDeleteOriginal"), role: .destructive, action: deleteSource)
+            Button(L10n.text("TrimCancel"), role: .cancel) {}.keyboardShortcut(.defaultAction)
         } message: {
-            Text("This permanently deletes the original GIF and closes the editor. This cannot be undone.")
+            Text(L10n.text("TrimDeleteGifMessage"))
         }
         .onAppear(perform: configureMenuActions)
         .onChange(of: model.isCropping) { _, cropping in
@@ -294,39 +294,39 @@ private struct GifTrimmerView: View {
             HStack {
                 let rect = model.draft ?? model.source.canvas
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(Int(rect.width)) × \(Int(rect.height)) px at \(Int(rect.minX)), \(Int(rect.minY))")
+                    Text(L10n.format("TrimCropSize", Int(rect.width), Int(rect.height), Int(rect.minX), Int(rect.minY)))
                         .fontWeight(.semibold).monospacedDigit()
-                    Text("Arrows move · Option + arrows resize · Esc cancels")
+                    Text(L10n.text("TrimCropKeys"))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                Button("Reset") { model.draft = nil }.accessibilityLabel("Reset crop to full canvas")
-                Button("Cancel") { model.finishCrop(apply: false) }.accessibilityLabel("Cancel crop")
-                Button("Apply Crop") { model.finishCrop(apply: true) }
+                Button(L10n.text("TrimReset")) { model.draft = nil }.accessibilityLabel(L10n.text("TrimResetCrop"))
+                Button(L10n.text("TrimCancel")) { model.finishCrop(apply: false) }.accessibilityLabel(L10n.text("TrimCancelCrop"))
+                Button(L10n.text("TrimApplyCrop")) { model.finishCrop(apply: true) }
                     .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
             }
         } else {
             HStack(spacing: 8) {
-                Button("Crop", systemImage: "crop") { cropInvoker = .crop; model.startCrop() }
-                    .fixedSize().help("Crop the whole loop")
+                Button(L10n.text("TrimCrop"), systemImage: "crop") { cropInvoker = .crop; model.startCrop() }
+                    .fixedSize().help(L10n.text("TrimCropHelp"))
                     .focused($focus, equals: .crop).accessibilityFocused($accessibleFocus, equals: .crop)
                 frameMenu
                 Spacer(minLength: 0)
-                Text("Output speed").foregroundStyle(.secondary).fixedSize()
-                Picker("Output speed", selection: $model.speed) {
+                Text(L10n.text("TrimOutputSpeed")).foregroundStyle(.secondary).fixedSize()
+                Picker(L10n.text("TrimOutputSpeed"), selection: $model.speed) {
                     ForEach(GifTrimmerViewModel.speedOptions, id: \.self) { speed in
                         Text("\(speed.formatted())×").tag(speed)
                     }
                 }
-                .labelsHidden().pickerStyle(.menu).fixedSize().accessibilityLabel("Output speed")
-                .help("Change the speed of both the preview and the saved GIF.")
+                .labelsHidden().pickerStyle(.menu).fixedSize().accessibilityLabel(L10n.text("TrimOutputSpeed"))
+                .help(L10n.text("TrimGifSpeedHelp"))
                 fitButton
                 if sourceURL != nil, !discardsCaptureOnCancel, !model.source.isVideo {
-                    Button("Delete Original…", systemImage: "trash", role: .destructive) {
+                    Button(L10n.text("TrimDeleteOriginalMenu"), systemImage: "trash", role: .destructive) {
                         model.stopPlayback()
                         showDeleteConfirmation = true
                     }
-                    .labelStyle(.iconOnly).help("Delete the original GIF after confirmation")
+                    .labelStyle(.iconOnly).help(L10n.text("TrimDeleteGifHelp"))
                 }
             }
         }
@@ -334,24 +334,23 @@ private struct GifTrimmerView: View {
 
     private var frameMenu: some View {
         Menu {
-            Button("Annotate This Frame", systemImage: "pencil.tip", action: annotateCurrentFrame)
-                .help(frameHandoff.isOpen ? "Bring the frame you are annotating to the front." :
-                        "Open the displayed frame in the screenshot editor.")
+            Button(L10n.text("TrimAnnotate"), systemImage: "pencil.tip", action: annotateCurrentFrame)
+                .help(frameHandoff.isOpen ? L10n.text("TrimShowFrame") : L10n.text("TrimGifAnnotateHelp"))
                 .disabled(model.currentFrameCGImage == nil)
             Divider()
-            Button("Copy Frame", systemImage: "doc.on.doc", action: copyCurrentFrame)
-                .help("Copy the displayed frame to the clipboard.")
+            Button(L10n.text("TrimCopyFrame"), systemImage: "doc.on.doc", action: copyCurrentFrame)
+                .help(L10n.text("TrimGifCopyHelp"))
                 .disabled(model.currentFrameCGImage == nil)
-            Button("Save Frame as Image", systemImage: "square.and.arrow.down", action: saveCurrentFrame)
-                .help("Save the displayed frame as an image. The GIF is not saved.")
+            Button(L10n.text("TrimSaveImage"), systemImage: "square.and.arrow.down", action: saveCurrentFrame)
+                .help(L10n.text("TrimGifSaveHelp"))
                 .disabled(model.currentFrameCGImage == nil)
             if !model.source.isVideo {
                 Divider()
-                Button("Save All Source Frames", systemImage: "photo.stack", action: saveAllFrames)
-                    .help("Save every source frame as a separate image, including frames outside the selection, without cropping or fitting.")
+                Button(L10n.text("TrimSaveAllFrames"), systemImage: "photo.stack", action: saveAllFrames)
+                    .help(L10n.text("TrimSaveAllHelp"))
             }
-        } label: { Label("Frame", systemImage: "photo") }
-        .fixedSize().accessibilityLabel("Frame actions").help("Annotate, copy or save the displayed frame")
+        } label: { Label(L10n.text("TrimFrame"), systemImage: "photo") }
+        .fixedSize().accessibilityLabel(L10n.text("TrimFrameActions")).help(L10n.text("TrimGifFrameHelp"))
     }
 
     private var transport: some View {
@@ -360,7 +359,7 @@ private struct GifTrimmerView: View {
                 playbackButtons
                 VStack(alignment: .leading, spacing: 1) {
                     Text("\(String(format: "%.2f", Double(model.instant) / 100)) / \(model.durationLabel)")
-                    Text("Frame \(model.previewIndex + 1) of \(model.activeSamples.count)")
+                    Text(L10n.format("TrimFrameCount", model.previewIndex + 1, model.activeSamples.count))
                         .foregroundStyle(.secondary)
                 }
                 .font(.caption).fixedSize(horizontal: false, vertical: true)
@@ -368,20 +367,20 @@ private struct GifTrimmerView: View {
                 previewControls
             }
             HStack(spacing: 8) {
-                Button(model.isPreviewingJoin ? "Stop Loop Preview" : "Preview Loop Join", systemImage: "repeat") {
+                Button(model.isPreviewingJoin ? L10n.text("TrimStopJoin") : L10n.text("TrimPreviewJoin"), systemImage: "repeat") {
                     model.toggleJoinPreview()
                 }
-                .help("Play the end into the start once without changing In or Out.")
+                .help(L10n.text("TrimJoinHelp"))
                 Spacer(minLength: 0)
-                Text("Final Frame Hold").foregroundStyle(.secondary)
-                Picker("Final Frame Hold", selection: $model.finalHold) {
-                    Text("Off").tag(0)
+                Text(L10n.text("TrimFinalHold")).foregroundStyle(.secondary)
+                Picker(L10n.text("TrimFinalHold"), selection: $model.finalHold) {
+                    Text(L10n.text("TrimOff")).tag(0)
                     Text("0.5 s").tag(50)
-                    Text("1 s").tag(100)
-                    Text("2 s").tag(200)
+                    Text(L10n.text("TrimLabel1S")).tag(100)
+                    Text(L10n.text("TrimLabel2S")).tag(200)
                 }
                 .labelsHidden().pickerStyle(.menu)
-                .help("Add time to the last frame after applying output speed.")
+                .help(L10n.text("TrimFinalHoldHelp"))
             }
             GifTrimSlider(
                 trimStart: $model.trimStartFrame, trimEnd: $model.trimEndFrame,
@@ -390,14 +389,14 @@ private struct GifTrimmerView: View {
             )
             .frame(height: 40)
             HStack {
-                Stepper("In \(model.trimStartFrame + 1)", value: $model.trimStartFrame, in: 0...model.trimEndFrame)
+                Stepper("\(L10n.text("TrimIn")) \(model.trimStartFrame + 1)", value: $model.trimStartFrame, in: 0...model.trimEndFrame)
                     .focused($focus, equals: .inPoint).accessibilityFocused($accessibleFocus, equals: .inPoint)
-                    .accessibilityLabel("Start frame").accessibilityValue("\(model.trimStartFrame + 1)")
+                    .accessibilityLabel(L10n.text("TrimStartFrame")).accessibilityValue("\(model.trimStartFrame + 1)")
                 Spacer()
                 Text(model.selectionSummary).fontWeight(.semibold)
                 Spacer()
-                Stepper("Out \(model.trimEndFrame + 1)", value: $model.trimEndFrame, in: model.trimStartFrame...(model.totalFrames - 1))
-                    .accessibilityLabel("End frame").accessibilityValue("\(model.trimEndFrame + 1)")
+                Stepper("\(L10n.text("TrimOut")) \(model.trimEndFrame + 1)", value: $model.trimEndFrame, in: model.trimStartFrame...(model.totalFrames - 1))
+                    .accessibilityLabel(L10n.text("TrimEndFrame")).accessibilityValue("\(model.trimEndFrame + 1)")
             }
             .font(.caption)
         }
@@ -406,14 +405,14 @@ private struct GifTrimmerView: View {
 
     private var playbackButtons: some View {
         HStack(spacing: 4) {
-            Button("Previous frame", systemImage: "backward.end.fill") { model.stepFrame(by: -1) }
-                .disabled(model.previewIndex == 0).help("Previous frame")
-            Button(model.isPlaying ? "Pause" : "Play loop", systemImage: model.isPlaying ? "pause.fill" : "play.fill") {
+            Button(L10n.text("TrimPreviousFrame"), systemImage: "backward.end.fill") { model.stepFrame(by: -1) }
+                .disabled(model.previewIndex == 0).help(L10n.text("TrimPreviousFrame"))
+            Button(model.isPlaying ? L10n.text("TrimPause") : L10n.text("TrimPlayLoop"), systemImage: model.isPlaying ? "pause.fill" : "play.fill") {
                 model.togglePlayback()
             }
-            .help(model.isPlaying ? "Pause" : "Play the selected loop")
-            Button("Next frame", systemImage: "forward.end.fill") { model.stepFrame(by: 1) }
-                .disabled(model.previewIndex + 1 >= model.activeSamples.count).help("Next frame")
+            .help(model.isPlaying ? L10n.text("TrimPause") : L10n.text("TrimPlayLoopHelp"))
+            Button(L10n.text("TrimNextFrame"), systemImage: "forward.end.fill") { model.stepFrame(by: 1) }
+                .disabled(model.previewIndex + 1 >= model.activeSamples.count).help(L10n.text("TrimNextFrame"))
         }
         .labelStyle(.iconOnly).fixedSize()
     }
@@ -421,20 +420,20 @@ private struct GifTrimmerView: View {
     private var previewControls: some View {
         HStack(spacing: 6) {
             if model.winner != nil {
-                Text("Preview only").font(.caption).foregroundStyle(.secondary)
-                Picker("Preview only", selection: Binding(get: { model.showingFitted }, set: { model.selectPreview(fitted: $0) })) {
-                    Text("Edited").tag(false)
-                    Text("Fitted").tag(true)
+                Text(L10n.text("TrimPreviewOnly")).font(.caption).foregroundStyle(.secondary)
+                Picker(L10n.text("TrimPreviewOnly"), selection: Binding(get: { model.showingFitted }, set: { model.selectPreview(fitted: $0) })) {
+                    Text(L10n.text("TrimEdited")).tag(false)
+                    Text(L10n.text("TrimFitted")).tag(true)
                 }
-                .help("Compare before and after fitting. Save still writes the fitted GIF.")
-                .accessibilityHint("Save still writes the measured, fitted GIF.")
+                .help(L10n.text("TrimCompareHelp"))
+                .accessibilityHint(L10n.text("TrimFittedHint"))
             }
-            Text("Zoom").font(.caption).foregroundStyle(.secondary)
-            Picker("Preview zoom", selection: $actualSize) {
-                Text("Fit").tag(false)
+            Text(L10n.text("TrimZoom")).font(.caption).foregroundStyle(.secondary)
+            Picker(L10n.text("TrimPreviewZoom"), selection: $actualSize) {
+                Text(L10n.text("TrimFit")).tag(false)
                 Text("1:1").tag(true)
             }
-            .help("Fit the preview to the window or view one display pixel per GIF pixel at 1:1. Drag to pan.")
+            .help(L10n.text("TrimZoomHelp"))
         }
         .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
     }
@@ -461,50 +460,50 @@ private struct GifTrimmerView: View {
     @ViewBuilder
     private var statusAction: some View {
         if model.isMeasuring {
-            ProgressView().controlSize(.small).accessibilityLabel("Measuring GIF")
-            Button("Cancel Fit", action: model.cancelMeasurement).accessibilityLabel("Cancel measurement")
+            ProgressView().controlSize(.small).accessibilityLabel(L10n.text("TrimMeasuringGif"))
+            Button(L10n.text("TrimCancelFit"), action: model.cancelMeasurement).accessibilityLabel(L10n.text("TrimCancelMeasurement"))
         } else if model.saveError != nil {
-            Button("Retry", action: save).accessibilityLabel("Retry saving the GIF")
+            Button(L10n.text("TrimRetry"), action: save).accessibilityLabel(L10n.text("TrimRetrySave"))
         } else if model.previewError != nil {
-            Button("Retry", action: model.display).accessibilityLabel("Retry preview")
+            Button(L10n.text("TrimRetry"), action: model.display).accessibilityLabel(L10n.text("TrimRetryPreview"))
         } else if model.smallest != nil {
-            Menu("Adjust") {
-                Button("Crop") { cropInvoker = .recovery; model.startCrop() }
-                Button("Shorten Selection") { focus = .inPoint; accessibleFocus = .inPoint }
+            Menu(L10n.text("TrimAdjust")) {
+                Button(L10n.text("TrimCrop")) { cropInvoker = .recovery; model.startCrop() }
+                Button(L10n.text("TrimShorten")) { focus = .inPoint; accessibleFocus = .inPoint }
                 Divider()
-                Button("Raise Limit…") { showFit = true }
-                Button("Turn Off Limit") { model.preset = 0 }
+                Button(L10n.text("TrimRaise")) { showFit = true }
+                Button(L10n.text("TrimTurnOff")) { model.preset = 0 }
             }
-            .fixedSize().accessibilityLabel("Adjust the GIF or file size limit")
+            .fixedSize().accessibilityLabel(L10n.text("TrimAdjustLabel"))
             .focused($focus, equals: .recovery).accessibilityFocused($accessibleFocus, equals: .recovery)
         } else if model.preset != 0, model.limit?.bytes != 0, model.winner == nil {
-            Button("Retry", action: model.measure).accessibilityLabel("Retry measurement")
+            Button(L10n.text("TrimRetry"), action: model.measure).accessibilityLabel(L10n.text("TrimRetryMeasure"))
         }
     }
 
     private var fitButton: some View {
         Button { showFit.toggle() } label: {
             HStack(spacing: 5) {
-                Text(model.preset == 0 ? "File Size Limit: Off" : model.limitLabel)
+                Text(model.preset == 0 ? L10n.text("TrimLimitOff") : model.limitLabel)
                     .lineLimit(1).truncationMode(.middle)
                 Image(systemName: "chevron.down").font(.caption2)
             }
         }
-        .accessibilityLabel("File size limit").accessibilityValue(model.limitLabel)
-        .help("File size limit: \(model.limitLabel)")
+        .accessibilityLabel(L10n.text("TrimLimit")).accessibilityValue(model.limitLabel)
+        .help(L10n.format("TrimLimitValue", model.limitLabel))
         .popover(isPresented: $showFit) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("File Size Limit").font(.headline)
-                Picker("File size limit", selection: $model.preset) {
-                    Text("Off").tag(0)
-                    ForEach(GifTrimmerViewModel.presets, id: \.self) { Text("Under \($0) MB").tag($0) }
-                    Text("Custom").tag(-1)
+                Text(L10n.text("TrimLimitTitle")).font(.headline)
+                Picker(L10n.text("TrimLimit"), selection: $model.preset) {
+                    Text(L10n.text("TrimOff")).tag(0)
+                    ForEach(GifTrimmerViewModel.presets, id: \.self) { Text(L10n.format("TrimUnderMB", $0)).tag($0) }
+                    Text(L10n.text("TrimCustom")).tag(-1)
                 }
                 .labelsHidden()
                 if model.preset == -1 {
                     HStack {
-                        TextField("Under", text: $model.customAmount).accessibilityLabel("Under")
-                        Picker("Unit", selection: $model.megabytes) {
+                        TextField(L10n.text("TrimUnder"), text: $model.customAmount).accessibilityLabel(L10n.text("TrimUnder"))
+                        Picker(L10n.text("TrimUnit"), selection: $model.megabytes) {
                             Text("KB").tag(false)
                             Text("MB").tag(true)
                         }.labelsHidden().fixedSize()
@@ -514,13 +513,15 @@ private struct GifTrimmerView: View {
                             .font(.caption).fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                Text("1 KB = 1,000 bytes. 1 MB = 1,000,000 bytes.").font(.caption).foregroundStyle(.secondary)
+                Text(L10n.text("TrimUnits")).font(.caption).foregroundStyle(.secondary)
                 Divider()
-                Picker("Prioritize", selection: $model.priority) {
-                    ForEach(GifFitPriority.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                Picker(L10n.text("TrimPriority"), selection: $model.priority) {
+                    ForEach(GifFitPriority.allCases, id: \.self) {
+                        Text($0 == .sharpText ? L10n.text("TrimSharp") : L10n.text("TrimSmooth")).tag($0)
+                    }
                 }
                 .pickerStyle(.segmented).disabled(model.preset == 0)
-                Text("Tiny Clips tries fewer frames or smaller dimensions. The loop keeps its length.")
+                Text(L10n.text("TrimLimitHelp"))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .padding().frame(width: 310)
@@ -529,11 +530,12 @@ private struct GifTrimmerView: View {
 
     private var saveActions: some View {
         HStack {
-            Button(model.source.isVideo ? "Cancel" : discardsCaptureOnCancel ? "Discard…" : "Close") {
+            Button(model.source.isVideo ? L10n.text("TrimCancel") : discardsCaptureOnCancel ? L10n.text("TrimDiscard") : L10n.text("TrimClose")) {
                 requestClose(escape: false)
             }
-            .help(model.source.isVideo ? "Return to \(model.source.returnDestination) without saving a GIF." :
-                    discardsCaptureOnCancel ? "Discard the unsaved GIF after confirmation." : "Close without saving edits. The original is kept.")
+            .help(model.source.isVideo
+                ? (model.source.origin == .studio ? L10n.text("TrimReturnStudio") : L10n.text("TrimReturnVideo"))
+                : (discardsCaptureOnCancel ? L10n.text("TrimDiscardGifHelp") : L10n.text("TrimCloseHelp")))
             Button(model.saveTitle, action: save)
                 .buttonStyle(.borderedProminent).keyboardShortcut("s", modifiers: .command)
                 .disabled(!model.canSave).help(outputDescription).accessibilityHint(outputDescription)
@@ -576,7 +578,7 @@ private struct GifTrimmerView: View {
             } catch let error as CocoaError where error.code == .fileNoSuchFile {
                 // Already removed outside the editor.
             } catch {
-                SaveService.shared.showError("Could not delete \(sourceURL.lastPathComponent): \(error.localizedDescription)")
+                SaveService.shared.showError(L10n.format("EditorDeleteFailed", sourceURL.lastPathComponent, error.localizedDescription))
                 return
             }
             RecentCaptureStore.shared.remove(url: sourceURL)
@@ -591,7 +593,7 @@ private struct GifTrimmerView: View {
                 let result = try await model.save(to: outputURL)
                 onDone(result)
             } catch {
-                model.saveError = "Could not save the GIF: \(error.localizedDescription)"
+                model.saveError = L10n.format("TrimGifSaveError", error.localizedDescription)
             }
         }
     }
@@ -618,7 +620,7 @@ private struct GifTrimmerView: View {
                 }.value
                 SaveService.shared.handleSavedFile(url: folder, type: .gif)
             } catch {
-                SaveService.shared.showError("Could not save the GIF frames: \(error.localizedDescription)")
+                SaveService.shared.showError(L10n.format("TrimSaveFramesError", error.localizedDescription))
             }
         }
     }
@@ -640,7 +642,7 @@ private struct GifTrimmerView: View {
                 return
             }
             WindowPresenter.shared.present(window)
-            AccessibilityAnnouncementService.shared.announce("Back to the GIF.", priority: .medium)
+            AccessibilityAnnouncementService.shared.announce(L10n.text("TrimBackGif"), priority: .medium)
         }
     }
 
@@ -648,24 +650,24 @@ private struct GifTrimmerView: View {
         guard let frame = model.currentFrameCGImage else { return }
         let url = SaveService.shared.generateURL(for: .screenshot, stemSuffix: "Frame")
         if model.source.isVideo, TinyClipsTemporaryFiles.isInsideAnyDirectory(url, directories: [TinyClipsTemporaryFiles.directoryURL]) {
-            SaveService.shared.showError("Choose a screenshot save folder outside temporary storage.")
+            SaveService.shared.showError(L10n.text("TrimChooseFolder"))
             return
         }
         do {
             _ = try ScreenshotCapture.saveImage(frame, to: url)
             SaveService.shared.handleSavedFile(url: url, type: .screenshot)
         } catch {
-            SaveService.shared.showError("Could not save the current frame: \(error.localizedDescription)")
+            SaveService.shared.showError(L10n.format("TrimCurrentSave", error.localizedDescription))
         }
     }
 
     private func copyCurrentFrame() {
         guard let frame = model.currentFrameCGImage else { return }
         guard SaveService.shared.copyImageToClipboard(NSImage(cgImage: frame, size: .zero)) else {
-            SaveService.shared.showError("Could not copy the current frame to the clipboard.")
+            SaveService.shared.showError(L10n.text("TrimCurrentCopy"))
             return
         }
-        model.copyFeedback.showToast(String(localized: "Copied frame"))
+        model.copyFeedback.showToast(L10n.text("TrimCopiedFrame"))
     }
 }
 
@@ -710,7 +712,7 @@ private struct GifEditorPreview: View {
             if model.isCropping, let error = model.previewError {
                 VStack {
                     Text(error)
-                    Button("Retry", action: model.display).accessibilityLabel("Retry crop preview")
+                    Button(L10n.text("TrimRetry"), action: model.display).accessibilityLabel(L10n.text("TrimRetryCrop"))
                 }
                 .padding().onAppear { AccessibilityNotification.Announcement(error).post() }
             }
@@ -762,19 +764,19 @@ private struct GifCropOverlay: View {
             return .handled
         }
         .accessibilityElement()
-        .accessibilityLabel("Crop selection")
-        .accessibilityValue("\(Int(pixels.width)) by \(Int(pixels.height)) pixels at \(Int(pixels.minX)), \(Int(pixels.minY))")
+        .accessibilityLabel(L10n.text("TrimCropSelection"))
+        .accessibilityValue(L10n.format("TrimCropValue", Int(pixels.width), Int(pixels.height), Int(pixels.minX), Int(pixels.minY)))
         .accessibilityFocused($accessibleFocus)
-        .accessibilityHint("Arrows move the crop. Hold Option to resize. Return applies. Escape cancels.")
+        .accessibilityHint(L10n.text("TrimCropHint"))
         .accessibilityActions {
-            Button("Move left") { adjust(-1, 0) }
-            Button("Move right") { adjust(1, 0) }
-            Button("Move up") { adjust(0, -1) }
-            Button("Move down") { adjust(0, 1) }
-            Button("Make narrower") { adjust(-1, 0, resize: true) }
-            Button("Make wider") { adjust(1, 0, resize: true) }
-            Button("Make shorter") { adjust(0, -1, resize: true) }
-            Button("Make taller") { adjust(0, 1, resize: true) }
+            Button(L10n.text("TrimMoveLeft")) { adjust(-1, 0) }
+            Button(L10n.text("TrimMoveRight")) { adjust(1, 0) }
+            Button(L10n.text("TrimMoveUp")) { adjust(0, -1) }
+            Button(L10n.text("TrimMoveDown")) { adjust(0, 1) }
+            Button(L10n.text("TrimNarrower")) { adjust(-1, 0, resize: true) }
+            Button(L10n.text("TrimWider")) { adjust(1, 0, resize: true) }
+            Button(L10n.text("TrimShorter")) { adjust(0, -1, resize: true) }
+            Button(L10n.text("TrimTaller")) { adjust(0, 1, resize: true) }
         }
     }
 
@@ -892,8 +894,8 @@ private struct GifTrimSlider: View {
                 onSeek(Int((normalized * CGFloat(totalFrames - 1)).rounded()))
             })
             .accessibilityElement()
-            .accessibilityLabel("Source playhead")
-            .accessibilityValue("Frame \(currentFrame + 1) of \(totalFrames)")
+            .accessibilityLabel(L10n.text("TrimSourcePlayhead"))
+            .accessibilityValue(L10n.format("TrimFrameCount", currentFrame + 1, totalFrames))
             .accessibilityAdjustableAction { direction in
                 onSeek(currentFrame + (direction == .increment ? 1 : -1))
             }

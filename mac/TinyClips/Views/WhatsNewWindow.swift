@@ -16,7 +16,7 @@ final class WhatsNewWindow: NSWindow, NSWindowDelegate {
         self.onDismiss = onDismiss
         delegate = self
         isReleasedWhenClosed = false
-        title = "What's new in Tiny Clips"
+        title = L10n.text("WelcomeNewsTitle")
         contentMinSize = NSSize(width: 480, height: 520)
         if let screen = NSScreen.main {
             setContentSize(NSSize(width: min(660, screen.visibleFrame.width - 40),
@@ -50,23 +50,23 @@ private struct WhatsNewView: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 20) {
-                    Text("What's new in 3.0")
+                    Text(L10n.text("WelcomeNewsVersion"))
                         .font(.largeTitle.bold())
                         .multilineTextAlignment(.center)
                         .accessibilityAddTraits(.isHeader)
 
                     VStack(alignment: .leading, spacing: 12) {
                         VStack(alignment: .leading, spacing: 4) {
-                            sectionHeading("One recording, three ways to edit")
-                            Text("Start in the video trimmer. No need to export first.")
+                            sectionHeading(L10n.text("WelcomeNewsRecording"))
+                            Text(L10n.text("WelcomeNewsTrimmer"))
                         }
-                        handoff("Annotate This Frame", illustration: "AnnotateFrame",
-                                detail: "Open the paused frame in the screenshot editor to mark up a detail.")
-                        handoff("Make GIF from Selection", illustration: "LoopSelection",
-                                detail: "Turn up to 30 seconds of your selection into a silent loop.")
-                        handoff("Continue in Studio", illustration: "StudioDraft",
-                                detail: "Take your selection into an editable Studio draft.")
-                        Text("Close the screenshot or GIF editor to return to your paused video with your trim intact.")
+                        handoff(L10n.text("WelcomeNewsAnnotate"), illustration: "AnnotateFrame",
+                                detail: L10n.text("WelcomeNewsAnnotateDetail"))
+                        handoff(L10n.text("WelcomeNewsGif"), illustration: "LoopSelection",
+                                detail: L10n.text("WelcomeNewsGifDetail"))
+                        handoff(L10n.text("WelcomeNewsStudio"), illustration: "StudioDraft",
+                                detail: L10n.text("WelcomeNewsStudioDetail"))
+                        Text(L10n.text("WelcomeNewsReturn"))
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
@@ -74,17 +74,17 @@ private struct WhatsNewView: View {
                     .background(Color.accentColor.opacity(0.07), in: RoundedRectangle(cornerRadius: 14))
 
                     VStack(alignment: .leading, spacing: 12) {
-                        sectionHeading("More in 3.0")
-                        feature("Keep screenshots in reach", icon: "pin",
-                                detail: "Drag a floating preview into another app, annotate it, or pin it above your windows.")
-                        feature("Try Precision Tools", icon: "ruler",
-                                detail: "Pick a color, measure an area, or read a QR code or barcode right on your screen.")
-                        feature("Reuse your styles", icon: "paintpalette",
-                                detail: "Save your favorite backgrounds, frames, and markup settings for screenshots and Studio videos in Settings → Styles.")
-                        feature("Fine-tune videos and GIFs", icon: "scissors",
-                                detail: "Trim video using the audio waveform. Preview how a GIF loops and fit it to a file size limit.")
-                        feature("Export a Demo Kit", icon: "shippingbox",
-                                detail: "In Studio, choose which files to save together: a video, subtitles, a highlight GIF, a still image, or chapter text.")
+                        sectionHeading(L10n.text("WelcomeNewsMore"))
+                        feature(L10n.text("WelcomeNewsPin"), icon: "pin",
+                                detail: L10n.text("WelcomeNewsPinDetail"))
+                        feature(L10n.text("WelcomeNewsTools"), icon: "ruler",
+                                detail: L10n.text("WelcomeNewsToolsDetail"))
+                        feature(L10n.text("WelcomeNewsStyles"), icon: "paintpalette",
+                                detail: L10n.text("WelcomeNewsStylesDetail"))
+                        feature(L10n.text("WelcomeNewsTrim"), icon: "scissors",
+                                detail: L10n.text("WelcomeNewsTrimDetail"))
+                        feature(L10n.text("WelcomeNewsDemo"), icon: "shippingbox",
+                                detail: L10n.text("WelcomeNewsDemoDetail"))
                     }
                 }
                 .padding(28)
@@ -94,9 +94,9 @@ private struct WhatsNewView: View {
 
             Divider()
             HStack {
-                Link("Full changelog", destination: URL(string: "https://github.com/jamesmontemagno/tiny-clips/blob/main/CHANGELOG.md")!)
+                Link(L10n.text("WelcomeNewsChangelog"), destination: URL(string: "https://github.com/jamesmontemagno/tiny-clips/blob/main/CHANGELOG.md")!)
                 Spacer()
-                Button("Got it", action: onDone)
+                Button(L10n.text("WelcomeNewsDone"), action: onDone)
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("WhatsNewDoneButton")

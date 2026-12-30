@@ -205,7 +205,9 @@ public sealed class SettingsSearchIndex
     /// </param>
     private static int FieldScore(string[] words, string token, int prefix, int contains, bool strict)
     {
-        var shortToken = strict && token.Length < 4;
+        var unspaced = token.Any(c => c is >= '\u3040' and <= '\u30ff'
+            or >= '\u3400' and <= '\u9fff' or >= '\uac00' and <= '\ud7a3');
+        var shortToken = strict && token.Length < 4 && !unspaced;
         var best = 0;
         foreach (var word in words)
         {
@@ -214,7 +216,8 @@ public sealed class SettingsSearchIndex
                 return prefix;
             }
 
-            if (!shortToken && token.Length >= 3 && word.Contains(token, StringComparison.Ordinal))
+            if (!shortToken && (token.Length >= 3 || (token.Length == 2 && unspaced)) &&
+                word.Contains(token, StringComparison.Ordinal))
             {
                 best = contains;
             }

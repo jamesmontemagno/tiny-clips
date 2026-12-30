@@ -58,7 +58,7 @@ public partial class App
     {
         if (!CanStartEditorCapture())
         {
-            throw new InvalidOperationException("Finish the current capture before recording another segment.");
+            throw new InvalidOperationException(AppText.Get("TrayRetrySegmentBusy"));
         }
 
         // The same marker a capture that is being set up uses, so nothing else starts meanwhile.
@@ -180,7 +180,7 @@ public partial class App
             {
                 Debug.WriteLine($"Camera take failed to start: {ex}");
                 throw new InvalidOperationException(
-                    "The camera couldn't be started. Make sure no other app is using it, then try again.", ex);
+                    AppText.Get("TakeCameraFailed"), ex);
             }
 
             if (Volatile.Read(ref run.Finishing) == 0)
@@ -246,7 +246,7 @@ public partial class App
         Announce(
             AutomationNotificationKind.Other,
             AutomationNotificationProcessing.MostRecent,
-            "Camera recording started.",
+            AppText.Get("TakeCameraStarted"),
             "CameraTakeRecordingStarted");
     }
 
@@ -359,11 +359,11 @@ public partial class App
             Announce(
                 AutomationNotificationKind.ActionCompleted,
                 AutomationNotificationProcessing.MostRecent,
-                "Camera recording stopped.",
+                AppText.Get("TakeCameraStopped"),
                 "CameraTakeRecordingStopped");
             if (path is null)
             {
-                ShowMessageNotification("The camera didn't record anything, so there is no take to add.");
+                ShowMessageNotification(AppText.Get("TakeCameraEmpty"));
             }
         }
 

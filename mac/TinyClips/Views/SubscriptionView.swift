@@ -44,10 +44,10 @@ struct ProSubscriptionView: View {
                     .cornerRadius(16)
             }
 
-            Text("Support")
+            Text(L10n.text("StoreSupport"))
                 .font(.largeTitle.bold())
 
-            Text("Tiny Clips is always free. Become a supporter to help fund independent development.")
+            Text(L10n.text("StoreIntroduction"))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -60,11 +60,11 @@ struct ProSubscriptionView: View {
     private var tipMessage: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 8) {
-                Label("All Features Included", systemImage: "checkmark.circle.fill")
+                Label(L10n.text("StoreAllFeatures"), systemImage: "checkmark.circle.fill")
                     .font(.headline)
                     .foregroundStyle(.green)
 
-                Text("Every feature is free for everyone. Becoming a supporter adds a Supporter badge in Settings as a thank-you, and doesn't unlock anything else.")
+                Text(L10n.text("StoreBadgeExplanation"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -94,7 +94,7 @@ struct ProSubscriptionView: View {
         guard plan == .yearly,
               let product = storeService.yearlyProduct else { return nil }
         let monthly = product.price / 12
-        return product.priceFormatStyle.format(monthly) + "/mo"
+        return L10n.format("StoreMonthlyEquivalent", product.priceFormatStyle.format(monthly))
     }
 
     // MARK: - Purchase Button
@@ -102,7 +102,7 @@ struct ProSubscriptionView: View {
     private var purchaseButton: some View {
         VStack(spacing: 8) {
             if storeService.isLoading {
-                ProgressView("Loading plans…")
+                ProgressView(L10n.text("StoreLoadingPlans"))
             } else if let product = storeService.product(for: selectedPlan) {
                 Button {
                     Task { await storeService.purchase(product) }
@@ -122,7 +122,7 @@ struct ProSubscriptionView: View {
                 .controlSize(.large)
                 .disabled(storeService.isPurchasing)
             } else {
-                Button("Become a Supporter") {}
+                Button(L10n.text("StoreBecomeSupporter")) {}
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
                     .disabled(true)
@@ -131,10 +131,11 @@ struct ProSubscriptionView: View {
     }
 
     private func purchaseButtonTitle(for product: Product) -> String {
-        if selectedPlan == .lifetime {
-            return "Become a Supporter — \(product.displayPrice)"
+        switch selectedPlan {
+        case .lifetime: return L10n.format("StoreBuyOnce", product.displayPrice)
+        case .yearly: return L10n.format("StoreSupportYearly", product.displayPrice)
+        case .monthly: return L10n.format("StoreSupportMonthly", product.displayPrice)
         }
-        return "Support — \(product.displayPrice)/\(selectedPlan == .yearly ? "year" : "month")"
     }
 
     // MARK: - Restore
@@ -143,7 +144,7 @@ struct ProSubscriptionView: View {
         Button {
             Task { await storeService.restore() }
         } label: {
-            Text("Restore Purchases")
+            Text(L10n.text("StoreRestorePurchases"))
                 .foregroundStyle(.secondary)
         }
         .buttonStyle(.plain)
@@ -155,7 +156,7 @@ struct ProSubscriptionView: View {
             Button {
                 storeService.manageSubscriptions()
             } label: {
-                Text("Manage Subscription")
+                Text(L10n.text("StoreManageSubscription"))
                     .font(.headline)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
@@ -171,10 +172,10 @@ struct ProSubscriptionView: View {
     private var legalLinks: some View {
         HStack(spacing: 16) {
             if let privacyURL = URL(string: "https://tinyclips.app/privacy.html") {
-                Link("Privacy Policy", destination: privacyURL)
+                Link(L10n.text("StorePrivacyPolicy"), destination: privacyURL)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .accessibilityHint("Opens Privacy Policy in your browser.")
+                    .accessibilityHint(L10n.text("StorePrivacyHint"))
             }
 
             Text("·")
@@ -183,10 +184,10 @@ struct ProSubscriptionView: View {
                 .accessibilityHidden(true)
 
             if let termsURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/") {
-                Link("Terms of Use", destination: termsURL)
+                Link(L10n.text("StoreTermsOfUse"), destination: termsURL)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .accessibilityHint("Opens Terms of Use in your browser.")
+                    .accessibilityHint(L10n.text("StoreTermsHint"))
             }
         }
     }
@@ -218,6 +219,7 @@ private struct PlanCard: View {
                 Text(badge)
                     .font(.caption2.weight(.bold))
                     .textCase(.uppercase)
+                    .multilineTextAlignment(.center)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2)
                     .background(isSelected ? Color.accentColor : Color.secondary.opacity(0.3), in: Capsule())
@@ -239,11 +241,11 @@ private struct PlanCard: View {
                     .foregroundStyle(isSelected ? .primary : .secondary)
 
                 if plan.isSubscription {
-                    Text(plan == .yearly ? "per year" : "per month")
+                    Text(plan == .yearly ? L10n.text("StorePerYear") : L10n.text("StorePerMonth"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    Text("one-time")
+                    Text(L10n.text("StoreOneTime"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -281,16 +283,16 @@ struct ProActiveView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Label("Supporter", systemImage: "star.fill")
+            Label(L10n.text("StoreSupporter"), systemImage: "star.fill")
                 .font(.headline)
                 .foregroundStyle(.orange)
 
             if let plan = storeService.activeProPlan {
-                Text("Plan: \(plan.label)")
+                Text(L10n.format("StoreActivePlan", plan.label))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else {
-                Text("Thank you for supporting independent development!")
+                Text(L10n.text("StoreThankYou"))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }

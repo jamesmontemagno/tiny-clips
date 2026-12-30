@@ -71,7 +71,7 @@ public sealed partial class ClipGridCard : UserControl
 
     public static string Id(ClipItemViewModel? item, string action) => item is null ? action : $"{item.AutomationIdRoot}-Grid-{action}";
 
-    public static string FavoriteLabel(bool isFavorite) => isFavorite ? "Remove from favorites" : "Add to favorites";
+    public static string FavoriteLabel(bool isFavorite) => isFavorite ? AppText.Get("LibraryUnfavorite") : AppText.Get("LibraryAddFavorite");
 
     public static string FavoriteGlyph(bool isFavorite) => isFavorite ? "\uE735" : "\uE734";
 }

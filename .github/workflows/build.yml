@@ -128,6 +128,9 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: Check for uncommitted String Catalog changes
+        run: git diff --exit-code -- 'mac/TinyClips/*.xcstrings'
+
   no-macos-changes:
     name: Build skipped (no macOS changes)
     needs: changes

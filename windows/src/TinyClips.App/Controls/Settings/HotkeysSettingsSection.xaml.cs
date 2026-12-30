@@ -41,7 +41,7 @@ public sealed partial class HotkeysSettingsSection : UserControl
         "ScreenshotWindow" => HotKeyAction.ScreenshotWindow,
         "ScreenshotScreen" => HotKeyAction.ScreenshotScreen,
         "StopRecording" => HotKeyAction.StopRecording,
-        _ => throw new ArgumentException("Unknown shortcut action.", nameof(tag)),
+        _ => throw new ArgumentException(AppText.Get("KeyPrefUnknownAction"), nameof(tag)),
     };
 
     private void OnEditHotKey(object sender, RoutedEventArgs e)
@@ -57,7 +57,7 @@ public sealed partial class HotkeysSettingsSection : UserControl
         if (sender is FrameworkElement element)
         {
             var action = ActionFromTag(element.Tag);
-            Apply(action, _hotKeys.DefaultFor(action), "reset");
+            Apply(action, _hotKeys.DefaultFor(action), reset: true);
         }
     }
 
@@ -65,17 +65,20 @@ public sealed partial class HotkeysSettingsSection : UserControl
     {
         if (sender is FrameworkElement element)
         {
-            Apply(ActionFromTag(element.Tag), new HotKeyDefinition(HotKeyModifiers.None, 0), "cleared");
+            Apply(ActionFromTag(element.Tag), new HotKeyDefinition(HotKeyModifiers.None, 0), reset: false);
         }
     }
 
-    private void Apply(HotKeyAction action, HotKeyDefinition candidate, string verb)
+    private void Apply(HotKeyAction action, HotKeyDefinition candidate, bool reset)
     {
         if (_edit.TryApply(action, candidate, out var error))
         {
-            ShowSectionStatus(
-                $"{HotKeyEditOperation.ActionName(action)} shortcut {verb}: {candidate.DisplayString}.",
-                InfoBarSeverity.Success);
+            var name = HotKeyEditOperation.ActionName(action);
+            var shortcut = candidate.IsUnbound ? AppText.Get("WelcomeNotSet") : candidate.DisplayString;
+            var message = reset
+                ? AppText.Format("KeyPrefResetResult", name, shortcut)
+                : AppText.Format("KeyPrefClearedResult", name, shortcut);
+            ShowSectionStatus(message, InfoBarSeverity.Success);
         }
         else
         {

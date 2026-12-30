@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- **Language preview:** choose System or a preferred interface language in General settings, then quit and reopen Tiny Clips. Spanish, French, German, Brazilian Portuguese, Italian, Japanese, Simplified Chinese and Korean are in progress; some screens still use English.
 - **Add music in Studio:** In **Audio**, choose **Add music** to play a song under the whole video. Each new song starts where the last one ends, so two 5-minute songs fill a 10-minute video. Every track sits on a **Music** row where you can move, trim, mute or remove it, and **Audio** sets its volume (25% to start), fade in and fade out, or replaces its file. Volume updates the mix as you drag, and each drag is one undo step. Overlapping faded tracks crossfade, and finished captions ask for review after a volume or fade change. Step exports leave music out, and agents don't see it. Earlier versions play music as narration without fades.
 - **Close all screenshot editors** in the editor's **More** menu, or Ctrl+Shift+W, closes every open screenshot editor, oldest first. An editor with unsaved edits or an unsaved screenshot comes forward and asks with its usual discard prompt; **Keep editing** stops and leaves it and the rest open. Editors that are saving, busy, or still opening stay open. Agents can list screenshot editors with `editor.list` and close only those with nothing to lose with `editor.closeAll`, as on macOS. (#879)
 
@@ -20,6 +21,7 @@ own `CHANGELOG.md` at the repository root.
 - Recording controls stay where you drag them. Video, GIF, and Studio screen recordings reuse the spot when you restart or start a new take, and camera-only takes remember their own spot. The spot lasts until you quit Tiny Clips. Without a drag, the controls open in their usual place. After a resolution, scaling, or taskbar change, or after displays are rearranged, the controls go back to the same place on their display and stay fully visible. If that display is disconnected, they use their usual place. They also refit when displays change during a recording, stay out of the capture, and still make room for the teleprompter. (#878)
 
 ### Fixed
+- Capture pickers and trimmers now open in every supported language. Studio's Esc confirmation uses the selected interface language.
 - The capture picker and recording setup panels resize when dragged between monitors with different scaling, so their controls aren't cut off.
 
 ## [v3.0.0-windows] - 2026-12-27

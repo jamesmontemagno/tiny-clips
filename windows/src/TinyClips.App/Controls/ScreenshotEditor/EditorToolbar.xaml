@@ -36,28 +36,25 @@
                 <ToggleButton
                     x:Name="ToolSelect"
                     AutomationProperties.AutomationId="EditorToolSelect"
-                    AutomationProperties.Name="Select and move"
+                    x:Uid="EditorRailSelect"
                     Click="OnToolClick"
-                    Tag="Select"
-                    ToolTipService.ToolTip="Select / Move (V)">
+                    Tag="Select">
                     <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE7C2;" />
                 </ToggleButton>
                 <ToggleButton
                     x:Name="ToolBackground"
                     AutomationProperties.AutomationId="EditorToolBackground"
-                    AutomationProperties.Name="Background"
+                    x:Uid="EditorRailBackground"
                     Click="OnToolClick"
-                    Tag="Background"
-                    ToolTipService.ToolTip="Background (G)">
+                    Tag="Background">
                     <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE7F4;" />
                 </ToggleButton>
                 <ToggleButton
                     x:Name="ToolCrop"
                     AutomationProperties.AutomationId="EditorToolCrop"
-                    AutomationProperties.Name="Crop"
+                    x:Uid="EditorRailCrop"
                     Click="OnToolClick"
-                    Tag="Crop"
-                    ToolTipService.ToolTip="Crop (C)">
+                    Tag="Crop">
                     <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE7A8;" />
                 </ToggleButton>
                 <Rectangle
@@ -67,18 +64,16 @@
                 <ToggleButton
                     x:Name="ToolShape"
                     AutomationProperties.AutomationId="EditorToolShape"
-                    AutomationProperties.Name="Shape"
-                    AutomationProperties.HelpText="Press again to choose rectangle, ellipse, star, triangle, diamond, polygon, heart, checkmark or X mark"
+                    x:Uid="EditorRailShape"
                     Click="OnShapeToolClick"
-                    Tag="Shape"
-                    ToolTipService.ToolTip="Shape (S) — click again for more shapes, hold Shift for even sides">
+                    Tag="Shape">
                     <ToggleButton.ContextFlyout>
                         <Flyout x:Name="ShapeFlyout" Placement="RightEdgeAlignedTop">
                             <StackPanel Spacing="8">
-                                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Shapes" />
+                                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" x:Uid="EditorShapesHeading" />
                                 <Grid
                                     x:Name="ShapeGrid"
-                                    AutomationProperties.Name="Shapes"
+                                    x:Uid="EditorShapesGrid"
                                     ColumnSpacing="4"
                                     RowSpacing="4"
                                     TabFocusNavigation="Once"
@@ -110,46 +105,41 @@
                 <ToggleButton
                     x:Name="ToolArrow"
                     AutomationProperties.AutomationId="EditorToolArrow"
-                    AutomationProperties.Name="Arrow"
+                    x:Uid="EditorRailArrow"
                     Click="OnToolClick"
-                    Tag="Arrow"
-                    ToolTipService.ToolTip="Arrow (A) — drag any direction">
+                    Tag="Arrow">
                     <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE72A;" />
                 </ToggleButton>
                 <ToggleButton
                     x:Name="ToolLine"
                     AutomationProperties.AutomationId="EditorToolLine"
-                    AutomationProperties.Name="Line"
+                    x:Uid="EditorRailLine"
                     Click="OnToolClick"
-                    Tag="Line"
-                    ToolTipService.ToolTip="Line (L) — hold Shift to snap">
+                    Tag="Line">
                     <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE738;" />
                 </ToggleButton>
                 <ToggleButton
                     x:Name="ToolPen"
                     AutomationProperties.AutomationId="EditorToolPen"
-                    AutomationProperties.Name="Draw"
+                    x:Uid="EditorRailPen"
                     Click="OnToolClick"
-                    Tag="Pen"
-                    ToolTipService.ToolTip="Draw (D)">
+                    Tag="Pen">
                     <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE70F;" />
                 </ToggleButton>
                 <ToggleButton
                     x:Name="ToolText"
                     AutomationProperties.AutomationId="EditorToolText"
-                    AutomationProperties.Name="Text"
+                    x:Uid="EditorRailText"
                     Click="OnToolClick"
-                    Tag="Text"
-                    ToolTipService.ToolTip="Text (T)">
+                    Tag="Text">
                     <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE8D2;" />
                 </ToggleButton>
                 <ToggleButton
                     x:Name="ToolCounter"
                     AutomationProperties.AutomationId="EditorToolCounter"
-                    AutomationProperties.Name="Number badge"
+                    x:Uid="EditorRailCounter"
                     Click="OnToolClick"
-                    Tag="Counter"
-                    ToolTipService.ToolTip="Number (N)">
+                    Tag="Counter">
                     <TextBlock
                         FontSize="20"
                         FontWeight="SemiBold"
@@ -158,37 +148,33 @@
                 <ToggleButton
                     x:Name="ToolEmoji"
                     AutomationProperties.AutomationId="EditorToolEmoji"
-                    AutomationProperties.Name="Emoji"
+                    x:Uid="EditorRailEmoji"
                     Click="OnToolClick"
-                    Tag="Emoji"
-                    ToolTipService.ToolTip="Emoji (E)">
+                    Tag="Emoji">
                     <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE76E;" />
                 </ToggleButton>
                 <ToggleButton
                     x:Name="ToolPointer"
                     AutomationProperties.AutomationId="EditorToolPointer"
-                    AutomationProperties.Name="Pointer"
+                    x:Uid="EditorRailPointer"
                     Click="OnToolClick"
-                    Tag="Pointer"
-                    ToolTipService.ToolTip="Pointer (P)">
+                    Tag="Pointer">
                     <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE7C9;" />
                 </ToggleButton>
                 <ToggleButton
                     x:Name="ToolMagnify"
                     AutomationProperties.AutomationId="EditorToolMagnify"
-                    AutomationProperties.Name="Magnify"
+                    x:Uid="EditorRailMagnify"
                     Click="OnToolClick"
-                    Tag="Magnify"
-                    ToolTipService.ToolTip="Magnify (M) — click to place a lens">
+                    Tag="Magnify">
                     <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE721;" />
                 </ToggleButton>
                 <ToggleButton
                     x:Name="ToolRedact"
                     AutomationProperties.AutomationId="EditorToolRedact"
-                    AutomationProperties.Name="Redact"
+                    x:Uid="EditorRailRedact"
                     Click="OnToolClick"
-                    Tag="Redact"
-                    ToolTipService.ToolTip="Redact / Blur (B)">
+                    Tag="Redact">
                     <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xED1A;" />
                 </ToggleButton>
             </StackPanel>

@@ -58,7 +58,7 @@ public sealed partial class StudioWindow
         var recent = ViewModel.RecentProjects;
         if (recent.Count == 0)
         {
-            OpenRecentItem.Items.Add(new MenuFlyoutItem { Text = StudioProjectFolderText.NoOtherProjects, IsEnabled = false });
+            OpenRecentItem.Items.Add(new MenuFlyoutItem { Text = AppText.Get("StudioNoProjects"), IsEnabled = false });
             return;
         }
 
@@ -88,7 +88,7 @@ public sealed partial class StudioWindow
         }
         catch (Exception ex)
         {
-            ViewModel.ShowError($"The project could not be opened: {ex.Message}");
+            ViewModel.ShowError(AppText.Format("ProjectUIOpenError", ex.Message));
         }
     }
 
@@ -108,7 +108,7 @@ public sealed partial class StudioWindow
         }
         catch (Exception ex)
         {
-            Say($"The project could not be chosen: {ex.Message}");
+            Say(AppText.Format("ProjectUIChooseError", ex.Message));
         }
     }
 
@@ -140,7 +140,7 @@ public sealed partial class StudioWindow
         }
         catch (Exception ex)
         {
-            Say($"The background image could not be chosen: {ex.Message}");
+            Say(AppText.Format("ProjectUIChooseBackgroundError", ex.Message));
         }
     }
 
@@ -199,7 +199,7 @@ public sealed partial class StudioWindow
         }
         catch (Exception ex)
         {
-            Say($"Studio could not save this project: {ex.Message}");
+            Say(AppText.Format("ProjectUISaveError", ex.Message));
         }
     }
 
@@ -246,15 +246,16 @@ public sealed partial class StudioWindow
     private async Task<bool> ConfirmFinishedCaptionUpgradeAsync(StudioFinishedCaptionDraft draft)
     {
         if (_isClosed || _isPromptOpen) return false;
-        var message = "Applying finished captions upgrades this project to version 4. Older versions of Tiny Clips won’t open it.";
-        if (draft.RequiresConversion) message += "\n\nStudio will convert the recording to a one-clip timeline.";
-        if (draft.RequiresCopy) message += " It will copy the original video into this project and leave the original file unchanged.";
+        var message = AppText.Get("ProjectUICaptionUpgrade");
+        if (draft.RequiresConversion) message += "\n\n" + AppText.Get("ProjectUIConvertRecording");
+        if (draft.RequiresCopy) message += " " + AppText.Get("ProjectUICopyOriginal");
         var dialog = new ContentDialog
         {
-            Title = draft.RequiresCopy ? "Convert the project and copy the video?" : "Upgrade this project?",
+            Title = draft.RequiresCopy ? AppText.Get("ProjectUIConvertCopy") : AppText.Get("ProjectUIUpgrade"),
             Content = message,
-            PrimaryButtonText = draft.RequiresCopy ? "Copy and apply" : draft.RequiresConversion ? "Convert and apply" : "Upgrade and apply",
-            CloseButtonText = "Cancel",
+            PrimaryButtonText = draft.RequiresCopy ? AppText.Get("ProjectUICopyApply") :
+                draft.RequiresConversion ? AppText.Get("ProjectUIConvertApply") : AppText.Get("ProjectUIUpgradeApply"),
+            CloseButtonText = AppText.Get("GeneralCancel"),
             DefaultButton = ContentDialogButton.Close,
         };
         AutomationProperties.SetAutomationId(dialog, "StudioConfirmFinishedCaptionUpgrade");
@@ -264,15 +265,16 @@ public sealed partial class StudioWindow
     private async Task<bool> ConfirmHighlightUpgradeAsync(StudioHighlightUpgrade upgrade)
     {
         if (_isClosed || _isPromptOpen) return false;
-        var message = "Adding a highlight upgrades this project to version 4. Older versions of Tiny Clips won’t open it.";
-        if (upgrade.ConvertsRecording) message += "\n\nStudio will convert the recording to a one-clip timeline.";
-        if (upgrade.CopiesRecording) message += " It will copy the original video into this project and leave the original file unchanged.";
+        var message = AppText.Get("ProjectUIHighlightUpgrade");
+        if (upgrade.ConvertsRecording) message += "\n\n" + AppText.Get("ProjectUIConvertRecording");
+        if (upgrade.CopiesRecording) message += " " + AppText.Get("ProjectUICopyOriginal");
         var dialog = new ContentDialog
         {
-            Title = upgrade.CopiesRecording ? "Convert the project and copy the video?" : "Upgrade this project?",
+            Title = upgrade.CopiesRecording ? AppText.Get("ProjectUIConvertCopy") : AppText.Get("ProjectUIUpgrade"),
             Content = message,
-            PrimaryButtonText = upgrade.CopiesRecording ? "Copy and add" : upgrade.ConvertsRecording ? "Convert and add" : "Upgrade and add",
-            CloseButtonText = "Cancel",
+            PrimaryButtonText = upgrade.CopiesRecording ? AppText.Get("ProjectUICopyAddButton") :
+                upgrade.ConvertsRecording ? AppText.Get("ProjectUIConvertAdd") : AppText.Get("ProjectUIUpgradeAddButton"),
+            CloseButtonText = AppText.Get("GeneralCancel"),
             DefaultButton = ContentDialogButton.Close,
         };
         AutomationProperties.SetAutomationId(dialog, "StudioConfirmHighlightUpgrade");
@@ -531,12 +533,14 @@ public sealed partial class StudioWindow
 
     private async Task<bool> AskWhetherToReplaceAsync(StudioSaveTarget target)
     {
+        var folder = Path.TrimEndingDirectorySeparator(target.Folder);
+        var name = Path.GetFileName(folder);
         var dialog = new ContentDialog
         {
-            Title = StudioProjectFolderText.GetReplaceTitle(target.Folder),
-            Content = target.Message,
-            PrimaryButtonText = "Replace",
-            CloseButtonText = "Cancel",
+            Title = AppText.Format("ProjectUIReplaceTitle", name),
+            Content = AppText.Format("ProjectUIReplaceWarning", name, Path.GetDirectoryName(folder) ?? folder),
+            PrimaryButtonText = AppText.Get("StudioReplace.Content"),
+            CloseButtonText = AppText.Get("GeneralCancel"),
             DefaultButton = ContentDialogButton.Close,
         };
 
@@ -556,10 +560,10 @@ public sealed partial class StudioWindow
     {
         var dialog = new ContentDialog
         {
-            Title = StudioProjectFolderText.CloseWhileSavingTitle,
-            Content = StudioProjectFolderText.CloseWhileSavingMessage,
-            PrimaryButtonText = "Stop and close",
-            CloseButtonText = "Keep saving",
+            Title = AppText.Get("ProjectUISaveRunning"),
+            Content = AppText.Get("ProjectUICloseSave"),
+            PrimaryButtonText = AppText.Get("ProjectUIStopCloseButton"),
+            CloseButtonText = AppText.Get("ProjectUIKeepSaving"),
             DefaultButton = ContentDialogButton.Close,
         };
 
@@ -607,8 +611,8 @@ public sealed partial class StudioWindow
             {
                 Title = ViewModel.DeleteProjectTitle,
                 Content = message,
-                PrimaryButtonText = "Delete project",
-                CloseButtonText = "Cancel",
+                PrimaryButtonText = AppText.Get("MenuRemoveProject"),
+                CloseButtonText = AppText.Get("GeneralCancel"),
                 DefaultButton = ContentDialogButton.Close,
             };
 
@@ -620,7 +624,7 @@ public sealed partial class StudioWindow
         }
         catch (Exception ex)
         {
-            Say($"The project could not be deleted: {ex.Message}");
+            Say(AppText.Format("ProjectUIDeleteError", ex.Message));
         }
     }
 }

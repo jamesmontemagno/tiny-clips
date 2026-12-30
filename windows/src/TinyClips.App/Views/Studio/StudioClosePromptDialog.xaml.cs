@@ -46,10 +46,10 @@ public sealed partial class StudioClosePromptDialog : ContentDialog
 
         if (savedProjectName is not null)
         {
-            Title = $"Save changes to “{savedProjectName}”?";
-            DescriptionText.Text = "If you don't save, your changes since the last save are discarded.";
-            PrimaryButtonText = "Save";
-            SecondaryButtonText = "Don't save";
+            Title = AppText.Format("ProjectUISaveChanges", savedProjectName);
+            DescriptionText.Text = AppText.Get("ProjectUIDiscardWarning");
+            PrimaryButtonText = AppText.Get("ProjectUISave.PrimaryButtonText");
+            SecondaryButtonText = AppText.Get("ProjectUIDontSaveButton");
             DeleteButton.Visibility = Visibility.Collapsed;
         }
 

@@ -80,10 +80,9 @@
                 TextTrimming="CharacterEllipsis"
                 Visibility="{x:Bind local:ClipGridCard.And(Item.HasNotes, Item.Owner.ShowNotesPreview), Mode=OneWay}" />
             <StackPanel
-                AutomationProperties.Name="Has a saved link"
+                x:Uid="LibrarySavedLink"
                 Orientation="Horizontal"
                 Spacing="6"
-                ToolTipService.ToolTip="Saved link from an earlier upload"
                 Visibility="{x:Bind Item.HasUploadedUrl, Mode=OneWay}">
                 <FontIcon
                     AutomationProperties.AccessibilityView="Raw"
@@ -93,7 +92,7 @@
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Style="{StaticResource CaptionTextBlockStyle}"
-                    Text="Link" />
+                    x:Uid="LibraryLinkLabel" />
             </StackPanel>        </StackPanel>
 
         <!--  Quick actions  -->
@@ -117,25 +116,23 @@
             <Button
                 Padding="7"
                 AutomationProperties.AutomationId="{x:Bind local:ClipListRow.Id(Item, 'Open'), Mode=OneWay}"
-                AutomationProperties.Name="Open"
+                x:Uid="LibraryOpenButton"
                 Background="Transparent"
                 BorderThickness="0"
                 Command="{x:Bind Item.Owner.OpenCommand, Mode=OneWay}"
                 CommandParameter="{x:Bind Item, Mode=OneWay}"
-                ToolTipService.ToolTip="Open in editor"
                 Visibility="{x:Bind Item.Owner.ShowQuickActions, Mode=OneWay}">
                 <FontIcon FontSize="14" Glyph="&#xE8A7;" />
             </Button>
             <Button
                 Padding="7"
                 AutomationProperties.AutomationId="{x:Bind local:ClipListRow.Id(Item, 'Copy'), Mode=OneWay}"
-                AutomationProperties.Name="Copy to clipboard"
+                x:Uid="LibraryCopyButton"
                 app:CopyFeedback.IsSource="True"
                 Background="Transparent"
                 BorderThickness="0"
                 Command="{x:Bind Item.Owner.CopyCommand, Mode=OneWay}"
                 CommandParameter="{x:Bind Item, Mode=OneWay}"
-                ToolTipService.ToolTip="Copy to clipboard"
                 Visibility="{x:Bind Item.Owner.ShowQuickActions, Mode=OneWay}">
                 <FontIcon FontSize="14" Glyph="&#xE8C8;" />
             </Button>
@@ -143,11 +140,10 @@
                 x:Name="MoreButton"
                 Padding="7"
                 AutomationProperties.AutomationId="{x:Bind local:ClipListRow.Id(Item, 'More'), Mode=OneWay}"
-                AutomationProperties.Name="More clip actions"
+                x:Uid="LibraryMoreButton"
                 Background="Transparent"
                 BorderThickness="0"
-                Click="OnMoreClicked"
-                ToolTipService.ToolTip="More actions">
+                Click="OnMoreClicked">
                 <FontIcon FontSize="14" Glyph="&#xE712;" />
             </Button>
         </StackPanel>

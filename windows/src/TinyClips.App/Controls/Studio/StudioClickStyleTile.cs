@@ -84,22 +84,22 @@ public sealed partial class StudioClickStyleTile : StackPanel
 
     public static string GetName(StudioClickStyle style) => style switch
     {
-        StudioClickStyle.Ripple => "Ripple",
-        StudioClickStyle.Pulse => "Pulse",
-        StudioClickStyle.Target => "Target",
-        StudioClickStyle.Burst => "Burst",
-        StudioClickStyle.Confetti => "Confetti",
-        _ => "Ring",
+        StudioClickStyle.Ripple => AppText.Get("SavedStyleRipple"),
+        StudioClickStyle.Pulse => AppText.Get("SavedStylePulse"),
+        StudioClickStyle.Target => AppText.Get("SavedStyleTarget"),
+        StudioClickStyle.Burst => AppText.Get("SavedStyleBurst"),
+        StudioClickStyle.Confetti => AppText.Get("SavedStyleConfetti"),
+        _ => AppText.Get("SavedStyleRing"),
     };
 
     public static string GetDescription(StudioClickStyle style) => style switch
     {
-        StudioClickStyle.Ripple => "Three rings that follow each other outwards",
-        StudioClickStyle.Pulse => "A soft disc that swells and fades",
-        StudioClickStyle.Target => "A ring that closes in, with four ticks and a dot",
-        StudioClickStyle.Burst => "Eight rays that fly out from the click",
-        StudioClickStyle.Confetti => "Colored pieces that fly out and fall",
-        _ => "One ring that grows and fades",
+        StudioClickStyle.Ripple => AppText.Get("DetailVMRipple"),
+        StudioClickStyle.Pulse => AppText.Get("DetailVMPulse"),
+        StudioClickStyle.Target => AppText.Get("DetailVMTarget"),
+        StudioClickStyle.Burst => AppText.Get("DetailVMBurst"),
+        StudioClickStyle.Confetti => AppText.Get("DetailVMConfetti"),
+        _ => AppText.Get("DetailVMRing"),
     };
 
     private void OnLoaded(object sender, RoutedEventArgs e)

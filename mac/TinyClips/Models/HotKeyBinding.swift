@@ -17,25 +17,25 @@ enum HotKeyAction: UInt32, CaseIterable, Hashable {
     var displayName: String {
         switch self {
         case .screenshot:
-            return "Screenshot"
+            return L10n.text("WelcomeScreenshot")
         case .recordVideo:
-            return "Record Video"
+            return L10n.text("WelcomeVideo")
         case .studioRecording:
-            return "Studio Recording"
+            return L10n.text("WelcomeStudio")
         case .recordGif:
-            return "Record GIF"
+            return L10n.text("WelcomeGif")
         case .copyTextFromRegion:
-            return "Copy Text from Region"
+            return L10n.text("WelcomeCopyText")
         case .pickScreenColor:
-            return "Pick Screen Color"
+            return L10n.text("WelcomeColor")
         case .screenshotRegion:
-            return "Screenshot Region"
+            return L10n.text("WelcomeRegion")
         case .screenshotWindow:
-            return "Screenshot Window"
+            return L10n.text("WelcomeWindow")
         case .screenshotScreen:
-            return "Screenshot Screen"
+            return L10n.text("WelcomeDisplay")
         case .stopRecording:
-            return "Stop Recording"
+            return L10n.text("WelcomeStop")
         }
     }
 
@@ -127,13 +127,13 @@ struct HotKeyBinding: Hashable {
         }
 
         guard proposedBinding.carbonModifiers & supportedModifierMask != 0 else {
-            return "Add at least one modifier key (Control, Option, Shift, or Command)."
+            return L10n.text("WelcomeModifier")
         }
 
         if let conflictingAction = bindings.first(where: {
             $0.key != action && $0.value == proposedBinding
         })?.key {
-            return "That shortcut is already assigned to \(conflictingAction.displayName)."
+            return L10n.format("WelcomeDuplicate", conflictingAction.displayName)
         }
 
         return nil
@@ -143,7 +143,7 @@ struct HotKeyBinding: Hashable {
 
     /// Human-readable shortcut string, e.g. "⌃⌥⌘5".
     var displayString: String {
-        isUnbound ? "Not set" : modifiersString + keyString
+        isUnbound ? L10n.text("WelcomeNotSet") : modifiersString + keyString
     }
 
     var modifiersString: String {

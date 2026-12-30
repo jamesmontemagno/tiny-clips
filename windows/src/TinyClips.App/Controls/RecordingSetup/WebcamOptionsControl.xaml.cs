@@ -59,7 +59,7 @@ public sealed partial class WebcamOptionsControl : UserControl
     {
         InitializeComponent();
 
-        _webcams.Add(new WebcamDeviceInfo(string.Empty, "System default"));
+        _webcams.Add(new WebcamDeviceInfo(string.Empty, AppText.Get("VidPrefSystemDefault")));
     }
 
     /// <summary>Raised when the user checks the webcam toggle while it was previously off, meaning
@@ -225,7 +225,7 @@ public sealed partial class WebcamOptionsControl : UserControl
     /// falls back to system default when the id is absent from the list.</summary>
     public void SetWebcams(IReadOnlyList<WebcamDeviceInfo> webcams)
     {
-        var incoming = new List<WebcamDeviceInfo> { new(string.Empty, "System default") };
+        var incoming = new List<WebcamDeviceInfo> { new(string.Empty, AppText.Get("VidPrefSystemDefault")) };
         incoming.AddRange(webcams);
 
         if (!DevicesEqual(_webcams, incoming))
@@ -268,33 +268,33 @@ public sealed partial class WebcamOptionsControl : UserControl
 
     private void BuildFlyout(MenuFlyout flyout)
     {
-        _cameraMenu = new MenuFlyoutSubItem { Text = "Webcam", Icon = new FontIcon { Glyph = "\uE722" } };
+        _cameraMenu = new MenuFlyoutSubItem { Text = AppText.Get("DeviceSetupWebcam"), Icon = new FontIcon { Glyph = "\uE722" } };
         RebuildCameraItems();
         RenderCameraMenu();
         flyout.Items.Add(_cameraMenu);
 
-        var shapeMenu = new MenuFlyoutSubItem { Text = "Shape" };
-        AddStaticItem(shapeMenu, _shapeItems, "Rectangle", WebcamShape.Rectangle, OnShapeItemClick, _webcamShape == WebcamShape.Rectangle);
-        AddStaticItem(shapeMenu, _shapeItems, "Rounded rectangle", WebcamShape.RoundedRectangle, OnShapeItemClick, _webcamShape == WebcamShape.RoundedRectangle);
-        AddStaticItem(shapeMenu, _shapeItems, "Circle", WebcamShape.Circle, OnShapeItemClick, _webcamShape == WebcamShape.Circle);
+        var shapeMenu = new MenuFlyoutSubItem { Text = AppText.Get("DeviceSetupShape") };
+        AddStaticItem(shapeMenu, _shapeItems, AppText.Get("VidPrefRectangle.Content"), WebcamShape.Rectangle, OnShapeItemClick, _webcamShape == WebcamShape.Rectangle);
+        AddStaticItem(shapeMenu, _shapeItems, AppText.Get("VidPrefRounded.Content"), WebcamShape.RoundedRectangle, OnShapeItemClick, _webcamShape == WebcamShape.RoundedRectangle);
+        AddStaticItem(shapeMenu, _shapeItems, AppText.Get("VidPrefCircle.Content"), WebcamShape.Circle, OnShapeItemClick, _webcamShape == WebcamShape.Circle);
         flyout.Items.Add(shapeMenu);
 
-        var cornerMenu = new MenuFlyoutSubItem { Text = "Corner" };
-        AddStaticItem(cornerMenu, _cornerItems, "Top left", WebcamCornerPosition.TopLeft, OnCornerItemClick, _webcamCornerPosition == WebcamCornerPosition.TopLeft);
-        AddStaticItem(cornerMenu, _cornerItems, "Top right", WebcamCornerPosition.TopRight, OnCornerItemClick, _webcamCornerPosition == WebcamCornerPosition.TopRight);
-        AddStaticItem(cornerMenu, _cornerItems, "Bottom left", WebcamCornerPosition.BottomLeft, OnCornerItemClick, _webcamCornerPosition == WebcamCornerPosition.BottomLeft);
-        AddStaticItem(cornerMenu, _cornerItems, "Bottom right", WebcamCornerPosition.BottomRight, OnCornerItemClick, _webcamCornerPosition == WebcamCornerPosition.BottomRight);
+        var cornerMenu = new MenuFlyoutSubItem { Text = AppText.Get("DeviceSetupCorner") };
+        AddStaticItem(cornerMenu, _cornerItems, AppText.Get("VidPrefTopLeft.Content"), WebcamCornerPosition.TopLeft, OnCornerItemClick, _webcamCornerPosition == WebcamCornerPosition.TopLeft);
+        AddStaticItem(cornerMenu, _cornerItems, AppText.Get("VidPrefTopRight.Content"), WebcamCornerPosition.TopRight, OnCornerItemClick, _webcamCornerPosition == WebcamCornerPosition.TopRight);
+        AddStaticItem(cornerMenu, _cornerItems, AppText.Get("VidPrefBottomLeft.Content"), WebcamCornerPosition.BottomLeft, OnCornerItemClick, _webcamCornerPosition == WebcamCornerPosition.BottomLeft);
+        AddStaticItem(cornerMenu, _cornerItems, AppText.Get("VidPrefBottomRight.Content"), WebcamCornerPosition.BottomRight, OnCornerItemClick, _webcamCornerPosition == WebcamCornerPosition.BottomRight);
         flyout.Items.Add(cornerMenu);
 
-        var sizeMenu = new MenuFlyoutSubItem { Text = "Size" };
-        AddStaticItem(sizeMenu, _sizeItems, "Small", WebcamSizePreset.Small, OnSizeItemClick, _webcamSizePreset == WebcamSizePreset.Small);
-        AddStaticItem(sizeMenu, _sizeItems, "Medium", WebcamSizePreset.Medium, OnSizeItemClick, _webcamSizePreset == WebcamSizePreset.Medium);
-        AddStaticItem(sizeMenu, _sizeItems, "Large", WebcamSizePreset.Large, OnSizeItemClick, _webcamSizePreset == WebcamSizePreset.Large);
+        var sizeMenu = new MenuFlyoutSubItem { Text = AppText.Get("DeviceSetupSize") };
+        AddStaticItem(sizeMenu, _sizeItems, AppText.Get("VidPrefSmall.Content"), WebcamSizePreset.Small, OnSizeItemClick, _webcamSizePreset == WebcamSizePreset.Small);
+        AddStaticItem(sizeMenu, _sizeItems, AppText.Get("VidPrefMedium.Content"), WebcamSizePreset.Medium, OnSizeItemClick, _webcamSizePreset == WebcamSizePreset.Medium);
+        AddStaticItem(sizeMenu, _sizeItems, AppText.Get("VidPrefLarge.Content"), WebcamSizePreset.Large, OnSizeItemClick, _webcamSizePreset == WebcamSizePreset.Large);
         flyout.Items.Add(sizeMenu);
 
         _radiusMenu = new MenuFlyoutSubItem
         {
-            Text = "Rounded corner value",
+            Text = AppText.Get("DeviceSetupCornerRadius"),
             IsEnabled = _webcamShape == WebcamShape.RoundedRectangle,
         };
         foreach (var radius in CornerRadiusOptions)
@@ -451,7 +451,7 @@ public sealed partial class WebcamOptionsControl : UserControl
         items.Clear();
         if (_webcamsLoading)
         {
-            _loadingCameraItem ??= new MenuFlyoutItem { Text = "Loading webcams…", IsEnabled = false };
+            _loadingCameraItem ??= new MenuFlyoutItem { Text = AppText.Get("VidPrefWebcamLoading.Text"), IsEnabled = false };
             items.Add(_loadingCameraItem);
             return;
         }
@@ -512,9 +512,9 @@ public sealed partial class WebcamOptionsControl : UserControl
     private void UpdateWebcamVisual()
     {
         WebcamSlash.Visibility = _webcamEnabled ? Visibility.Collapsed : Visibility.Visible;
-        var state = _webcamEnabled ? "On" : "Off";
-        ToolTipService.SetToolTip(WebcamToggle, $"Webcam: {state}");
-        AutomationProperties.SetName(WebcamToggle, $"Webcam {state}");
+        var label = _webcamEnabled ? AppText.Get("DeviceSetupWebcamOn") : AppText.Get("DeviceSetupWebcamOff");
+        ToolTipService.SetToolTip(WebcamToggle, label);
+        AutomationProperties.SetName(WebcamToggle, label);
     }
 
     private void UpdateWebcamSettingsEnabled()
@@ -525,7 +525,7 @@ public sealed partial class WebcamOptionsControl : UserControl
     private void UpdateWebcamSettingsSummary()
     {
         var selected = _webcams.FirstOrDefault(w => w.Id == _selectedWebcamId);
-        var deviceName = selected?.Name ?? (_webcamsLoading ? "Loading webcams…" : "System default");
+        var deviceName = selected?.Name ?? (_webcamsLoading ? AppText.Get("VidPrefWebcamLoading.Text") : AppText.Get("VidPrefSystemDefault"));
         if (_cameraOnly)
         {
             if (_cameraOnlyLabel is not null)
@@ -533,30 +533,29 @@ public sealed partial class WebcamOptionsControl : UserControl
                 _cameraOnlyLabel.Text = deviceName;
             }
 
-            var cameraSummary = $"Camera: {deviceName}. Choose another camera.";
+            var cameraSummary = AppText.Format("DeviceSetupCameraSelection", deviceName);
             ToolTipService.SetToolTip(WebcamSettingsButton, cameraSummary);
             AutomationProperties.SetName(WebcamSettingsButton, cameraSummary);
             return;
         }
 
-        var state = _webcamEnabled ? "On" : "Off";
-        var summary = $"Webcam: {state}, {deviceName}, {_webcamShape}, {_webcamSizePreset}, {FormatCorner(_webcamCornerPosition)}";
+        var shape = SelectedLabel(_shapeItems);
+        var size = SelectedLabel(_sizeItems);
+        var corner = SelectedLabel(_cornerItems);
+        var summary = _webcamEnabled
+            ? AppText.Format("DeviceSetupWebcamSummaryOn", deviceName, shape, size, corner)
+            : AppText.Format("DeviceSetupWebcamSummaryOff", deviceName, shape, size, corner);
         ToolTipService.SetToolTip(WebcamToggle, summary);
         AutomationProperties.SetHelpText(WebcamToggle, summary);
-        AutomationProperties.SetName(_cameraMenu, $"Webcam, {deviceName}");
+        AutomationProperties.SetName(_cameraMenu, AppText.Format("DeviceSetupWebcamSelection", deviceName));
         ToolTipService.SetToolTip(_cameraMenu, deviceName);
     }
 
-    private static string FormatCorner(WebcamCornerPosition corner) => corner switch
-    {
-        WebcamCornerPosition.TopLeft => "top left",
-        WebcamCornerPosition.TopRight => "top right",
-        WebcamCornerPosition.BottomLeft => "bottom left",
-        WebcamCornerPosition.BottomRight => "bottom right",
-        _ => "bottom right",
-    };
+    private static string SelectedLabel(List<ToggleMenuFlyoutItem> items) =>
+        items.FirstOrDefault(item => item.IsChecked)?.Text ?? AppText.Get("EditorDefault");
 
-    private static string FormatCornerRadius(double radius) => radius < 0 ? "Default" : $"{radius:0} px";
+    private static string FormatCornerRadius(double radius) =>
+        radius < 0 ? AppText.Get("EditorDefault") : AppText.Format("DeviceSetupRadiusPixels", radius);
 
     private static bool DevicesEqual(IReadOnlyList<WebcamDeviceInfo> a, IReadOnlyList<WebcamDeviceInfo> b)
     {

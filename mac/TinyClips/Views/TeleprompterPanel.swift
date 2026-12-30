@@ -44,7 +44,7 @@ final class TeleprompterPanel: NSPanel {
                 fontSize: fontSize.fontSize
             )
         )
-        title = "Teleprompter"
+        title = L10n.text("NavTeleprompter")
         contentView = hostingView
     }
 
@@ -211,24 +211,28 @@ private struct TeleprompterView: View {
                 .clipped()
 
             HStack(spacing: 12) {
+                let playbackLabel = state.playing ? L10n.text("DeviceSetupPauseScroll") : L10n.text("DeviceSetupPlayScroll")
                 Button(action: state.togglePlayback) {
                     Image(systemName: state.playing ? "pause.fill" : "play.fill")
                         .frame(width: 20, height: 20)
                 }
-                .accessibilityLabel(state.playing ? "Pause scrolling" : "Play scrolling")
-                .help(state.playing ? "Pause scrolling" : "Play scrolling")
+                .accessibilityLabel(playbackLabel)
+                .help(playbackLabel)
                 .disabled(state.recordingPaused || state.maximumOffset == 0)
                 Button(action: state.restart) {
                     Image(systemName: "backward.end.fill").frame(width: 20, height: 20)
                 }
-                .accessibilityLabel("Restart scrolling")
-                .help("Restart scrolling")
+                .accessibilityLabel(L10n.text("DeviceSetupRestartScroll"))
+                .help(L10n.text("DeviceSetupRestartScroll"))
                 .disabled(state.recordingPaused || state.maximumOffset == 0)
-                Text("Speed")
+                let speed = Int(state.scrollSpeed)
+                Text(L10n.text("StudioLabelSpeed"))
                 Slider(value: $state.scrollSpeed, in: 1...100, step: 1)
-                    .accessibilityLabel("Scroll speed")
-                    .accessibilityValue("\(Int(state.scrollSpeed)) points per second")
-                Text("\(Int(state.scrollSpeed)) pt/s")
+                    .accessibilityLabel(L10n.text("DeviceSetupScrollSpeed"))
+                    .accessibilityValue(speed == 1
+                        ? L10n.format("DeviceSetupPointPerSecond", speed)
+                        : L10n.format("DeviceSetupPointsPerSecond", speed))
+                Text(L10n.format("DeviceSetupSpeedShort", speed))
                     .monospacedDigit()
                     .frame(width: 65, alignment: .trailing)
             }

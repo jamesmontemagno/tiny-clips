@@ -36,7 +36,7 @@ struct AboutSettingsSection: View {
     private var channel: AppChannel { .current }
 
     var body: some View {
-        SettingsFormSection {
+        SettingsFormSection(searchID: "ExtraPrefAbout") {
             HStack {
                 Spacer()
                 VStack(spacing: 8) {
@@ -48,80 +48,88 @@ struct AboutSettingsSection: View {
                     }
                     Text(channel.isNightly ? channel.displayName : "TinyClips")
                         .font(.headline)
-                    Text("v\(appVersion) (\(appBuild))")
+                    Text(L10n.format("ExtraPrefVersion", appVersion, appBuild))
                         .settingsDescription()
                     if channel.isNightly {
-                        Text(channel.shortCommit.map { "Nightly build of main, commit \($0)" } ?? "Nightly build of main")
+                        Text(channel.shortCommit.map { L10n.format("ExtraPrefNightlyCommit", $0) } ?? L10n.text("ExtraPrefNightlyBuild"))
                             .settingsDescription()
                     }
                 }
                 Spacer()
             }
             .padding(.vertical, 8)
+            .settingsSearchAnchor("ExtraPrefVersionLabel")
         }
 
-        SettingsFormSection("Resources", icon: "link") {
+        SettingsFormSection(L10n.text("ExtraPrefResources"), searchID: "ExtraPrefResources", icon: "link") {
             linkRow(
-                "GitHub Repository",
+                L10n.text("ExtraPrefRepo"),
                 destination: URL(string: "https://github.com/jamesmontemagno/tiny-clips")!,
-                hint: "Opens the TinyClips GitHub repository in your browser."
+                hint: L10n.text("ExtraPrefRepoHint")
             )
+            .settingsSearchAnchor("ExtraPrefRepo")
 
-            SettingsActionRow(title: "Feedback", description: "Report a bug or request a feature.") {
-                Button("Send Feedback…", action: onFileBug)
-                    .accessibilityHint("Choose a bug report or feature request, then open a pre-filled GitHub issue.")
+            SettingsActionRow(title: L10n.text("ExtraPrefFeedback"), searchID: "ExtraPrefFeedback", description: L10n.text("ExtraPrefFeedbackDetail")) {
+                Button(L10n.text("MenuFeedback"), action: onFileBug)
+                    .accessibilityHint(L10n.text("ExtraPrefFeedbackHint"))
             }
 
             linkRow(
-                "Report Detailed Issue",
+                L10n.text("ExtraPrefIssue"),
                 destination: reportIssueURL,
-                hint: "Opens the detailed issue reporter in your browser."
+                hint: L10n.text("ExtraPrefIssueHint")
             )
+            .settingsSearchAnchor("ExtraPrefIssue")
             if let privacyURL = URL(string: "https://tinyclips.app/privacy.html") {
-                linkRow("Privacy Policy", destination: privacyURL, hint: "Opens Privacy Policy in your browser.")
+                linkRow(L10n.text("StorePrivacyPolicy"), destination: privacyURL, hint: L10n.text("StorePrivacyHint"))
+                    .settingsSearchAnchor("StorePrivacyPolicy")
             }
             if let termsURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/") {
-                linkRow("Terms of Use", destination: termsURL, hint: "Opens Terms of Use in your browser.")
+                linkRow(L10n.text("StoreTermsOfUse"), destination: termsURL, hint: L10n.text("StoreTermsHint"))
+                    .settingsSearchAnchor("StoreTermsOfUse")
             }
         }
 
 #if !APPSTORE
-        SettingsFormSection("Updates", icon: "arrow.down.circle") {
+        SettingsFormSection(L10n.text("ExtraPrefUpdates"), searchID: "ExtraPrefUpdates", icon: "arrow.down.circle") {
             SettingsToggleRow(
-                title: "Automatically check for updates",
+                title: L10n.text("ExtraPrefAutoUpdates"),
+                searchID: "ExtraPrefAutoUpdates",
                 isOn: Binding(
                     get: { sparkleController.automaticallyChecksForUpdates },
                     set: { sparkleController.automaticallyChecksForUpdates = $0 }
                 ),
-                help: "When enabled, TinyClips periodically checks for updates and Sparkle presents the standard update alert when one is available."
+                help: L10n.text("ExtraPrefAutoUpdatesHelp")
             )
 
-            SettingsActionRow(title: "Check for updates") {
-                Button("Check Now\u{2026}") {
+            SettingsActionRow(title: L10n.text("ExtraPrefCheckUpdates"), searchID: "ExtraPrefCheckUpdates") {
+                Button(L10n.text("ExtraPrefCheckNow")) {
                     sparkleController.checkForUpdates()
                 }
-                .help("Manually check for updates now.")
-                .accessibilityLabel("Check for updates")
+                .help(L10n.text("ExtraPrefCheckHelp"))
+                .accessibilityLabel(L10n.text("ExtraPrefCheckUpdates"))
             }
 
             if !isInstalledInApplicationsFolder {
                 SettingsActionRow(
-                    title: "Move TinyClips to Applications",
-                    description: "Outside the Applications folder, macOS may ask for extra permission before an update can replace the app."
+                    title: L10n.text("ExtraPrefMove"),
+                    searchID: "ExtraPrefMove",
+                    description: L10n.text("ExtraPrefMoveDetail")
                 ) {
-                    Link("Open Applications Folder", destination: applicationsFolderURL)
-                        .accessibilityHint("Opens the Applications folder in Finder so you can move TinyClips there for smoother updates.")
+                    Link(L10n.text("ExtraPrefOpenApplications"), destination: applicationsFolderURL)
+                        .accessibilityHint(L10n.text("ExtraPrefMoveHint"))
                 }
             }
 
             linkRow(
-                channel.isNightly ? "Download the Latest Nightly" : "Download the Latest Version",
+                channel.isNightly ? L10n.text("ExtraPrefDownloadNightly") : L10n.text("ExtraPrefDownload"),
                 destination: latestReleaseURL,
                 hint: channel.isNightly
-                    ? "Opens the nightly builds on GitHub so you can update manually if the in-app update fails."
-                    : "Opens the latest TinyClips release on GitHub so you can update manually if the in-app update fails."
+                    ? L10n.text("ExtraPrefNightlyHint")
+                    : L10n.text("ExtraPrefDownloadHint")
             )
-            .help("If the automatic update check fails, download the newest release directly from GitHub.")
+            .help(L10n.text("ExtraPrefDownloadHelp"))
+            .settingsSearchAnchor(channel.isNightly ? "ExtraPrefDownloadNightly" : "ExtraPrefDownload")
         }
 #endif
     }

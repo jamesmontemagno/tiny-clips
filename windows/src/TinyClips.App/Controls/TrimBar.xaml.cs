@@ -95,7 +95,7 @@ public sealed partial class TrimBar : UserControl
     public Func<double, string>? ValueFormatter { get; set; }
 
     /// <summary>What the accessible name starts with when <see cref="ValueFormatter"/> is set.</summary>
-    public string AutomationLabel { get; set; } = "Playhead and trim range";
+    public string AutomationLabel { get; set; } = AppText.Get("TrimBarLabel");
 
     public double StartFraction
     {
@@ -496,8 +496,8 @@ public sealed partial class TrimBar : UserControl
     private void UpdateAutomationName(string? previousName = null)
     {
         var name = ValueFormatter is { } format
-            ? $"{AutomationLabel}. Playhead {format(_play)}. In {format(_start)}, out {format(_end)}."
-            : $"Trim range. Start {FormatFraction(_start)}, end {FormatFraction(_end)}, current {FormatFraction(_play)}.";
+            ? AppText.Format("TrimBarPosition", AutomationLabel, format(_play), format(_start), format(_end))
+            : AppText.Format("TrimBarRange", FormatFraction(_start), FormatFraction(_end), FormatFraction(_play));
         var oldName = previousName ?? _automationName;
         _automationName = name;
         AutomationProperties.SetName(this, name);

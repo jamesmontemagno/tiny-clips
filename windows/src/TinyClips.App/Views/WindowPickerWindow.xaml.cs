@@ -50,6 +50,7 @@ public sealed partial class WindowPickerWindow : Window
         _controller = controller;
 
         InitializeComponent();
+        Title = AppText.Get("PickerTargetWindow.Title");
         WindowCaptureVisibility.Register(this);
 
         ConfigurePresenter();
@@ -60,14 +61,13 @@ public sealed partial class WindowPickerWindow : Window
 
         if (!controller.HasSelectableWindows)
         {
-            HintText.Text = "No windows to capture · Esc to cancel";
+            HintText.Text = AppText.Get("PickerNoWindows");
+            AutomationProperties.SetHelpText(FocusSurface, HintText.Text);
         }
         else if (controller.SelectArea)
         {
-            HintText.Text = "Window area: captures anything visible inside the fixed bounds · Tab to cycle · Enter to select · Esc to cancel";
-            AutomationProperties.SetHelpText(
-                FocusSurface,
-                "Choose a window. Tiny Clips captures the visible screen area inside its display-clipped bounds, including unrelated overlays. The area stays fixed and does not follow the window.");
+            HintText.Text = AppText.Get("PickerTargetAreaShortcuts");
+            AutomationProperties.SetHelpText(FocusSurface, AppText.Get("PickerTargetAreaInstructions"));
         }
 
         RootGrid.Loaded += OnRootGridLoaded;

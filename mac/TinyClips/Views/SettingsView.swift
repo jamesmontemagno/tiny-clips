@@ -24,11 +24,30 @@ enum SettingsTab: String, CaseIterable {
     case pro = "Support"
     case about = "About"
 
+    var displayTitle: String {
+        switch self {
+        case .general: L10n.text("NavGeneral")
+        case .shortcuts: L10n.text("NavShortcuts")
+        case .captureBehavior: L10n.text("NavBehavior")
+        case .screenshot: L10n.text("NavScreenshot")
+        case .video: L10n.text("NavVideo")
+        case .gif, .studio: rawValue
+        case .styles: L10n.text("NavStyles")
+        case .teleprompter: L10n.text("NavTeleprompter")
+        case .mouseClicks: L10n.text("NavMouse")
+        case .filesAndSaving: L10n.text("NavSaving")
+        case .analytics: L10n.text("NavStats")
+        case .agentControl: L10n.text("NavAgent")
+        case .pro: L10n.text("NavSupport")
+        case .about: L10n.text("NavAbout")
+        }
+    }
+
     var headingBefore: String? {
         switch self {
-        case .captureBehavior: "Capture"
-        case .studio: "Recording & Editing"
-        case .filesAndSaving: "Files & Activity"
+        case .captureBehavior: L10n.text("NavCapture")
+        case .studio: L10n.text("NavEditing")
+        case .filesAndSaving: L10n.text("NavActivity")
         default: nil
         }
     }
@@ -157,6 +176,19 @@ struct SettingsView: View {
         .environment(\.settingsSearchRevealGroup, searchRevealGroup)
     }
 
+    private static let searchPrompt = L10n.text("SearchSettings")
+    private static let maximumSidebarWidth: CGFloat = 260
+    private static let minimumSidebarWidth: CGFloat = {
+        // Allow for the native search field insets and the sidebar's icons and selected row weight.
+        let searchFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let rowFont = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+        let searchWidth = searchPrompt.size(withAttributes: [.font: searchFont]).width + 60
+        let rowWidth = SettingsTab.displayCases.reduce(CGFloat.zero) { width, tab in
+            max(width, tab.displayTitle.size(withAttributes: [.font: rowFont]).width + 74)
+        }
+        return min(maximumSidebarWidth, ceil(max(208, searchWidth, rowWidth)))
+    }()
+
     private var tabList: some View {
         List(selection: $selectedTab) {
             // Reserve the tab ID for the selectable row, not its preceding heading or divider.
@@ -174,7 +206,7 @@ struct SettingsView: View {
                         .accessibilityHidden(true)
                         .selectionDisabled()
                 }
-                Label(tab.rawValue, systemImage: tab.icon)
+                Label(tab.displayTitle, systemImage: tab.icon)
                     .tag(tab as SettingsTab?)
                     .id(tab)
             }
@@ -188,7 +220,7 @@ struct SettingsView: View {
                 Section {
                     searchResultRows(results)
                 } header: {
-                    Text("No exact matches. Closest:")
+                    Text(L10n.text("SearchClosest"))
                 }
             } else {
                 searchResultRows(results)
@@ -232,7 +264,7 @@ struct SettingsView: View {
         case .clipsLibrary:
             ClipsLibrarySettingsReveal.shared.show()
         case .tab(let tab):
-            searchRevealGroup = entry.group
+            searchRevealGroup = entry.groupAnchor
             selectedTab = tab
             pendingSearchTarget = entry
         }
@@ -243,15 +275,15 @@ struct SettingsView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
             pendingSearchTarget = nil
             searchRevealGroup = nil
-            guard let group = entry.group else { return }
+            guard let group = entry.groupAnchor else { return }
             withAnimation(.easeInOut(duration: 0.25)) {
                 proxy.scrollTo(SettingsSearchAnchor.group(group), anchor: .top)
                 if entry.anchorsRow {
-                    proxy.scrollTo(SettingsSearchAnchor.row(group: group, title: entry.title), anchor: .center)
+                    proxy.scrollTo(SettingsSearchAnchor.row(group: group, title: entry.rowAnchor), anchor: .center)
                 }
             }
             guard entry.anchorsRow else { return }
-            let anchor = SettingsSearchAnchor.row(group: group, title: entry.title)
+            let anchor = SettingsSearchAnchor.row(group: group, title: entry.rowAnchor)
             searchHighlight = anchor
             AccessibilityAnnouncementService.shared.announce("\(entry.title), \(entry.location)", priority: .medium)
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
@@ -279,14 +311,16 @@ struct SettingsView: View {
                 }
             }
             .listStyle(.sidebar)
-            .frame(minWidth: 208)
-            .navigationSplitViewColumnWidth(min: 208, ideal: 220, max: 260)
-            .searchable(text: $searchText, placement: .sidebar, prompt: "Search settings")
+            .frame(minWidth: Self.minimumSidebarWidth)
+            .navigationSplitViewColumnWidth(
+                min: Self.minimumSidebarWidth, ideal: max(220, Self.minimumSidebarWidth), max: Self.maximumSidebarWidth
+            )
+            .searchable(text: $searchText, placement: .sidebar, prompt: Text(Self.searchPrompt))
             .searchFocused($isSearchFocused)
             .onChange(of: searchText) { _, _ in selectedSearchResult = nil }
             .background {
                 // ⌘F moves to the search field, as in other Mac apps.
-                Button("Search Settings") { isSearchFocused = true }
+                Button(Self.searchPrompt) { isSearchFocused = true }
                     .keyboardShortcut("f", modifiers: .command)
                     .opacity(0)
                     .accessibilityHidden(true)
@@ -338,18 +372,18 @@ struct SettingsView: View {
                 NSWorkspace.shared.open(url)
             }
         }
-        .alert("Hide Dock icon?", isPresented: $showDisableDockWarning) {
-            Button("Cancel", role: .cancel) {}
+        .alert(L10n.text("GeneralHideQuestion"), isPresented: $showDisableDockWarning) {
+            Button(L10n.text("GeneralCancel"), role: .cancel) {}
                 .keyboardShortcut(.defaultAction)
-                .help("Keep TinyClips visible in the Dock.")
-            Button("Hide Dock Icon") {
+                .help(L10n.text("GeneralKeepDock"))
+            Button(L10n.text("GeneralHideDock")) {
                 settings.showInDock = false
                 applyDockVisibility(false)
                 reopenSettingsWindow()
             }
-            .help("Hide TinyClips from the Dock.")
+            .help(L10n.text("GeneralHideHelp"))
         } message: {
-            Text("TinyClips may briefly close the Settings window when switching out of Dock mode.")
+            Text(L10n.text("GeneralHideWarning"))
         }
         .background(UserWindowPresentationObserver())
         .onAppear {
@@ -401,7 +435,7 @@ struct SettingsView: View {
                 settings.setSaveDirectoryBookmark(bookmark, displayPath: url.path, for: captureType)
                 SaveService.shared.invalidateSaveDirectoryBookmark(for: captureType)
             } catch {
-                SaveService.shared.showError("Could not save folder permission: \(error.localizedDescription)")
+                SaveService.shared.showError(L10n.format("SettingsFolderError", error.localizedDescription))
             }
 #else
             switch captureType {
@@ -419,11 +453,11 @@ struct SettingsView: View {
     private func resetAllSettings() {
         DispatchQueue.main.async {
             let alert = NSAlert()
-            alert.messageText = "Reset all settings?"
-            alert.informativeText = "This will restore TinyClips settings to defaults, including onboarding state."
+            alert.messageText = L10n.text("GeneralResetQuestion")
+            alert.informativeText = L10n.text("GeneralResetMessage")
             alert.alertStyle = .warning
-            alert.addButton(withTitle: "Reset")
-            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: L10n.text("GeneralReset"))
+            alert.addButton(withTitle: L10n.text("GeneralCancel"))
 
             guard alert.runModal() == .alertFirstButtonReturn else { return }
             let hotKeyResetError = captureManager.resetCaptureHotKeysToDefaults()

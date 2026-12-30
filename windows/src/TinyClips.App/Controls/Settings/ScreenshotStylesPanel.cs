@@ -15,7 +15,7 @@ public sealed partial class ScreenshotStylesPanel : UserControl
 {
     private readonly ScreenshotLookCatalog _styles = App.Services.GetRequiredService<ScreenshotLookCatalog>();
     private readonly StyleListView _view = new();
-    private readonly Button _reload = new() { Content = "Reload styles" };
+    private readonly Button _reload = new() { Content = AppText.Get("SavedStyleReload") };
     private bool _hasStylesRequest;
     private Guid? _requestedStyle;
 
@@ -23,12 +23,12 @@ public sealed partial class ScreenshotStylesPanel : UserControl
     {
         _view.Configure(
             "Screenshot",
-            "Screenshot",
-            "Set independent defaults for the canvas and each tool. Choose a saved style in the screenshot editor.",
-            "Screenshot styles",
-            "No saved screenshot styles yet. Select New style to create one.");
+            AppText.Get("ShotPrefHeading.Text"),
+            AppText.Get("SearchScreenshotDetail"),
+            AppText.Get("SearchScreenshotStyles"),
+            AppText.Get("SavedStyleScreenshotEmpty"));
         AutomationProperties.SetAutomationId(_view.NewStyleButton, "NewScreenshotStyle");
-        AutomationProperties.SetName(_view.NewStyleButton, "New screenshot style");
+        AutomationProperties.SetName(_view.NewStyleButton, AppText.Get("SavedStyleNewScreenshot"));
         _view.NewStyleButton.Click += (_, _) => BeginStyleEdit(null);
         AutomationProperties.SetAutomationId(_reload, "ReloadScreenshotStyles");
         _reload.Click += (_, _) => OnReloadStyles();
@@ -111,15 +111,44 @@ public sealed partial class ScreenshotStylesPanel : UserControl
     private StyleRowModel BuildRow(ScreenshotLook style) => new(
         style.Id.ToString("D"),
         style.Name,
-        ScreenshotLookSummary.Describe(style.Style),
+        Describe(style.Style),
         IsDefault: false,
         () => new ScreenshotStyleThumbnail(style.Style) { Width = 94, Height = 54 },
         () => BeginStyleEdit(style),
         [
-            new(StyleRowCommandKind.Rename, "Rename…", () => BeginRename(style)),
-            new(StyleRowCommandKind.Duplicate, "Duplicate", () => Change(() => _styles.Duplicate(style), $"Duplicated “{style.Name}”")),
-            new(StyleRowCommandKind.Delete, "Delete…", () => ConfirmDelete(style)),
+            new(StyleRowCommandKind.Rename, AppText.Get("LibraryRenameAction"), () => BeginRename(style)),
+            new(StyleRowCommandKind.Duplicate, AppText.Get("StudioControlDuplicateText.Text"), () => Change(() => _styles.Duplicate(style), AppText.Format("SavedStyleDuplicated", style.Name))),
+            new(StyleRowCommandKind.Delete, AppText.Get("SavedStyleDeleteAction"), () => ConfirmDelete(style)),
         ]);
+
+    private static string Describe(ScreenshotLookStyle style)
+    {
+        var canvas = style.Canvas;
+        var parts = new List<string>
+        {
+            canvas.Backdrop switch
+            {
+                LookBackdrop.Solid => AppText.Get("SavedStyleSolidBackdrop"),
+                LookBackdrop.Gradient => AppText.Get("SavedStyleGradientBackdrop"),
+                LookBackdrop.Keep => AppText.Get("SavedStyleKeepBackground"),
+                _ => AppText.Get("SavedStyleNoBackdrop"),
+            },
+        };
+        var frame = canvas.Frame.Preset switch
+        {
+            ExportFramePreset.Square => "1:1",
+            ExportFramePreset.LandscapeFourByThree => "4:3",
+            ExportFramePreset.LandscapeSixteenByNine => "16:9",
+            ExportFramePreset.PortraitThreeByFour => "3:4",
+            ExportFramePreset.PortraitNineBySixteen => "9:16",
+            _ => null,
+        };
+        if (frame is not null) parts.Add(frame);
+        if (Math.Round(canvas.Padding) is var padding and > 0) parts.Add(AppText.Format("SavedStylePadding", padding));
+        if (Math.Round(canvas.Corners) is var corners and > 0) parts.Add(AppText.Format("SavedStyleCorners", corners));
+        if (canvas.Shadow > 0) parts.Add(AppText.Get("InspectorScreenShadowSlider.Title"));
+        return string.Join(" · ", parts);
+    }
 
     private void BeginStyleEdit(ScreenshotLook? style) =>
         _view.ShowHost(new ScreenshotStyleEditor(_styles, style, selected =>
@@ -127,12 +156,12 @@ public sealed partial class ScreenshotStylesPanel : UserControl
             _view.CloseHost();
             if (selected is not null)
             {
-                Done("Your screenshot style is saved.");
+                Done(AppText.Get("SavedStyleScreenshotSaved"));
             }
         }));
 
     private void BeginRename(ScreenshotLook style) =>
-        _view.ShowNamePrompt("Style name", "Rename", style.Name, maxLength: 0, name =>
+        _view.ShowNamePrompt(AppText.Get("SavedStyleNameBox.Header"), AppText.Get("LibraryRename"), style.Name, maxLength: 0, name =>
         {
             if (NameProblem(style, name) is { } problem)
             {
@@ -140,7 +169,7 @@ public sealed partial class ScreenshotStylesPanel : UserControl
             }
 
             _view.CloseHost();
-            Change(() => _styles.Rename(style, name), $"Renamed to “{name}”");
+            Change(() => _styles.Rename(style, name), AppText.Format("LibraryRenamed", name));
             return null;
         });
 
@@ -148,19 +177,19 @@ public sealed partial class ScreenshotStylesPanel : UserControl
     {
         if (name.Length == 0 || name.Any(char.IsControl))
         {
-            return "Enter a name on one line.";
+            return AppText.Get("SavedStyleOneLine");
         }
 
         var taken = name.Equals("Custom", StringComparison.OrdinalIgnoreCase)
             || _styles.Looks.Any(saved => saved.Id != style.Id && saved.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-        return taken ? "That style name is already in use. Choose another name." : null;
+        return taken ? AppText.Get("SavedStyleDuplicate") : null;
     }
 
     private void ConfirmDelete(ScreenshotLook style) =>
         _view.ShowConfirmDelete(
-            $"Delete “{style.Name}”?",
-            "Open screenshots keep their current style.",
-            () => Change(() => _styles.Delete(style), $"Deleted “{style.Name}”"));
+            AppText.Format("SavedStyleDeleteQuestion", style.Name),
+            AppText.Get("SavedStyleScreenshotDeleteHelp"),
+            () => Change(() => _styles.Delete(style), AppText.Format("SavedStyleDeleted", style.Name)));
 
     private void Change(Action action, string done)
     {
@@ -189,9 +218,19 @@ public sealed partial class ScreenshotStylesPanel : UserControl
         {
             _view.Status.IsClosable = false;
             _view.Status.ActionButton = _reload;
-            _view.Report(InfoBarSeverity.Error, "Could not access saved styles", ex.Message);
+            _view.Report(InfoBarSeverity.Error, AppText.Get("SavedStyleAccessFailed"), ErrorMessage(ex));
             _view.SetUnavailable(true);
             return false;
         }
     }
+
+    // Core uses InvalidDataException for both validation and catalog errors.
+    internal static string ErrorMessage(Exception error) => error is not InvalidDataException ? error.Message : error.Message switch
+    {
+        "This style has changed. Reopen Styles and try again." or
+        "Saved styles have changed. Reopen Styles and try again." => AppText.Get("SavedStyleChanged"),
+        "Enter a name on one line." => AppText.Get("SavedStyleOneLine"),
+        "That style name is already in use. Choose another name." => AppText.Get("SavedStyleDuplicate"),
+        _ => AppText.Get("SavedStyleInvalidCatalog"),
+    };
 }

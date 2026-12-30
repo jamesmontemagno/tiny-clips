@@ -17,7 +17,7 @@ public partial class App
 
     private Button CreateScreenshotPreviewButton(Action dismissTray)
     {
-        var button = CreateFooterButton(GlyphScreenshot, "Focus screenshot preview",
+        var button = CreateFooterButton(GlyphScreenshot, AppText.Get("MenuFocusScreenshotPreview"),
             "TrayFocusScreenshotPreviewButton", command: null, dismiss: null);
         var flyout = new MenuFlyout();
         flyout.Opening += (_, _) =>
@@ -26,7 +26,10 @@ public partial class App
             for (var index = 0; index < _screenshotPreviews.Count; index++)
             {
                 var preview = _screenshotPreviews[index];
-                var item = new MenuFlyoutItem { Text = index == 0 ? "Newest preview" : $"Preview {index + 1}" };
+                var item = new MenuFlyoutItem
+                {
+                    Text = index == 0 ? AppText.Get("MenuLatestPreview") : AppText.Format("MenuNumberedPreview", index + 1),
+                };
                 item.Click += (_, _) =>
                 {
                     dismissTray();

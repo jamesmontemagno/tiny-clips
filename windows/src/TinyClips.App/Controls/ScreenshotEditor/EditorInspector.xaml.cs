@@ -25,8 +25,8 @@ public sealed partial class EditorInspector : UserControl
 {
     private EditorController _controller = null!;
     private bool _inspectorInitializing = true;
-    private string _strokeSliderLabel = "Stroke";
-    private string _strokeOpacityLabel = "Stroke opacity";
+    private string _strokeSliderLabel = AppText.Get("EditorControlStrokeText.Text");
+    private string _strokeOpacityLabel = AppText.Get("EditorControlStrokeOpacityName.Header");
     private bool _bgInitializing;
     private bool _backgroundSelectionBusy;
     private bool _isBrowsingBackgroundImages;
@@ -68,7 +68,7 @@ public sealed partial class EditorInspector : UserControl
             TextAccentPicker.Color = text.Accent;
             AutomaticTextCheck.IsChecked = !text.Foreground.HasValue;
         }
-        TextActionButton.Content = isSelected ? "Edit text…" : "Add text at center";
+        TextActionButton.Content = isSelected ? AppText.Get("EditorEditText") : AppText.Get("EditorAddText");
     }
 
     private void OnTextEmphasisChanged(object sender, RoutedEventArgs e) =>
@@ -120,8 +120,8 @@ public sealed partial class EditorInspector : UserControl
         ExpandCanvasCheck.IsChecked = _controller.ExpandCanvasForAnnotations;
         ExpandCanvasCheck.IsEnabled = !_controller.HasAppliedCrop;
         var help = _controller.HasAppliedCrop
-            ? "Off while a crop is applied: markup is clipped to the crop. Remove the crop to expand the canvas again."
-            : "Adds space on the sides where annotations reach past the screenshot.";
+            ? AppText.Get("ShotToolsExpandDisabled")
+            : AppText.Get("ShotToolsExpandHelp");
         ToolTipService.SetToolTip(ExpandCanvasCheck, help);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(ExpandCanvasCheck, help);
     }
@@ -155,7 +155,7 @@ public sealed partial class EditorInspector : UserControl
             InspectorCard.Width = double.NaN;
             TextActionButton.Visibility = Visibility.Collapsed;
             BackgroundImageName.Visibility = ImageFileHint.Visibility = RemoveBackgroundImageButton.Visibility = Visibility.Collapsed;
-            ((ComboBoxItem)BackgroundStyleChoice.Items[3]).Content = "Keep backdrop";
+            ((ComboBoxItem)BackgroundStyleChoice.Items[3]).Content = AppText.Get("EditorKeepBackdrop");
         }
         AppearancePicker.Configure("EditorText", showNames: false);
         AppearancePicker.ShapePicked += shape => { if (!_inspectorInitializing) _controller.SetTextShape(shape); };
@@ -313,11 +313,11 @@ public sealed partial class EditorInspector : UserControl
                     Children =
                     {
                         ShapeIcon.Create(kind, ShapeOptions.Default, 16),
-                        new TextBlock { Text = kind.DisplayName(), VerticalAlignment = VerticalAlignment.Center },
+                        new TextBlock { Text = EditorToolbar.ShapeName(kind), VerticalAlignment = VerticalAlignment.Center },
                     },
                 },
             };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, kind.DisplayName());
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, EditorToolbar.ShapeName(kind));
             ShapeKindCombo.Items.Add(item);
         }
         _controller.ShapeDefaultsChanged += (_, _) =>
@@ -352,16 +352,20 @@ public sealed partial class EditorInspector : UserControl
         _inspectorInitializing = wasInitializing;
     }
 
+    private static string HeaderValue(string label, object value) => AppText.Format("ShotToolsHeaderValue", label, value);
+    private static string Pixels(double value) => AppText.Format("ShotToolsPixels", value);
+    private static string Percent(double value) => AppText.Format("ShotToolsPercent", value);
+
     private void UpdateShapeHeaders()
     {
-        ShapeCornerRadiusSlider.ValueText = $"{(int)ShapeCornerRadiusSlider.Value} px";
+        ShapeCornerRadiusSlider.ValueText = Pixels((int)ShapeCornerRadiusSlider.Value);
         StarPointsSlider.ValueText = $"{(int)StarPointsSlider.Value}";
-        StarPointinessSlider.ValueText = $"{(int)StarPointinessSlider.Value}%";
+        StarPointinessSlider.ValueText = Percent((int)StarPointinessSlider.Value);
         PolygonSidesSlider.ValueText = $"{(int)PolygonSidesSlider.Value}";
-        ShapeCornerRadiusSlider.Header = $"Corner radius — {ShapeCornerRadiusSlider.ValueText}";
-        StarPointsSlider.Header = $"Points — {StarPointsSlider.ValueText}";
-        StarPointinessSlider.Header = $"Pointiness — {StarPointinessSlider.ValueText}";
-        PolygonSidesSlider.Header = $"Sides — {PolygonSidesSlider.ValueText}";
+        ShapeCornerRadiusSlider.Header = HeaderValue(AppText.Get("EditorControlCornerRadiusName.Header"), ShapeCornerRadiusSlider.ValueText);
+        StarPointsSlider.Header = HeaderValue(AppText.Get("EditorControlPointsName.Header"), StarPointsSlider.ValueText);
+        StarPointinessSlider.Header = HeaderValue(AppText.Get("EditorControlPointinessName.Header"), StarPointinessSlider.ValueText);
+        PolygonSidesSlider.Header = HeaderValue(AppText.Get("EditorControlSidesName.Header"), PolygonSidesSlider.ValueText);
     }
 
     private void OnShapeKindChanged(object sender, SelectionChangedEventArgs e)
@@ -403,16 +407,17 @@ public sealed partial class EditorInspector : UserControl
     private void UpdateInspectorHeaders()
     {
         // Read the sliders, which hold the selection's values while one is shown.
-        StrokeSlider.Header = $"{_strokeSliderLabel} — {(int)StrokeSlider.Value} px";
-        OutlineSlider.Header = OutlineSlider.Value > 0 ? $"Stroke — {(int)OutlineSlider.Value} px" : "Stroke — none";
-        StrokeOpacitySlider.Header = $"{_strokeOpacityLabel} — {Math.Round(StrokeOpacitySlider.Value)}%";
-        BadgeOpacitySlider.Header = $"Badge opacity — {Math.Round(BadgeOpacitySlider.Value)}%";
-        FillOpacitySlider.Header = $"Fill opacity — {Math.Round(FillOpacitySlider.Value)}%";
-        OutlineOpacitySlider.Header = $"Stroke opacity — {Math.Round(OutlineOpacitySlider.Value)}%";
-        TextBackgroundOpacitySlider.Header = $"Fill opacity — {Math.Round(TextBackgroundOpacitySlider.Value)}%";
-        NumberSizeSlider.Header = $"Badge size — {(int)Math.Round(NumberSizeSlider.Value * 100)}%";
-        FontSizeSlider.Header = $"Font size — {(int)FontSizeSlider.Value} px";
-        RotationSlider.Header = $"Rotation — {(int)Math.Round(RotationSlider.Value)}°";
+        StrokeSlider.Header = HeaderValue(_strokeSliderLabel, Pixels((int)StrokeSlider.Value));
+        OutlineSlider.Header = HeaderValue(AppText.Get("EditorControlStrokeText.Text"),
+            OutlineSlider.Value > 0 ? Pixels((int)OutlineSlider.Value) : AppText.Get("EditorControlNoneContent.Content"));
+        StrokeOpacitySlider.Header = HeaderValue(_strokeOpacityLabel, Percent(Math.Round(StrokeOpacitySlider.Value)));
+        BadgeOpacitySlider.Header = HeaderValue(AppText.Get("EditorControlBadgeOpacityName.Header"), Percent(Math.Round(BadgeOpacitySlider.Value)));
+        FillOpacitySlider.Header = HeaderValue(AppText.Get("EditorControlFillOpacityName.Header"), Percent(Math.Round(FillOpacitySlider.Value)));
+        OutlineOpacitySlider.Header = HeaderValue(AppText.Get("EditorControlStrokeOpacityName.Header"), Percent(Math.Round(OutlineOpacitySlider.Value)));
+        TextBackgroundOpacitySlider.Header = HeaderValue(AppText.Get("EditorControlFillOpacityName.Header"), Percent(Math.Round(TextBackgroundOpacitySlider.Value)));
+        NumberSizeSlider.Header = HeaderValue(AppText.Get("EditorControlBadgeSizeName.Header"), Percent(Math.Round(NumberSizeSlider.Value * 100)));
+        FontSizeSlider.Header = HeaderValue(AppText.Get("EditorControlFontSizeName.Header"), Pixels((int)FontSizeSlider.Value));
+        RotationSlider.Header = HeaderValue(AppText.Get("EditorControlRotationName.Header"), $"{(int)Math.Round(RotationSlider.Value)}°");
     }
 
     private void SyncPrimaryFillOpacity(Color color)
@@ -468,7 +473,7 @@ public sealed partial class EditorInspector : UserControl
     private void SyncEmojiSelection(string emoji)
     {
         SelectedEmojiText.Text = emoji;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(SelectedEmojiText, $"Selected emoji {emoji}");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(SelectedEmojiText, AppText.Format("ShotToolsSelectedEmoji", emoji));
 
         var recent = _controller.RecentEmoji;
         RecentEmojiGrid.ItemsSource = recent.ToList();
@@ -531,8 +536,36 @@ public sealed partial class EditorInspector : UserControl
             BorderBrush = new SolidColorBrush(Color.FromArgb(40, 0, 0, 0)),
             Tag = preset,
         };
-        ToolTipService.SetToolTip(button, preset.Label);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, $"{preset.Label} background");
+        var label = preset.Id switch
+        {
+            "white" => AppText.Get("ShotToolsColorWhite"),
+            "ink" => AppText.Get("ShotToolsColorInk"),
+            "coral" => AppText.Get("ShotToolsColorCoral"),
+            "lemon" => AppText.Get("ShotToolsColorLemon"),
+            "mint" => AppText.Get("ShotToolsColorMint"),
+            "sky" => AppText.Get("ShotToolsColorSky"),
+            "lilac" => AppText.Get("ShotToolsColorLilac"),
+            "bubblegum" => AppText.Get("ShotToolsColorBubblegum"),
+            "tangerine" => AppText.Get("ShotToolsColorTangerine"),
+            "lagoon" => AppText.Get("ShotToolsColorLagoon"),
+            "plum" => AppText.Get("ShotToolsColorPlum"),
+            "slate" => AppText.Get("ShotToolsColorSlate"),
+            "sunset" => AppText.Get("ShotToolsColorSunset"),
+            "ocean" => AppText.Get("ShotToolsColorOcean"),
+            "candy" => AppText.Get("ShotToolsColorCandy"),
+            "forest" => AppText.Get("ShotToolsColorForest"),
+            "ember" => AppText.Get("ShotToolsColorEmber"),
+            "aurora" => AppText.Get("ShotToolsColorAurora"),
+            "peach" => AppText.Get("ShotToolsColorPeach"),
+            "glacier" => AppText.Get("ShotToolsColorGlacier"),
+            "neon" => AppText.Get("ShotToolsColorNeon"),
+            "mango" => AppText.Get("ShotToolsColorMango"),
+            "midnight" => AppText.Get("ShotToolsColorMidnight"),
+            "prism" => AppText.Get("ShotToolsColorPrism"),
+            _ => preset.Label,
+        };
+        ToolTipService.SetToolTip(button, label);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, AppText.Format("ShotToolsBackgroundName", label));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button, $"EditorBackgroundPreset_{preset.Id}");
         button.Click += OnPresetSwatchClick;
         return button;
@@ -633,20 +666,9 @@ public sealed partial class EditorInspector : UserControl
 
         InspectorTitle.Text = tool switch
         {
-            EditTool.Select => "Select & move",
-            EditTool.Background => "Background",
-            EditTool.Crop => "Crop",
-            EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape => _controller.CurrentShapeKind.DisplayName(),
-            EditTool.Arrow => "Arrow",
-            EditTool.Line => "Line",
-            EditTool.Pen => "Draw",
-            EditTool.Text => "Text",
-            EditTool.Counter => "Number badge",
-            EditTool.Emoji => "Emoji",
-            EditTool.Pointer => "Pointer",
-            EditTool.Magnify => "Magnify",
-            EditTool.Redact => "Redact",
-            _ => "Tool",
+            EditTool.Select => AppText.Get("EditorSelectMoveHeading"),
+            EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape => EditorToolbar.ShapeName(_controller.CurrentShapeKind),
+            _ => EditorToolbar.ToolName(tool),
         };
 
         UpdateInspectorHeaders();
@@ -696,9 +718,10 @@ public sealed partial class EditorInspector : UserControl
         BackgroundSection.Visibility = Visibility.Collapsed;
         var isRotatable = ann.Tool.StoresRotation();
         RotationSection.Visibility = isRotatable ? Visibility.Visible : Visibility.Collapsed;
-        InspectorTitle.Text = ann.ShapeOutlineKind is { } selectedShape
-            ? $"{selectedShape.DisplayName()} (selected)"
-            : $"{ann.Tool.ToolbarTool()} (selected)";
+        var selectedName = ann.ShapeOutlineKind is { } selectedShape
+            ? EditorToolbar.ShapeName(selectedShape)
+            : EditorToolbar.ToolName(ann.Tool.ToolbarTool());
+        InspectorTitle.Text = AppText.Format("EditorSelectionHeading", selectedName);
 
         if (isRotatable)
         {
@@ -760,7 +783,7 @@ public sealed partial class EditorInspector : UserControl
         LensZoomSlider.Value = lens.Zoom;
         LensZoomSlider.ValueText = $"{lens.Zoom:0.#}×";
         LensSizeSlider.Value = _controller.LensSizePercent;
-        LensSizeSlider.ValueText = $"{LensSizeSlider.Value:0}%";
+        LensSizeSlider.ValueText = Percent(LensSizeSlider.Value);
         LensOpticsSwitch.IsOn = lens.GlassOptics;
         _inspectorInitializing = wasInitializing;
     }
@@ -800,11 +823,10 @@ public sealed partial class EditorInspector : UserControl
 
     private void UpdatePointerHeaders()
     {
-        PointerFillOpacitySlider.Header = $"Fill opacity — {Math.Round(PointerFillOpacitySlider.Value)}%";
-        PointerStrokeOpacitySlider.Header = $"Stroke opacity — {Math.Round(PointerStrokeOpacitySlider.Value)}%";
-        PointerStrokeWidthSlider.Header = PointerStrokeWidthSlider.Value > 0
-            ? $"Stroke width — {(int)PointerStrokeWidthSlider.Value} px"
-            : "Stroke width — none";
+        PointerFillOpacitySlider.Header = HeaderValue(AppText.Get("EditorControlFillOpacityName.Header"), Percent(Math.Round(PointerFillOpacitySlider.Value)));
+        PointerStrokeOpacitySlider.Header = HeaderValue(AppText.Get("EditorControlStrokeOpacityName.Header"), Percent(Math.Round(PointerStrokeOpacitySlider.Value)));
+        PointerStrokeWidthSlider.Header = HeaderValue(AppText.Get("EditorControlStrokeWidthNamePointerStrokeWidthSlider.Header"),
+            PointerStrokeWidthSlider.Value > 0 ? Pixels((int)PointerStrokeWidthSlider.Value) : AppText.Get("EditorControlNoneContent.Content"));
     }
 
     private void SyncPointerSize()
@@ -814,7 +836,7 @@ public sealed partial class EditorInspector : UserControl
         PointerSizeSlider.Minimum = EmojiAnnotationMath.MinimumSidePixels;
         PointerSizeSlider.Maximum = _controller.MaximumPointerSize;
         PointerSizeSlider.Value = _controller.PointerSizeForInspector;
-        PointerSizeSlider.Header = $"Size — {Math.Round(PointerSizeSlider.Value)} px";
+        PointerSizeSlider.Header = HeaderValue(AppText.Get("EditorControlSizeTitle.Title"), Pixels(Math.Round(PointerSizeSlider.Value)));
         _inspectorInitializing = wasInitializing;
     }
 
@@ -934,9 +956,9 @@ public sealed partial class EditorInspector : UserControl
         TextPaddingSlider.Value = style.Padding;
         TextCornerRadiusSlider.Value = style.CornerRadius;
         TextBackgroundOpacitySlider.Value = AnnotationColorMath.Opacity(style.BackgroundColor) * 100;
-        TextBorderWidthSlider.Header = $"Outline width — {(int)style.BorderWidth} px";
-        TextPaddingSlider.Header = $"Padding — {(int)style.Padding} px";
-        TextCornerRadiusSlider.Header = $"Corner radius — {(int)style.CornerRadius} px";
+        TextBorderWidthSlider.Header = HeaderValue(AppText.Get("EditorControlOutlineWidthHeader.Header"), Pixels((int)style.BorderWidth));
+        TextPaddingSlider.Header = HeaderValue(AppText.Get("EditorControlPaddingHeader.Header"), Pixels((int)style.Padding));
+        TextCornerRadiusSlider.Header = HeaderValue(AppText.Get("EditorControlCornerRadiusHeader.Header"), Pixels((int)style.CornerRadius));
         _inspectorInitializing = wasInitializing;
     }
 
@@ -1003,20 +1025,21 @@ public sealed partial class EditorInspector : UserControl
     /// </summary>
     private void ShowColorLabel(EditTool tool)
     {
-        var label = tool.UsesOutline() ? "Fill"
-            : tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape or EditTool.Pen ? "Stroke color"
-            : "Color";
+        var label = tool.UsesOutline() ? AppText.Get("EditorControlFillText.Text")
+            : tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape or EditTool.Pen ? AppText.Get("EditorControlStrokeColorText.Text")
+            : AppText.Get("EditorControlColorText.Text");
         var usesPrimarySize = tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape or EditTool.Arrow
             or EditTool.Line or EditTool.Pen;
-        _strokeOpacityLabel = tool.UsesOutline() ? "Fill opacity" : "Stroke opacity";
+        _strokeOpacityLabel = tool.UsesOutline() ? AppText.Get("EditorControlFillOpacityName.Header") : AppText.Get("EditorControlStrokeOpacityName.Header");
         ColorLabel.Text = label;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(AnnotationColorPicker, label);
         StrokeOpacitySlider.Visibility = usesPrimarySize ? Visibility.Visible : Visibility.Collapsed;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(
             StrokeOpacitySlider,
             _strokeOpacityLabel);
-        _strokeSliderLabel = tool.UsesOutline() ? "Size" : "Stroke";
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(StrokeSlider, tool.UsesOutline() ? "Size" : "Stroke width");
+        _strokeSliderLabel = tool.UsesOutline() ? AppText.Get("EditorControlSizeTitle.Title") : AppText.Get("EditorControlStrokeText.Text");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(StrokeSlider,
+            tool.UsesOutline() ? _strokeSliderLabel : AppText.Get("EditorControlStrokeWidthNamePointerStrokeWidthSlider.Header"));
     }
 
     // Callers hold _inspectorInitializing, so loading the controls doesn't write back.
@@ -1141,10 +1164,10 @@ public sealed partial class EditorInspector : UserControl
         ArrowStartWidthSlider.Value = Math.Round(shape.StartWidthScale * 100);
         ArrowEndWidthSlider.Value = Math.Round(shape.EndWidthScale * 100);
         ArrowHeadSizeSlider.Value = Math.Round(shape.HeadScale * 100);
-        ArrowArcSlider.Header = $"Arc — {(int)ArrowArcSlider.Value}%";
-        ArrowStartWidthSlider.Header = $"Start width — {(int)ArrowStartWidthSlider.Value}%";
-        ArrowEndWidthSlider.Header = $"End width — {(int)ArrowEndWidthSlider.Value}%";
-        ArrowHeadSizeSlider.Header = $"Head size — {(int)ArrowHeadSizeSlider.Value}%";
+        ArrowArcSlider.Header = HeaderValue(AppText.Get("EditorControlArcName.Header"), Percent((int)ArrowArcSlider.Value));
+        ArrowStartWidthSlider.Header = HeaderValue(AppText.Get("EditorControlStartWidthName.Header"), Percent((int)ArrowStartWidthSlider.Value));
+        ArrowEndWidthSlider.Header = HeaderValue(AppText.Get("EditorControlEndWidthName.Header"), Percent((int)ArrowEndWidthSlider.Value));
+        ArrowHeadSizeSlider.Header = HeaderValue(AppText.Get("EditorControlHeadSizeName.Header"), Percent((int)ArrowHeadSizeSlider.Value));
         _inspectorInitializing = wasInitializing;
     }
 
@@ -1558,7 +1581,8 @@ public sealed partial class EditorInspector : UserControl
             BackgroundImagePlacementChoice.SelectedIndex = (int)_controller.ImagePlacement;
             BackgroundImagePlacementChoice.IsEnabled = _controller.IsStyleDraft || (!_backgroundSelectionBusy && _controller.HasBackgroundImage);
             RemoveBackgroundImageButton.IsEnabled = !_backgroundSelectionBusy && _controller.HasBackgroundImage;
-            BackgroundImageName.Text = _backgroundSelectionBusy ? "Choosing image..." : _controller.BackgroundFileName ?? "No image selected";
+            BackgroundImageName.Text = _backgroundSelectionBusy ? AppText.Get("ShotToolsChoosingImage")
+                : _controller.BackgroundFileName ?? AppText.Get("ShotToolsNoImage");
             SyncExpandCanvasCheck();
             UpdateBackgroundStyleUi();
         }
@@ -1621,7 +1645,7 @@ public sealed partial class EditorInspector : UserControl
 
     private async void OnChooseCustomSolidColor(object sender, RoutedEventArgs e)
     {
-        var color = await ShowBackgroundColorDialogAsync("Choose a solid background color", _controller.BgColor);
+        var color = await ShowBackgroundColorDialogAsync(AppText.Get("ShotToolsSolidDialog"), _controller.BgColor);
         if (color is not { } selectedColor)
         {
             return;
@@ -1639,7 +1663,7 @@ public sealed partial class EditorInspector : UserControl
 
     private async void OnChooseGradientStartColor(object sender, RoutedEventArgs e)
     {
-        var color = await ShowBackgroundColorDialogAsync("Choose the first gradient color", _controller.BgColor);
+        var color = await ShowBackgroundColorDialogAsync(AppText.Get("ShotToolsFirstDialog"), _controller.BgColor);
         if (color is not { } selectedColor)
         {
             return;
@@ -1651,7 +1675,7 @@ public sealed partial class EditorInspector : UserControl
 
     private async void OnChooseGradientEndColor(object sender, RoutedEventArgs e)
     {
-        var color = await ShowBackgroundColorDialogAsync("Choose the second gradient color", _controller.BgColor2);
+        var color = await ShowBackgroundColorDialogAsync(AppText.Get("ShotToolsSecondDialog"), _controller.BgColor2);
         if (color is not { } selectedColor)
         {
             return;
@@ -1681,8 +1705,8 @@ public sealed partial class EditorInspector : UserControl
         {
             Title = title,
             Content = picker,
-            PrimaryButtonText = "Apply",
-            CloseButtonText = "Cancel",
+            PrimaryButtonText = AppText.Get("ShotToolsApply"),
+            CloseButtonText = AppText.Get("EditorCancel"),
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = this.XamlRoot,
             RequestedTheme = this.ActualTheme,
@@ -1825,10 +1849,10 @@ public sealed partial class EditorInspector : UserControl
 
     private void UpdateSliderHeaders()
     {
-        PaddingSlider.Header = $"Padding — {(int)_controller.CanvasPadding} px";
-        GradientDirectionSlider.Header = $"Direction — {(int)_controller.GradientDirectionDegrees}°";
-        CornerSlider.Header = $"Image corners — {(int)_controller.CanvasCornerRadius} px";
-        ShadowSlider.Header = $"Shadow — {(int)_controller.CanvasShadow}";
+        PaddingSlider.Header = HeaderValue(AppText.Get("EditorControlPaddingName.Header"), Pixels((int)_controller.CanvasPadding));
+        GradientDirectionSlider.Header = HeaderValue(AppText.Get("ShotToolsDirection"), $"{(int)_controller.GradientDirectionDegrees}°");
+        CornerSlider.Header = HeaderValue(AppText.Get("EditorControlCornerRadiusNameCornerSlider.Header"), Pixels((int)_controller.CanvasCornerRadius));
+        ShadowSlider.Header = HeaderValue(AppText.Get("EditorControlShadowName.Header"), (int)_controller.CanvasShadow);
     }
 
     private void UpdateExportFrameControls()

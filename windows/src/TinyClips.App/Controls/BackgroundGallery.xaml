@@ -5,10 +5,10 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:models="using:TinyClips.App.Models">
     <StackPanel Spacing="8">
-        <TextBlock Text="Gallery" Style="{StaticResource CaptionTextBlockStyle}"
+        <TextBlock x:Uid="BackdropHeading" Style="{StaticResource CaptionTextBlockStyle}"
                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         <GridView x:Name="Gallery" Padding="0" Margin="-3"
-                  AutomationProperties.Name="Background gallery"
+                  x:Uid="BackdropList"
                   SelectionMode="Single" IsItemClickEnabled="True"
                   SingleSelectionFollowsFocus="False" TabNavigation="Once"
                   ItemClick="OnItemClick" SelectionChanged="OnSelectionChanged"
@@ -16,7 +16,7 @@
                   ScrollViewer.VerticalScrollBarVisibility="Hidden">
             <GridView.ItemTemplate>
                 <DataTemplate x:DataType="models:BackgroundGalleryItem">
-                    <Grid AutomationProperties.Name="{x:Bind Name}" ToolTipService.ToolTip="{x:Bind Name}">
+                    <Grid AutomationProperties.Name="{x:Bind DisplayName}" ToolTipService.ToolTip="{x:Bind DisplayName}">
                         <Border CornerRadius="4" Visibility="{x:Bind IsPreset}">
                             <Image Stretch="UniformToFill" ImageFailed="OnThumbnailFailed">
                                 <Image.Source>
@@ -27,7 +27,7 @@
                         <Button BorderBrush="{ThemeResource ControlStrongStrokeColorDefaultBrush}"
                                 BorderThickness="1" CornerRadius="4" Visibility="{x:Bind IsCustom}"
                                 Padding="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                                IsTabStop="False" AutomationProperties.Name="Choose custom background image"
+                                IsTabStop="False" x:Uid="BackdropCustomButton"
                                 Click="OnChooseCustomImage">
                             <FontIcon Glyph="&#xE898;" FontSize="20"
                                       AutomationProperties.AccessibilityView="Raw" />

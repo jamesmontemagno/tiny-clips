@@ -13,13 +13,12 @@ internal static class SettingsSearchCatalog
     private const string ResourceSuffix = "SettingsSection.xaml";
 
     /// <summary>The Styles page builds its lists in code, so its two lists are listed here.</summary>
-    internal const string ScreenshotStylesTitle = "Screenshot styles";
-    internal const string StudioStylesTitle = "Studio styles";
+    internal const string StudioStylesKey = "SearchStudioStyles";
 
-    private static readonly (string Title, string Description)[] StylesEntries =
+    private static readonly (string Key, string Title, string Description)[] StylesEntries =
     [
-        (ScreenshotStylesTitle, "Set independent defaults for the canvas and each tool. Choose a saved style in the screenshot editor."),
-        (StudioStylesTitle, "A Studio style is the look of a project: background, frame, screen card, camera, new marks, click highlights, pointer and captions."),
+        ("SearchScreenshotStyles", AppText.Get("SearchScreenshotStyles"), AppText.Get("SearchScreenshotDetail")),
+        (StudioStylesKey, AppText.Get(StudioStylesKey), AppText.Get("SearchStudioDetail")),
     ];
 
     /// <param name="sections">The visible sections, in navigation order: tag and title.</param>
@@ -36,11 +35,11 @@ internal static class SettingsSearchCatalog
                 continue;
             }
 
-            entries.AddRange(SettingsXamlIndexer.Index(markup, key, title));
+            entries.AddRange(SettingsXamlIndexer.Index(markup, key, title, AppText.FindProperty));
             if (key == nameof(SettingsSectionKind.Styles))
             {
                 entries.AddRange(StylesEntries.Select(style =>
-                    new SettingsSearchEntry(key, title, null, style.Title, style.Description, null)));
+                    new SettingsSearchEntry(key, title, null, style.Title, style.Description, null) { TargetName = style.Key }));
             }
         }
 
@@ -76,7 +75,8 @@ public sealed class SettingsSearchSuggestion
 
     public string Location { get; }
 
-    public static SettingsSearchSuggestion ForResult(SettingsSearchEntry entry) => new(entry, entry.Title, entry.Location);
+    public static SettingsSearchSuggestion ForResult(SettingsSearchEntry entry) =>
+        new(entry, entry.Title, entry.IsSection ? AppText.Get("SettingsTabLabel") : entry.Location);
 
     public static SettingsSearchSuggestion Message(string title, string detail) => new(null, title, detail);
 
@@ -91,14 +91,14 @@ public sealed class SettingsSearchSuggestion
         {
             return new List<SettingsSearchSuggestion>
             {
-                Message($"No settings match \u201C{trimmed}\u201D", "Try another word, like \u201Cdelete\u201D or \u201Cshortcut\u201D."),
+                Message(AppText.Format("SearchNone", trimmed), AppText.Get("SearchTryAgain")),
             };
         }
 
         var list = new List<SettingsSearchSuggestion>(results.Count + 1);
         if (results[0].IsClosestMatch)
         {
-            list.Add(Message($"No settings match \u201C{trimmed}\u201D", "Closest matches:"));
+            list.Add(Message(AppText.Format("SearchNone", trimmed), AppText.Get("SearchClosest")));
         }
 
         list.AddRange(results.Select(result => ForResult(result.Entry)));

@@ -7,7 +7,7 @@ struct EditorStylesLabel: View {
     var body: some View {
         HStack(spacing: 5) {
             Image(systemName: "paintpalette")
-            Text("Styles")
+            Text(L10n.text("EditorStyles"))
             if modified {
                 Circle().fill(.tint).frame(width: 6, height: 6)
             }
@@ -113,7 +113,7 @@ struct TextStyleToggleButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
-        .accessibilityValue(isOn ? "On" : "Off")
+        .accessibilityValue(isOn ? L10n.text("SetupOn") : L10n.text("SetupOff"))
         .help(title)
     }
 }
@@ -137,9 +137,9 @@ struct EmojiPickerView: View {
                     .frame(width: 40, height: 40)
                     .background(Color.accentColor.opacity(0.15))
                     .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .accessibilityLabel("Selected emoji \(selectedEmoji)")
+                    .accessibilityLabel(L10n.format("ShotToolsSelectedEmoji", selectedEmoji))
 
-                TextField("Type or paste", text: $customEntry)
+                TextField(L10n.text("EditorLabelTypeOrPaste"), text: $customEntry)
                     .textFieldStyle(.roundedBorder)
                     .focused($isEntryFocused)
                     .onChange(of: isEntryFocused) { _, isFocused in
@@ -150,8 +150,8 @@ struct EmojiPickerView: View {
                         onSelect(emoji)
                         customEntry = ""
                     }
-                    .accessibilityLabel("Custom emoji")
-                    .help("Type or paste any emoji, or open the emoji picker")
+                    .accessibilityLabel(L10n.text("EditorLabelCustomEmoji"))
+                    .help(L10n.text("ShotToolsEmojiHelp"))
 
                 Button {
                     openSystemEmojiPicker()
@@ -161,15 +161,15 @@ struct EmojiPickerView: View {
                         .frame(width: 30, height: 28)
                 }
                 .buttonStyle(.bordered)
-                .accessibilityLabel("Open emoji picker")
-                .help("Open the macOS emoji picker (Control-Command-Space)")
+                .accessibilityLabel(L10n.text("ShotToolsOpenEmoji"))
+                .help(L10n.text("ShotToolsOpenEmojiHelp"))
             }
 
             if !recentEmoji.isEmpty {
-                emojiSection("Recent", emoji: recentEmoji)
+                emojiSection(L10n.text("LibraryRecent"), emoji: recentEmoji)
             }
 
-            emojiSection("Common", emoji: EmojiPalette.common)
+            emojiSection(L10n.text("ShotToolsCommon"), emoji: EmojiPalette.common)
         }
         .onDisappear {
             isTextEntryFocused = false
@@ -203,8 +203,8 @@ struct EmojiPickerView: View {
                             .contentShape(RoundedRectangle(cornerRadius: 6))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Emoji \(item)")
-                    .accessibilityValue(item == selectedEmoji ? "Selected" : "Not selected")
+                    .accessibilityLabel(L10n.format("ShotToolsEmoji", item))
+                    .accessibilityValue(item == selectedEmoji ? L10n.text("EditorSelected") : L10n.text("EditorNotSelected"))
                 }
             }
         }
@@ -414,6 +414,36 @@ struct EditorStepSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bi
     }
 }
 
+private extension StrokeGradient {
+    var swatchName: String {
+        switch self {
+        case .lagoon: L10n.text("ShotToolsColorLagoon")
+        case .berry: L10n.text("ShotToolsColorBerry")
+        case .sunrise: L10n.text("ShotToolsColorSunrise")
+        }
+    }
+}
+
+private extension AnnotationColorPreset {
+    var swatchName: String {
+        switch id {
+        case "black": L10n.text("ShotToolsColorBlack")
+        case "white": L10n.text("ShotToolsColorWhite")
+        case "gray": L10n.text("ShotToolsColorGray")
+        case "red": L10n.text("ShotToolsColorRed")
+        case "orange": L10n.text("ShotToolsColorOrange")
+        case "yellow": L10n.text("ShotToolsColorYellow")
+        case "green": L10n.text("ShotToolsColorGreen")
+        case "teal": L10n.text("ShotToolsColorTeal")
+        case "blue": L10n.text("ShotToolsColorBlue")
+        case "purple": L10n.text("ShotToolsColorPurple")
+        case "pink": L10n.text("ShotToolsColorPink")
+        case "brown": L10n.text("ShotToolsColorBrown")
+        default: name
+        }
+    }
+}
+
 struct SwatchColorPicker: View {
     let label: String
     @Binding var color: Color
@@ -435,17 +465,17 @@ struct SwatchColorPicker: View {
     }
 
     private var currentColorName: String {
-        if let paint = gradient?.wrappedValue { return paint.preset?.rawValue.capitalized ?? "Gradient" }
+        if let paint = gradient?.wrappedValue { return paint.preset?.swatchName ?? L10n.text("EditorLabelGradient") }
         if let colorName {
             return colorName
         }
         if isClear {
-            return "None"
+            return L10n.text("EditorLabelNone")
         }
         if let match = annotationColorPresets.first(where: { annotationColorsEqual($0.color, color) }) {
-            return match.name
+            return match.swatchName
         }
-        return "Custom"
+        return L10n.text("EditorCustom")
     }
 
     var body: some View {
@@ -472,9 +502,9 @@ struct SwatchColorPicker: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .accessibilityLabel(label.lowercased().hasSuffix("color") ? label : "\(label) color")
-            .accessibilityValue(gradient?.wrappedValue?.preset == nil ? currentColorName : "\(currentColorName) gradient")
-            .accessibilityHint("Opens color options")
+            .accessibilityLabel(label)
+            .accessibilityValue(gradient?.wrappedValue?.preset == nil ? currentColorName : L10n.format("ShotToolsGradientName", currentColorName))
+            .accessibilityHint(L10n.text("ShotToolsColorHint"))
             .popover(isPresented: $isPresented, arrowEdge: .bottom) {
                 popoverContent
             }
@@ -495,9 +525,9 @@ struct SwatchColorPicker: View {
                         AnnotationColorSwatch(color: .clear, isSelected: isClear, isTransparent: true)
                     }
                     .buttonStyle(.plain)
-                    .help("None (transparent)")
-                    .accessibilityLabel("No \(label.lowercased())")
-                    .accessibilityValue(isClear ? "Selected" : "Not selected")
+                    .help(L10n.text("ShotToolsTransparent"))
+                    .accessibilityLabel(L10n.format("ShotToolsSwatch", label, L10n.text("ShotToolsTransparent")))
+                    .accessibilityValue(isClear ? L10n.text("EditorSelected") : L10n.text("EditorNotSelected"))
                 }
 
                 ForEach(annotationColorPresets) { preset in
@@ -509,9 +539,9 @@ struct SwatchColorPicker: View {
                         AnnotationColorSwatch(color: preset.color, isSelected: isSelected)
                     }
                     .buttonStyle(.plain)
-                    .help(preset.name)
-                    .accessibilityLabel("\(preset.name) \(label.lowercased())")
-                    .accessibilityValue(isSelected ? "Selected" : "Not selected")
+                    .help(preset.swatchName)
+                    .accessibilityLabel(L10n.format("ShotToolsSwatch", label, preset.swatchName))
+                    .accessibilityValue(isSelected ? L10n.text("EditorSelected") : L10n.text("EditorNotSelected"))
                 }
             }
 
@@ -530,41 +560,41 @@ struct SwatchColorPicker: View {
                                     .padding(3)
                                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(
                                         selected ? Color.accentColor : Color.clear, lineWidth: 2))
-                                Text(preset.rawValue.capitalized)
+                                Text(preset.swatchName)
                                     .font(.caption.weight(selected ? .semibold : .regular))
                             }
                             .frame(maxWidth: .infinity)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("\(preset.rawValue.capitalized) gradient")
+                        .accessibilityLabel(L10n.format("ShotToolsGradientName", preset.swatchName))
                         .accessibilityAddTraits(selected ? [.isSelected] : [])
                     }
                 }
                 if let paint = Binding(gradient) {
                     MarkGradientEditor(label: label, paint: paint, onEditingChanged: onGradientEditing)
                 } else {
-                    Button("Custom gradient…") {
+                    Button(L10n.text("ShotToolsCustomGradient")) {
                         let first = isClear ? MarkGradient.lagoon.start : StudioViewModel.hexString(for: color)
                         gradient.wrappedValue = MarkGradient(start: first, end: MarkGradient.lagoon.end)
                     }
                     .controlSize(.small)
                     .frame(maxWidth: .infinity)
-                    .accessibilityLabel("Custom \(label.lowercased()) gradient")
+                    .accessibilityLabel(L10n.format("ShotToolsSwatch", label, L10n.text("ShotToolsCustomGradient")))
                 }
             }
 
             Divider()
 
             HStack {
-                Text(gradient == nil ? "Custom" : "Custom solid")
+                Text(gradient == nil ? L10n.text("EditorCustom") : L10n.text("ShotToolsCustomSolid"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
                 ColorPicker("", selection: $color, supportsOpacity: supportsOpacity && gradient?.wrappedValue == nil)
                     .labelsHidden()
-                    .accessibilityLabel("Custom \(label.lowercased()) color")
-                    .accessibilityHint("Opens the full color picker")
+                    .accessibilityLabel(L10n.format("ShotToolsSwatch", label, L10n.text("ShotToolsCustomColor")))
+                    .accessibilityHint(L10n.text("ShotToolsFullColorHint"))
             }
         }
         .padding(12)
@@ -579,13 +609,13 @@ struct MarkGradientEditor: View {
     @State private var isDraggingStop = false
 
     private var angleText: String {
-        paint.angle.map { "\($0.formatted(.number.precision(.fractionLength(0...2))))°" } ?? "Auto"
+        paint.angle.map { "\($0.formatted(.number.precision(.fractionLength(0...2))))°" } ?? L10n.text("EditorLabelAuto")
     }
 
     var body: some View {
         VStack(spacing: 8) {
             HStack {
-                stop("From", at: \.start)
+                stop(L10n.text("ShotToolsFrom"), at: \.start)
                 Spacer(minLength: 4)
                 Button {
                     paint = MarkGradient(start: paint.end, end: paint.start, angle: paint.angle)
@@ -593,10 +623,10 @@ struct MarkGradientEditor: View {
                     Image(systemName: "arrow.left.arrow.right")
                 }
                 .buttonStyle(.borderless)
-                .help("Swap gradient colors")
-                .accessibilityLabel("Swap \(label) gradient colors")
+                .help(L10n.text("ShotToolsSwap"))
+                .accessibilityLabel(L10n.format("ShotToolsSwatch", label, L10n.text("ShotToolsSwap")))
                 Spacer(minLength: 4)
-                stop("To", at: \.end)
+                stop(L10n.text("ShotToolsTo"), at: \.end)
             }
             RoundedRectangle(cornerRadius: 4)
                 .fill(paint.preview(size: CGSize(width: 184, height: 18)))
@@ -604,28 +634,28 @@ struct MarkGradientEditor: View {
                 .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.separator))
                 .accessibilityHidden(true)
             HStack(spacing: 4) {
-                Text("Angle")
+                Text(L10n.text("ShotToolsAngle"))
                 Spacer()
-                TextField("Auto", value: Binding<Double?>(
+                TextField(L10n.text("EditorLabelAuto"), value: Binding<Double?>(
                     get: { paint.angle },
                     set: { paint.angle = $0.map { min(360, max(0, $0)) } }
                 ), format: .number.precision(.fractionLength(0...2)))
                     .multilineTextAlignment(.trailing)
                     .monospacedDigit()
                     .frame(width: 58)
-                    .accessibilityLabel("\(label) gradient angle in degrees")
-                    .help("Enter 0 to 360 degrees, or clear for Auto")
+                    .accessibilityLabel(L10n.format("ShotToolsSwatch", label, L10n.text("ShotToolsGradientDegrees")))
+                    .help(L10n.text("ShotToolsAngleHelp"))
                 Text("°").accessibilityHidden(true)
                 Button { paint.angle = nil } label: { Image(systemName: "arrow.counterclockwise") }
                     .buttonStyle(.borderless)
                     .disabled(paint.angle == nil)
-                    .help("Auto: follow the shape diagonal or the direction of the arrow or line")
-                    .accessibilityLabel("Reset \(label) gradient angle to Auto")
+                    .help(L10n.text("ShotToolsAngleAutoHelp"))
+                    .accessibilityLabel(L10n.format("ShotToolsSwatch", label, L10n.text("ShotToolsAngleReset")))
             }
             EditorStepSlider(value: Binding(get: { paint.angle ?? 45 }, set: { paint.angle = $0 }),
                              range: 0...360, step: 1, onEditingChanged: onEditingChanged)
-                .help("Clockwise from left to right, before rotating the mark")
-                .accessibilityLabel("\(label) gradient angle")
+                .help(L10n.text("ShotToolsAngleClockwise"))
+                .accessibilityLabel(L10n.format("ShotToolsSwatch", label, L10n.text("ShotToolsGradientAngle")))
                 .accessibilityValue(angleText)
         }
         .controlSize(.small)
@@ -665,7 +695,8 @@ struct MarkGradientEditor: View {
                 }
             ), supportsOpacity: false)
                 .labelsHidden()
-                .accessibilityLabel("\(label) gradient \(title.lowercased()) color")
+                .accessibilityLabel(L10n.format("ShotToolsSwatch", label,
+                    key == \MarkGradient.start ? L10n.text("ShotToolsGradientStart") : L10n.text("ShotToolsGradientEnd")))
                 .accessibilityValue(paint[keyPath: key])
                 .help(paint[keyPath: key])
         }
@@ -718,7 +749,7 @@ struct InlineTextEditor: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            TextField("Type text…", text: $text)
+            TextField(L10n.text("ShotToolsTypeText"), text: $text)
                 .textFieldStyle(.plain)
                 .font(textPreviewFont(family: fontFamily, size: fontSize, isBold: isBold))
                 .italic(isItalic)
@@ -750,11 +781,11 @@ struct InlineTextEditor: View {
                         .frame(width: 20, height: 20)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Decrease text size")
-                .accessibilityHint("Reduces text size by two points.")
-                .help("Decrease text size.")
+                .accessibilityLabel(L10n.text("ShotToolsDecrease"))
+                .accessibilityHint(L10n.text("ShotToolsDecreaseHint"))
+                .help(L10n.text("ShotToolsDecrease"))
 
-                Text("\(Int(fontSize))pt")
+                Text(L10n.format("ShotToolsPointSize", Int(fontSize)))
                     .font(.system(size: 11))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
@@ -768,9 +799,9 @@ struct InlineTextEditor: View {
                         .frame(width: 20, height: 20)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Increase text size")
-                .accessibilityHint("Increases text size by two points.")
-                .help("Increase text size.")
+                .accessibilityLabel(L10n.text("ShotToolsIncrease"))
+                .accessibilityHint(L10n.text("ShotToolsIncreaseHint"))
+                .help(L10n.text("ShotToolsIncrease"))
             }
         }
         .padding(.horizontal, 8)

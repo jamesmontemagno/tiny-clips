@@ -37,7 +37,7 @@ final class HotKeyBindingTests: XCTestCase {
 
     func testUnboundBindingRepresentsAClearedShortcut() {
         XCTAssertTrue(HotKeyBinding.unbound.isUnbound)
-        XCTAssertEqual(HotKeyBinding.unbound.displayString, "Not set")
+        XCTAssertEqual(HotKeyBinding.unbound.displayString, L10n.text("WelcomeNotSet"))
 
         for action in HotKeyAction.allCases {
             XCTAssertNil(
@@ -51,9 +51,9 @@ final class HotKeyBindingTests: XCTestCase {
     }
 
     func testDirectScreenshotActionsHaveDisplayNamesAndUniqueDefaults() {
-        XCTAssertEqual(HotKeyAction.screenshotRegion.displayName, "Screenshot Region")
-        XCTAssertEqual(HotKeyAction.screenshotWindow.displayName, "Screenshot Window")
-        XCTAssertEqual(HotKeyAction.screenshotScreen.displayName, "Screenshot Screen")
+        XCTAssertEqual(HotKeyAction.screenshotRegion.displayName, L10n.text("WelcomeRegion"))
+        XCTAssertEqual(HotKeyAction.screenshotWindow.displayName, L10n.text("WelcomeWindow"))
+        XCTAssertEqual(HotKeyAction.screenshotScreen.displayName, L10n.text("WelcomeDisplay"))
 
         let defaults = Dictionary(
             uniqueKeysWithValues: HotKeyAction.allCases.map {
@@ -67,7 +67,7 @@ final class HotKeyBindingTests: XCTestCase {
             XCTAssertNil(action.capturePickerIntent)
             let binding = HotKeyBinding.defaultBinding(for: action)
             XCTAssertTrue(binding.isUnbound)
-            XCTAssertEqual(binding.displayString, "Not set")
+            XCTAssertEqual(binding.displayString, L10n.text("WelcomeNotSet"))
             XCTAssertNil(
                 HotKeyBinding.validationError(
                     for: binding,
@@ -111,7 +111,7 @@ final class HotKeyBindingTests: XCTestCase {
                 for: duplicate,
                 action: .screenshot,
                 bindings: [.recordVideo: duplicate]
-            )?.contains("Record Video") == true
+            )?.contains(L10n.text("WelcomeVideo")) == true
         )
 
         let regionDuplicate = HotKeyBinding(
@@ -123,7 +123,7 @@ final class HotKeyBindingTests: XCTestCase {
                 for: regionDuplicate,
                 action: .screenshotWindow,
                 bindings: [.screenshotRegion: regionDuplicate]
-            )?.contains("Screenshot Region") == true
+            )?.contains(L10n.text("WelcomeRegion")) == true
         )
     }
 
@@ -135,7 +135,7 @@ final class HotKeyBindingTests: XCTestCase {
                 for: stop,
                 action: .screenshot,
                 bindings: [.stopRecording: stop]
-            )?.contains("Stop Recording") == true
+            )?.contains(L10n.text("WelcomeStop")) == true
         )
         XCTAssertNil(HotKeyBinding.validationError(for: stop, action: .stopRecording, bindings: [.stopRecording: stop]))
         XCTAssertNil(HotKeyBinding.validationError(for: stop, action: .screenshot, bindings: [.stopRecording: .unbound]))
@@ -148,14 +148,14 @@ final class HotKeyBindingTests: XCTestCase {
                 for: binding,
                 action: .studioRecording,
                 bindings: [.recordVideo: binding]
-            )?.contains("Record Video") == true
+            )?.contains(L10n.text("WelcomeVideo")) == true
         )
         XCTAssertTrue(
             HotKeyBinding.validationError(
                 for: binding,
                 action: .recordVideo,
                 bindings: [.studioRecording: binding]
-            )?.contains("Studio Recording") == true
+            )?.contains(L10n.text("WelcomeStudio")) == true
         )
         XCTAssertNil(HotKeyBinding.validationError(for: .unbound, action: .studioRecording, bindings: [.recordVideo: binding]))
         XCTAssertNil(HotKeyBinding.validationError(for: binding, action: .studioRecording, bindings: [.studioRecording: binding]))

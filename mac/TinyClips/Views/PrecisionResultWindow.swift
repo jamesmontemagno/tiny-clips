@@ -10,9 +10,9 @@ final class PrecisionResultWindow: NSWindow, NSWindowDelegate {
 
         var title: String {
             switch self {
-            case .color: "Sampled Color"
-            case .measurement: "Screen Measurement"
-            case .codes: "QR and Barcode Results"
+            case .color: L10n.text("OverlayUISampled")
+            case .measurement: L10n.text("OverlayUIMeasurement")
+            case .codes: L10n.text("OverlayUICodes")
             }
         }
     }
@@ -64,17 +64,17 @@ private struct PrecisionResultView: View {
                 Text(status).font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 if case .codes(let values) = result, let url = PrecisionBarcode.webLink(in: values[index]) {
-                    Button("Open Link…") { confirmingLink = true }
-                        .alert("Open Link in Your Browser?", isPresented: $confirmingLink) {
-                            Button("Cancel", role: .cancel) {}
-                            Button("Open Link") {
-                                if !NSWorkspace.shared.open(url) { report("Could not open the link.") }
+                    Button(L10n.text("OverlayUIOpen")) { confirmingLink = true }
+                        .alert(L10n.text("OverlayUIOpenConfirm"), isPresented: $confirmingLink) {
+                            Button(L10n.text("GeneralCancel"), role: .cancel) {}
+                            Button(L10n.text("LibraryOpenLink")) {
+                                if !NSWorkspace.shared.open(url) { report(L10n.text("OverlayUIOpenFailed")) }
                             }
                         } message: {
                             Text(verbatim: url.absoluteString)
                         }
                 }
-                Button("Done", action: dismiss).keyboardShortcut(.cancelAction)
+                Button(L10n.text("TrimDone"), action: dismiss).keyboardShortcut(.cancelAction)
                 copyAction
             }
         }
@@ -89,27 +89,27 @@ private struct PrecisionResultView: View {
     @ViewBuilder private var copyAction: some View {
         switch result {
         case .color(let sample):
-            copyButton("Copy All", key: "all") {
+            copyButton(L10n.text("OverlayUICopyAll"), key: "all") {
                 copy(PrecisionColorFormat.allCases.map { (selected ?? sample).formatted($0) }.joined(separator: "\n"))
             }
             .keyboardShortcut(.defaultAction)
         case .measurement(let measurement):
-            copyButton("Copy All", key: "all") { copy(measurement.copyAll(), label: "All values") }
-            copyButton("Copy Size", key: "size") { copy(measurement.size, label: "Size") }
+            copyButton(L10n.text("OverlayUICopyAll"), key: "all") { copy(measurement.copyAll(), label: L10n.text("OverlayUIValues")) }
+            copyButton(L10n.text("OverlayUICopySize"), key: "size") { copy(measurement.size, label: L10n.text("EditorLabelSize")) }
                 .keyboardShortcut(.defaultAction)
         case .codes(let values):
-            copyButton("Copy", key: "code") { copy(values[index]) }
+            copyButton(L10n.text("MenuCopy"), key: "code") { copy(values[index]) }
                 .keyboardShortcut(.defaultAction)
         }
     }
 
     /// A footer copy button that reads "Copied" after a copy. The status line already announces
     /// the copy, so the button does not announce it again.
-    private func copyButton(_ title: LocalizedStringKey, key: String, perform: @escaping () -> Bool) -> some View {
+    private func copyButton(_ title: String, key: String, perform: @escaping () -> Bool) -> some View {
         Button {
             if perform() { copyFeedback.didCopy(key, announcement: nil) }
         } label: {
-            CopyFeedbackText(title, isCopied: copyFeedback.isCopied(key))
+            CopyFeedbackText(verbatim: title, isCopied: copyFeedback.isCopied(key))
         }
     }
 
@@ -122,7 +122,7 @@ private struct PrecisionResultView: View {
                             .font(.largeTitle.weight(.semibold))
                             .monospacedDigit()
                             .accessibilityAddTraits(.isHeader)
-                        Text("px").font(.title3).foregroundStyle(.secondary)
+                        Text(verbatim: "px").font(.title3).foregroundStyle(.secondary)
                     }
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
@@ -148,7 +148,7 @@ private struct PrecisionResultView: View {
     }
 
     private func copyRow(_ row: PrecisionMeasurement.Row) {
-        guard copy(row.copyText, label: row.label) else { return }
+        guard copy(row.copyText, label: row.spokenLabel) else { return }
         copiedRow = row.id
         copiedRowToken += 1
         let token = copiedRowToken
@@ -181,14 +181,15 @@ private struct PrecisionResultView: View {
                             }
                     }
                     .buttonStyle(.plain)
-                    .help(color == sample ? "Original color \(hex)" : hex)
-                    .accessibilityLabel(color == sample ? "Original color \(hex)" : "Color \(hex)")
+                    .help(color == sample ? L10n.format("OverlayUIOriginalColor", hex) : hex)
+                    .accessibilityLabel(color == sample ? L10n.format("OverlayUIOriginalColor", hex) : L10n.format("OverlayUIColor", hex))
                     .accessibilityAddTraits(color == current ? .isSelected : [])
                 }
             }
             ForEach(PrecisionColorFormat.allCases, id: \.self) { format in
                 let value = current.formatted(format)
                 let key = "format.\(format.rawValue)"
+                let copyTitle = L10n.format("MenuCopyItem", format.rawValue)
                 HStack(spacing: 12) {
                     Text(format.rawValue).font(.headline).frame(width: 44, alignment: .leading)
                     Text(value).monospacedDigit().textSelection(.enabled)
@@ -197,14 +198,14 @@ private struct PrecisionResultView: View {
                         if copy(value, label: format.rawValue) { copyFeedback.didCopy(key, announcement: nil) }
                     } label: {
                         Label {
-                            Text("Copy \(format.rawValue)")
+                            Text(copyTitle)
                         } icon: {
                             CopyFeedbackIcon(isCopied: copyFeedback.isCopied(key))
                         }
                         .labelStyle(.iconOnly)
                     }
-                    .help("Copy \(format.rawValue)")
-                    .accessibilityLabel("Copy \(format.rawValue)")
+                    .help(copyTitle)
+                    .accessibilityLabel(copyTitle)
                 }
             }
         }
@@ -213,12 +214,12 @@ private struct PrecisionResultView: View {
     private func codes(_ values: [String]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(values.count == 1 ? "Decoded text" : "Code \(index + 1) of \(values.count)").font(.headline)
+                Text(values.count == 1 ? L10n.text("OverlayUIDecoded") : L10n.format("OverlayUICodeIndex", index + 1, values.count)).font(.headline)
                 Spacer()
                 if values.count > 1 {
-                    Button("Previous Code", systemImage: "chevron.left") { index -= 1; status = "" }
+                    Button(L10n.text("OverlayUIPreviousCode"), systemImage: "chevron.left") { index -= 1; status = "" }
                         .disabled(index == 0)
-                    Button("Next Code", systemImage: "chevron.right") { index += 1; status = "" }
+                    Button(L10n.text("OverlayUINextCode"), systemImage: "chevron.right") { index += 1; status = "" }
                         .disabled(index == values.count - 1)
                 }
             }
@@ -238,10 +239,10 @@ private struct PrecisionResultView: View {
     @discardableResult
     private func copy(_ text: String, label: String? = nil) -> Bool {
         guard SaveService.shared.copyTextToClipboard(text, privateCopy: true) else {
-            report("Could not copy. Try again.")
+            report(L10n.text("OverlayUICopyFailed"))
             return false
         }
-        report(label.map { "\($0) copied." } ?? "Copied.")
+        report(label.map { L10n.format("MenuItemCopied", $0) } ?? L10n.text("MenuCopied"))
         return true
     }
 
@@ -262,7 +263,7 @@ private struct MeasurementRowButton: View {
         Button(action: copy) {
             HStack(spacing: 8) {
                 HStack(spacing: 4) {
-                    Text(verbatim: row.label)
+                    Text(verbatim: row.spokenLabel)
                     if let hint = row.hint {
                         Text(verbatim: hint).font(.caption).foregroundStyle(.tertiary)
                     }
@@ -276,7 +277,7 @@ private struct MeasurementRowButton: View {
                 }
                 Spacer(minLength: 8)
                 if isCopied {
-                    Text("Copied").font(.caption).foregroundStyle(.secondary)
+                    Text(L10n.text("MenuCopied")).font(.caption).foregroundStyle(.secondary)
                 }
                 Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
                     .foregroundStyle(isCopied ? Color.accentColor : Color.secondary)
@@ -289,7 +290,7 @@ private struct MeasurementRowButton: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .help("Copy \(row.label.lowercased())")
+        .help(L10n.format("MenuCopyItem", row.spokenLabel))
         .accessibilityLabel(row.accessibilityLabel)
     }
 }

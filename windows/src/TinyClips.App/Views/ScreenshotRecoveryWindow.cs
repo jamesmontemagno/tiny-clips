@@ -35,14 +35,14 @@ internal sealed class ScreenshotRecoveryWindow : Window
         _save = save;
         _saveAs = saveAs;
         _format = settings.ImageFormat;
-        Title = "Screenshot needs attention";
+        Title = AppText.Get("EditorWarning.Title");
 
         _status = new InfoBar
         {
             IsOpen = true,
             IsClosable = false,
             Severity = InfoBarSeverity.Warning,
-            Title = "Your screenshot is still available",
+            Title = AppText.Get("OverlayUIStillAvailable"),
             Message = reason,
         };
         AutomationProperties.SetAutomationId(_status, "ScreenshotRecoveryStatus");
@@ -51,17 +51,17 @@ internal sealed class ScreenshotRecoveryWindow : Window
 
         _retryButton = new Button
         {
-            Content = "Try again",
+            Content = AppText.Get("StoreRetry.Content"),
             IsEnabled = retry is not null,
             Visibility = retry is null ? Visibility.Collapsed : Visibility.Visible,
         };
         _saveButton = new Button
         {
-            Content = "Save screenshot",
+            Content = AppText.Get("OverlayUISaveShot"),
             Style = (Style)Application.Current.Resources["AccentButtonStyle"],
         };
-        _saveAsButton = new Button { Content = "Save as\u2026" };
-        _discardButton = new Button { Content = "Discard" };
+        _saveAsButton = new Button { Content = AppText.Get("NoticeSaveAsWindows") };
+        _discardButton = new Button { Content = AppText.Get("EditorDiscard") };
         AutomationProperties.SetAutomationId(_retryButton, "ScreenshotRecoveryRetryButton");
         AutomationProperties.SetAutomationId(_saveButton, "ScreenshotRecoverySaveButton");
         AutomationProperties.SetAutomationId(_saveAsButton, "ScreenshotRecoverySaveAsButton");
@@ -89,7 +89,7 @@ internal sealed class ScreenshotRecoveryWindow : Window
         var content = new StackPanel { Spacing = 16, VerticalAlignment = VerticalAlignment.Center };
         content.Children.Add(new TextBlock
         {
-            Text = "Screenshot needs attention",
+            Text = Title,
             Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"],
             TextWrapping = TextWrapping.Wrap,
         });
@@ -127,12 +127,12 @@ internal sealed class ScreenshotRecoveryWindow : Window
                 Close();
                 return;
             }
-            SetStatus("Your screenshot is still available. Try again, save it, or choose Save as.");
+            SetStatus(AppText.Get("OverlayUIRetrySave"));
         }
         catch (Exception ex)
         {
             CrashDiagnostics.Log("Screenshot recovery", ex, handled: true);
-            SetStatus("Couldn't complete that action. Try again, or choose Save as to use another folder.");
+            SetStatus(AppText.Get("OverlayUIRetryFolder"));
         }
         finally
         {
@@ -150,9 +150,9 @@ internal sealed class ScreenshotRecoveryWindow : Window
     private async Task<bool> PickAndSaveAsAsync()
     {
         var picker = new FileSavePicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
-        picker.FileTypeChoices.Add("PNG image", new[] { ".png" });
-        picker.FileTypeChoices.Add("JPEG image", new[] { ".jpg" });
-        picker.FileTypeChoices.Add("WebP image", new[] { ".webp" });
+        picker.FileTypeChoices.Add(AppText.Format("EditorImageType", "PNG"), new[] { ".png" });
+        picker.FileTypeChoices.Add(AppText.Format("EditorImageType", "JPEG"), new[] { ".jpg" });
+        picker.FileTypeChoices.Add(AppText.Format("EditorImageType", "WebP"), new[] { ".webp" });
         picker.DefaultFileExtension = _format switch
         {
             ImageFormat.Jpeg => ".jpg",
@@ -202,10 +202,10 @@ internal sealed class ScreenshotRecoveryWindow : Window
         {
             var dialog = new ContentDialog
             {
-                Title = "Discard this screenshot?",
-                Content = "This screenshot may not be saved or copied. Discarding it cannot be undone.",
-                PrimaryButtonText = "Discard",
-                CloseButtonText = "Keep screenshot",
+                Title = AppText.Get("EditorUnsavedTitle"),
+                Content = AppText.Get("OverlayUIDiscardWarning"),
+                PrimaryButtonText = AppText.Get("EditorDiscard"),
+                CloseButtonText = AppText.Get("OverlayUIKeepShot"),
                 DefaultButton = ContentDialogButton.Close,
                 XamlRoot = _root.XamlRoot,
                 RequestedTheme = _root.RequestedTheme,

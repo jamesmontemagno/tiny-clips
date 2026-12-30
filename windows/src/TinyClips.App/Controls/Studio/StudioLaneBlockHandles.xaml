@@ -68,7 +68,7 @@
             x:Name="StartHandle"
             HorizontalAlignment="Left"
             Background="Transparent"
-            ToolTipService.ToolTip="Drag to change where this starts"
+            x:Uid="LaneUIStartHandle"
             Visibility="Collapsed">
             <Border x:Name="StartPlate" />
             <Border x:Name="StartTint" Opacity="0" />
@@ -86,7 +86,7 @@
             x:Name="EndHandle"
             HorizontalAlignment="Right"
             Background="Transparent"
-            ToolTipService.ToolTip="Drag to change where this ends"
+            x:Uid="LaneUIEndHandle"
             Visibility="Collapsed">
             <Border x:Name="EndPlate" />
             <Border x:Name="EndTint" Opacity="0" />

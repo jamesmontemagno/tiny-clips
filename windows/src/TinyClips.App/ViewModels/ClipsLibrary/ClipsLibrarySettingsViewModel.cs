@@ -25,13 +25,19 @@ public sealed partial class ClipsLibrarySettingsViewModel : ObservableObject
     // Typed as string[] on purpose. These are bound to ComboBox.ItemsSource, and a collection
     // expression typed as IReadOnlyList<string> produces a compiler-generated list that exposes no
     // WinRT collection interfaces under NativeAOT, so the binding would throw.
-    public string[] ViewModeOptions { get; } = ["Grid", "List"];
+    public string[] ViewModeOptions { get; } = [AppText.Get("ShotPrefLibraryGrid"), AppText.Get("ShotPrefLibraryList")];
 
-    public string[] SortOptions { get; } = ["Newest first", "Oldest first", "Largest first", "Name", "Favorites first"];
+    public string[] SortOptions { get; } = [
+        AppText.Get("LibrarySortNewest.Text"), AppText.Get("LibrarySortOldest.Text"), AppText.Get("LibrarySortLargest.Text"),
+        AppText.Get("LibrarySortName.Text"), AppText.Get("LibrarySortFavorites.Text")];
 
-    public string[] TypeFilterOptions { get; } = ["All types", "Screenshots", "Videos", "GIFs", "Favorites"];
+    public string[] TypeFilterOptions { get; } = [
+        AppText.Get("LibraryFilterAll.Text"), AppText.Get("LibraryFilterScreenshot.Text"), AppText.Get("LibraryFilterVideo.Text"),
+        AppText.Get("LibraryFilterGif.Text"), AppText.Get("LibraryFilterFavorites.Text")];
 
-    public string[] DateFilterOptions { get; } = ["Any date", "Today", "Last 7 days", "Last 30 days"];
+    public string[] DateFilterOptions { get; } = [
+        AppText.Get("LibraryFilterDateAll.Text"), AppText.Get("LibraryFilterDateToday.Text"),
+        AppText.Get("LibraryFilterDateWeek.Text"), AppText.Get("LibraryFilterDateMonth.Text")];
 
     [ObservableProperty]
     private int _defaultViewModeIndex;

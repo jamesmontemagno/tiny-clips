@@ -8,71 +8,77 @@ struct VideoSettingsSection: View {
 
     var body: some View {
         SettingsFormSection(
-            "Video Quality",
+            L10n.text("VidPrefQuality"),
+            searchID: "VidPrefQuality",
             icon: "4k.tv",
-            footer: "H.265 / HEVC requires a hardware encoder. TinyClips falls back to H.264 if the encoder is unavailable."
+            footer: L10n.text("VidPrefQualityFooter")
         ) {
-            Picker("Frame rate", selection: $settings.videoFrameRate) {
-                Text("24 fps").tag(24)
-                Text("30 fps").tag(30)
-                Text("60 fps").tag(60)
+            Picker(L10n.text("VidPrefFrameRate"), selection: $settings.videoFrameRate) {
+                Text(L10n.format("VidPrefFps", 24)).tag(24)
+                Text(L10n.format("VidPrefFps", 30)).tag(30)
+                Text(L10n.format("VidPrefFps", 60)).tag(60)
             }
-            .help("Choose the target frame rate for video recordings.")
-            .settingsSearchAnchor("Frame rate")
+            .help(L10n.text("VidPrefFrameRateHelp"))
+            .settingsSearchAnchor("VidPrefFrameRate")
 
-            Picker("Video codec", selection: $settings.videoCodec) {
+            Picker(L10n.text("VidPrefCodec"), selection: $settings.videoCodec) {
                 ForEach(VideoCodec.allCases, id: \.self) { codec in
                     Text(codec.label).tag(codec)
                 }
             }
-            .help("Choose the video encoder used for MP4 recordings.")
-            .settingsSearchAnchor("Video codec")
+            .help(L10n.text("VidPrefCodecHelp"))
+            .settingsSearchAnchor("VidPrefCodec")
         }
 
-        SettingsFormSection("Audio", icon: "waveform") {
+        SettingsFormSection(L10n.text("VidPrefAudio"), searchID: "VidPrefAudio", icon: "waveform") {
             SettingsToggleRow(
-                title: "Record output audio",
-                description: "Records the current system mix. macOS has no separate output-device picker.",
+                title: L10n.text("VidPrefOutputAudio"),
+                searchID: "VidPrefOutputAudio",
+                description: L10n.text("VidPrefOutputAudioDetail"),
                 isOn: $settings.recordAudio,
-                help: "Include the current system output mix in the recording."
+                help: L10n.text("VidPrefOutputAudioHelp")
             )
 
             SettingsToggleRow(
-                title: "Record microphone",
+                title: L10n.text("VidPrefRecordMic"),
+                searchID: "VidPrefRecordMic",
                 isOn: $settings.recordMicrophone,
-                help: "Include microphone input in the recording."
+                help: L10n.text("VidPrefRecordMicHelp")
             )
 
-            Picker("Microphone input", selection: $settings.selectedMicrophoneID) {
-                Text("System Default").tag("")
+            Picker(L10n.text("VidPrefMicInput"), selection: $settings.selectedMicrophoneID) {
+                Text(L10n.text("VidPrefSystemDefault")).tag("")
                 ForEach(availableMicrophones) { device in
                     Text(device.name).tag(device.id)
                 }
             }
-            .help("Choose which microphone to use for recordings.")
-            .settingsSearchAnchor("Microphone input")
+            .help(L10n.text("VidPrefMicInputHelp"))
+            .settingsSearchAnchor("VidPrefMicInput")
 
             SettingsToggleRow(
-                title: "Limit microphone peaks",
-                description: "Softens loud peaks before encoding to prevent distortion.",
+                title: L10n.text("VidPrefMicLimiter"),
+                searchID: "VidPrefMicLimiter",
+                description: L10n.text("VidPrefMicLimiterDetail"),
                 isOn: $settings.microphoneLimiterEnabled,
-                help: "Softly compresses loud microphone peaks before encoding to prevent distortion."
+                help: L10n.text("VidPrefMicLimiterHelp")
             )
 
             SettingsToggleRow(
-                title: "Reduce background and wind noise",
-                description: "Uses macOS noise removal when the microphone supports it.",
+                title: L10n.text("VidPrefNoise"),
+                searchID: "VidPrefNoise",
+                description: L10n.text("VidPrefNoiseDetail"),
                 isOn: $settings.windNoiseRemovalEnabled,
-                help: "Uses macOS wind-noise removal when the selected microphone supports it.",
-                accessibilityHint: "When enabled, supported microphones reduce background and wind noise before recording."
+                help: L10n.text("VidPrefNoiseHelp"),
+                accessibilityHint: L10n.text("VidPrefNoiseHint")
             )
         }
 
-        SettingsFormSection("Webcam Overlay", icon: "camera") {
+        SettingsFormSection(L10n.text("VidPrefWebcam"), searchID: "VidPrefWebcam", icon: "camera") {
             SettingsToggleRow(
-                title: "Enable webcam overlay by default",
+                title: L10n.text("VidPrefEnableWebcam"),
+                searchID: "VidPrefEnableWebcam",
                 isOn: $settings.webcamEnabled,
-                help: "Show a webcam picture-in-picture overlay while recording."
+                help: L10n.text("VidPrefEnableWebcamHelp")
             )
             .onChange(of: settings.webcamEnabled) { _, isEnabled in
                 if isEnabled {
@@ -80,50 +86,51 @@ struct VideoSettingsSection: View {
                 }
             }
 
-            Picker("Camera", selection: $settings.selectedWebcamID) {
-                Text("System Default").tag("")
+            Picker(L10n.text("VidPrefCamera"), selection: $settings.selectedWebcamID) {
+                Text(L10n.text("VidPrefSystemDefault")).tag("")
                 ForEach(availableWebcams) { device in
                     Text(device.name).tag(device.id)
                 }
             }
-            .help("Choose which webcam to use for the overlay.")
-            .accessibilityLabel("Default camera")
-            .settingsSearchAnchor("Camera")
+            .help(L10n.text("VidPrefCameraHelp"))
+            .accessibilityLabel(L10n.text("VidPrefCameraLabel"))
+            .settingsSearchAnchor("VidPrefCamera")
 
-            Picker("Shape", selection: $settings.webcamShape) {
-                Text("Circle").tag("circle")
-                Text("Rounded rectangle").tag("rounded")
-                Text("Rectangle").tag("rectangle")
+            Picker(L10n.text("VidPrefShape"), selection: $settings.webcamShape) {
+                Text(L10n.text("VidPrefCircle")).tag("circle")
+                Text(L10n.text("VidPrefRounded")).tag("rounded")
+                Text(L10n.text("VidPrefRectangle")).tag("rectangle")
             }
-            .help("Choose the webcam overlay shape.")
-            .accessibilityLabel("Webcam shape")
-            .settingsSearchAnchor("Shape")
+            .help(L10n.text("VidPrefShapeHelp"))
+            .accessibilityLabel(L10n.text("VidPrefShapeLabel"))
+            .settingsSearchAnchor("VidPrefShape")
 
-            Picker("Corner", selection: $settings.webcamCorner) {
-                Text("Top left").tag("topLeft")
-                Text("Top right").tag("topRight")
-                Text("Bottom left").tag("bottomLeft")
-                Text("Bottom right").tag("bottomRight")
+            Picker(L10n.text("VidPrefCorner"), selection: $settings.webcamCorner) {
+                Text(L10n.text("VidPrefTopLeft")).tag("topLeft")
+                Text(L10n.text("VidPrefTopRight")).tag("topRight")
+                Text(L10n.text("VidPrefBottomLeft")).tag("bottomLeft")
+                Text(L10n.text("VidPrefBottomRight")).tag("bottomRight")
             }
-            .help("Choose the corner placement for the webcam overlay.")
-            .accessibilityLabel("Webcam corner")
-            .settingsSearchAnchor("Corner")
+            .help(L10n.text("VidPrefCornerHelp"))
+            .accessibilityLabel(L10n.text("VidPrefCornerLabel"))
+            .settingsSearchAnchor("VidPrefCorner")
 
-            Picker("Size", selection: $settings.webcamSize) {
-                Text("Small").tag("small")
-                Text("Medium").tag("medium")
-                Text("Large").tag("large")
+            Picker(L10n.text("VidPrefSize"), selection: $settings.webcamSize) {
+                Text(L10n.text("VidPrefSmall")).tag("small")
+                Text(L10n.text("VidPrefMedium")).tag("medium")
+                Text(L10n.text("VidPrefLarge")).tag("large")
             }
-            .help("Choose the webcam overlay size preset.")
-            .accessibilityLabel("Webcam size")
-            .settingsSearchAnchor("Size")
+            .help(L10n.text("VidPrefSizeHelp"))
+            .accessibilityLabel(L10n.text("VidPrefSizeLabel"))
+            .settingsSearchAnchor("VidPrefSize")
         }
 
-        SettingsFormSection("Before Recording", icon: "timer") {
+        SettingsFormSection(L10n.text("VidPrefBefore"), searchID: "VidPrefBefore", icon: "timer") {
             SettingsToggleRow(
-                title: "Show capture picker before recording",
+                title: L10n.text("VidPrefPickerBefore"),
+                searchID: "VidPrefPickerBefore",
                 isOn: $settings.showVideoCapturePicker,
-                help: "When disabled, video recording goes straight to region selection."
+                help: L10n.text("VidPrefPickerBeforeHelp")
             )
             .onChange(of: settings.showVideoCapturePicker) { _, isEnabled in
                 if !isEnabled {
@@ -132,63 +139,70 @@ struct VideoSettingsSection: View {
             }
 
             SettingsToggleRow(
-                title: "Countdown before recording",
+                title: L10n.text("VidPrefCountdown"),
+                searchID: "VidPrefCountdown",
                 isOn: $settings.videoCountdownEnabled,
-                help: "Wait before recording starts so you can prepare the screen."
+                help: L10n.text("VidPrefCountdownHelp")
             )
             if settings.videoCountdownEnabled {
                 SettingsSliderRow(
-                    title: "Countdown duration",
+                    title: L10n.text("VidPrefCountdownDuration"),
+                    searchID: "VidPrefCountdownDuration",
                     value: $settings.videoCountdownDuration.doubleValue,
                     range: 1...10,
                     step: 1,
-                    valueText: "\(settings.videoCountdownDuration)s",
-                    help: "Set the countdown duration in seconds."
+                    valueText: L10n.format("VidPrefSeconds", settings.videoCountdownDuration),
+                    help: L10n.text("VidPrefCountdownDurationHelp")
                 )
             }
         }
 
-        SettingsFormSection("During Recording", icon: "record.circle") {
+        SettingsFormSection(L10n.text("VidPrefDuring"), searchID: "VidPrefDuring", icon: "record.circle") {
             SettingsToggleRow(
-                title: "Show capture region during recording",
+                title: L10n.text("VidPrefRegion"),
+                searchID: "VidPrefRegion",
                 isOn: $settings.showRegionIndicator,
-                help: "Show a visible border around the selected capture area while recording."
+                help: L10n.text("VidPrefRegionHelp")
             )
 
             SettingsToggleRow(
-                title: "Prevent display sleep while recording",
+                title: L10n.text("VidPrefAwake"),
+                searchID: "VidPrefAwake",
                 isOn: $settings.preventDisplaySleepWhileRecording,
-                help: "Keep the display awake and prevent the screen saver while recording video or GIFs.",
-                accessibilityHint: "When enabled, TinyClips keeps the display awake while recording video or GIFs."
+                help: L10n.text("VidPrefAwakeHelp"),
+                accessibilityHint: L10n.text("VidPrefAwakeHint")
             )
 
             SettingsToggleRow(
-                title: "Show mouse clicks in recording",
+                title: L10n.text("VidPrefClicks"),
+                searchID: "VidPrefClicks",
                 isOn: $settings.showMouseClickVisualsInVideo,
-                help: "Adds a subtle pulse at click positions in saved video recordings. A Studio recording keeps clicks as a layer instead, and starts with it on or off to match this.",
-                accessibilityHint: "When enabled, mouse clicks are shown as a pulse effect in saved video recordings. A Studio recording starts with its click layer on or off to match."
+                help: L10n.text("VidPrefClicksHelp"),
+                accessibilityHint: L10n.text("VidPrefClicksHint")
             )
 
-            SettingsActionRow(title: "Mouse click effect") {
-                Button("Customize…") {
+            SettingsActionRow(title: L10n.text("VidPrefClickEffect"), searchID: "VidPrefClickEffect") {
+                Button(L10n.text("VidPrefCustomize")) {
                     selectedTab.wrappedValue = .mouseClicks
                 }
-                .accessibilityLabel("Customize mouse click effect")
+                .accessibilityLabel(L10n.text("VidPrefCustomizeLabel"))
             }
         }
 
-        SettingsFormSection("After Recording", icon: "arrow.right.square") {
+        SettingsFormSection(L10n.text("VidPrefAfter"), searchID: "VidPrefAfter", icon: "arrow.right.square") {
             SettingsToggleRow(
-                title: "Show capture picker after recording",
+                title: L10n.text("VidPrefPickerAfter"),
+                searchID: "VidPrefPickerAfter",
                 isOn: $settings.showVideoCapturePickerAfterCapture,
-                help: "Reopen the capture picker after each recording so you can quickly start another.",
+                help: L10n.text("VidPrefPickerAfterHelp"),
                 disabled: !settings.showVideoCapturePicker
             )
 
             SettingsToggleRow(
-                title: "Open trimmer after recording",
+                title: L10n.text("VidPrefTrimmer"),
+                searchID: "VidPrefTrimmer",
                 isOn: $settings.showTrimmer,
-                help: "Open the trimmer when recording ends so you can trim before saving."
+                help: L10n.text("VidPrefTrimmerHelp")
             )
             .onChange(of: settings.showTrimmer) { _, isEnabled in
                 if !isEnabled {
@@ -197,48 +211,53 @@ struct VideoSettingsSection: View {
             }
 
             SettingsToggleRow(
-                title: "Save immediately",
+                title: L10n.text("VidPrefSave"),
+                searchID: "VidPrefSave",
                 isOn: $settings.saveImmediatelyVideo,
-                help: "Save immediately instead of waiting for actions in the trimmer.",
+                help: L10n.text("VidPrefSaveHelp"),
                 disabled: !settings.showTrimmer
             )
             SettingsToggleRow(
-                title: "Copy to clipboard",
+                title: L10n.text("VidPrefCopy"),
+                searchID: "VidPrefCopy",
                 isOn: $settings.copyVideoToClipboard,
-                help: "Copy saved videos to the clipboard as a file URL."
+                help: L10n.text("VidPrefCopyVideoHelp")
             )
         }
 
         SettingsAdvancedSection(startsExpanded: settings.audioOffsetMs != 0) {
             LabeledContent {
                 HStack(spacing: 8) {
-                    Text("\(settings.audioOffsetMs > 0 ? "+" : "")\(settings.audioOffsetMs) ms")
+                    Text(settings.audioOffsetMs > 0
+                         ? L10n.format("VidPrefOffsetPositive", settings.audioOffsetMs)
+                         : L10n.format("VidPrefOffsetValue", settings.audioOffsetMs))
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
 
                     Stepper(
-                        "Audio offset",
+                        L10n.text("VidPrefOffset"),
                         value: $settings.audioOffsetMs,
                         in: CaptureSettings.audioOffsetRangeMs,
                         step: 10
                     )
                     .labelsHidden()
-                    .accessibilityValue("\(settings.audioOffsetMs) milliseconds")
-                    .help("Delay all recording audio with a positive value or play it earlier with a negative value.")
+                    .accessibilityLabel(L10n.text("VidPrefOffset"))
+                    .accessibilityValue(L10n.format("VidPrefOffsetAccessibility", settings.audioOffsetMs))
+                    .help(L10n.text("VidPrefOffsetHelp"))
 
-                    Button("Reset") {
+                    Button(L10n.text("VidPrefReset")) {
                         settings.audioOffsetMs = 0
                     }
                     .disabled(settings.audioOffsetMs == 0)
-                    .accessibilityLabel("Reset audio offset")
-                    .help("Reset the audio offset to 0 ms.")
+                    .accessibilityLabel(L10n.text("VidPrefResetLabel"))
+                    .help(L10n.text("VidPrefResetHelp"))
                 }
             } label: {
-                Text("Audio offset")
-                Text("A positive value delays recorded audio. A negative value plays it earlier.")
+                Text(L10n.text("VidPrefOffset"))
+                Text(L10n.text("VidPrefOffsetDetail"))
             }
-            .settingsSearchAnchor("Audio offset")
+            .settingsSearchAnchor("VidPrefOffset")
         }
     }
 }

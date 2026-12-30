@@ -11,9 +11,9 @@ struct MouseClicksSettingsSection: View {
     @ViewBuilder
     private var mouseClicksControls: some View {
         SettingsFormSection(
-            "Video",
+            L10n.text("NavVideo"), searchID: "NavVideo",
             icon: "video",
-            footer: "Click effects are added to the saved recording, which adds processing time when a recording ends."
+            footer: L10n.text("ClicksFooter")
         ) {
             MouseClickOverlayControls(
                 color: videoMouseClickColorBinding,
@@ -36,12 +36,12 @@ struct MouseClicksSettingsSection: View {
             )
         }
 
-        SettingsFormSection("GIF", icon: "photo.on.rectangle.angled") {
+        SettingsFormSection(L10n.text("MenuGif"), searchID: "MenuGif", icon: "photo.on.rectangle.angled") {
             SettingsToggleRow(
-                title: "Use Video click settings",
-                description: "GIF recordings use the same click effect as Video.",
+                title: L10n.text("ClicksMatch"), searchID: "ClicksMatch",
+                description: L10n.text("ClicksMatchDetail"),
                 isOn: $settings.gifMouseClicksUseVideoSettings,
-                help: "When enabled, GIF click visuals mirror Video settings."
+                help: L10n.text("ClicksMatchHelp")
             )
 
             if !settings.gifMouseClicksUseVideoSettings {
@@ -67,13 +67,13 @@ struct MouseClicksSettingsSection: View {
             }
         }
 
-        SettingsFormSection("Live Click Animations", icon: "cursorarrow.rays") {
+        SettingsFormSection(L10n.text("ClicksLive"), searchID: "ClicksLive", icon: "cursorarrow.rays") {
             SettingsActionRow(
-                title: "ClickLight",
-                description: "For the best live click animations while you record, install ClickLight."
+                title: L10n.text("ClicksApp"), searchID: "ClicksApp",
+                description: L10n.text("ClicksAppDetail")
             ) {
-                Link("Get ClickLight", destination: clickLightURL)
-                    .help("Opens ClickLight on GitHub.")
+                Link(L10n.text("ClicksGet"), destination: clickLightURL)
+                    .help(L10n.text("ClicksLink"))
             }
         }
     }

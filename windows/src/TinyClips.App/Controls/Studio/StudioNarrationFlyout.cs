@@ -11,29 +11,29 @@ internal static class StudioNarrationFlyout
 {
     internal static void Attach(Button button, StudioViewModel viewModel)
     {
-        button.Content = new StudioButtonLabel { Text = "Narration", Glyph = Core.Studio.Editing.StudioGlyphs.AddNarration };
-        AutomationProperties.SetName(button, "Add narration");
-        ToolTipService.SetToolTip(button, "Record or import speech at the project playhead. Move before the end of the video to add narration.");
-        var header = new TextBlock { Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] };
-        var devices = new ComboBox { Header = "Microphone", HorizontalAlignment = HorizontalAlignment.Stretch };
-        AutomationProperties.SetName(devices, "Microphone input");
+        button.Content = new StudioButtonLabel { Text = AppText.Get("InspectorAudioClipHeading.Text"), Glyph = Core.Studio.Editing.StudioGlyphs.AddNarration };
+        AutomationProperties.SetName(button, AppText.Get("StudioSpeechAddNarration"));
+        ToolTipService.SetToolTip(button, AppText.Get("StudioSpeechNarrationHelp"));
+        var header = new TextBlock { Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], TextWrapping = TextWrapping.Wrap };
+        var devices = new ComboBox { Header = AppText.Get("VidPrefMicrophone.Header"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetName(devices, AppText.Get("StudioSpeechInput"));
         var note = new TextBlock
         {
-            Text = "After a 3-second countdown, the video plays silently from the playhead while you record. Its original audio stays in the mix unless you mute it.",
+            Text = AppText.Get("StudioSpeechCountdownNote"),
             TextWrapping = TextWrapping.Wrap,
         };
-        var record = new Button { Content = "Record microphone", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
-        var import = new Button { Content = "Import spoken recording\u2026" };
+        var record = new Button { Content = AppText.Get("StudioSpeechRecord"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        var import = new Button { Content = AppText.Get("StudioSpeechImportVoice") };
         var flyout = new Flyout { Content = new StackPanel { Width = 300, Spacing = 12, Children = { header, devices, note, record, import } } };
         IReadOnlyList<AudioInputDevice> choices = [];
         string? chosenId = null;
         flyout.Opening += (_, _) =>
         {
             viewModel.Pause();
-            header.Text = $"Narrate from {StudioEditorModel.FormatTime(viewModel.ProjectPlayhead)}";
+            header.Text = AppText.Format("StudioSpeechNarrateFrom", StudioEditorModel.FormatTime(viewModel.ProjectPlayhead));
             choices = viewModel.Microphones?.GetMicrophones() ?? [];
-            devices.PlaceholderText = "Selected microphone unavailable";
-            devices.ItemsSource = choices.Select(item => item.Name).ToArray();
+            devices.PlaceholderText = AppText.Get("StudioSpeechUnavailableInput");
+            devices.ItemsSource = choices.Select(item => string.IsNullOrEmpty(item.Id) ? AppText.Get("VidPrefSystemDefault") : item.Name).ToArray();
             devices.SelectedIndex = choices.ToList().FindIndex(item => item.Id == (chosenId ?? viewModel.MicrophoneId));
             record.IsEnabled = devices.SelectedIndex >= 0;
         };

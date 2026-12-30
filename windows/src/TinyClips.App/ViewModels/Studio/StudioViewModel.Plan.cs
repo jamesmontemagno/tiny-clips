@@ -73,7 +73,7 @@ public sealed partial class StudioViewModel
         if (!ReferenceEquals(review, ChapterReview) || !review.Rows.Contains(chapter) || IsInGesture) return false;
         if (TimelineMap?.SourcePositionAt(chapter.Start, chapter.ClipId) is not { } position
             || position.ClipId != chapter.ClipId || !_session.SelectClip(position.ClipId, position.SourceTime)) return false;
-        Announce($"Moved to {chapter.TimeText}.", "StudioChapterReview", StudioAnnouncementKind.Information);
+        Announce(AppText.Format("PlanningVMChapterMoved", chapter.TimeText), "StudioChapterReview", StudioAnnouncementKind.Information);
         return true;
     }
 
@@ -84,11 +84,20 @@ public sealed partial class StudioViewModel
     {
         CommitTypedPlanText();
         if (!ReferenceEquals(review, ChapterReview) || IsInGesture)
-            return "The cut or plan changed. Review the refreshed chapters before copying.";
+            return AppText.Get("PlanUIReviewAgain");
         if (!review.Rows.SequenceEqual(rows.Select(row => row.Chapter)))
-            return "Review the current chapter list before copying.";
+            return AppText.Get("PlanningVMReviewList");
         var (text, message) = StudioPlanChapters.Preview(rows);
-        if (message is not null) return message;
+        if (message is not null)
+        {
+            return message switch
+            {
+                "Replace blank or file-like titles, or leave them out." => AppText.Get("PlanUIBlankTitles"),
+                "Some times display the same. Combine the titles and leave out one of those labels." => AppText.Get("PlanUIDuplicateTimes"),
+                "Include at least one label to copy." => AppText.Get("PlanUIIncludeCopy"),
+                _ => message,
+            };
+        }
 
         try
         {
@@ -100,16 +109,16 @@ public sealed partial class StudioViewModel
         }
         catch (OperationCanceledException) when (!ReferenceEquals(review, ChapterReview) || IsInGesture)
         {
-            return "The cut or plan changed. Review the refreshed chapters before copying.";
+            return AppText.Get("PlanUIReviewAgain");
         }
         catch (Exception ex) when (ex is COMException or InvalidOperationException or UnauthorizedAccessException or OperationCanceledException)
         {
-            return "Could not copy chapters. Your draft is still here.";
+            return AppText.Get("PlanningVMCopyFailed");
         }
         return ChaptersCopied;
     }
 
-    internal const string ChaptersCopied = "Chapters copied.";
+    internal static string ChaptersCopied => AppText.Get("PlanningVMChaptersCopied");
 
     /// <summary>Where plan templates are kept. Without it, the plan has no templates to offer.</summary>
     public StudioPlanTemplateStore? Templates { get; set; }
@@ -142,7 +151,11 @@ public sealed partial class StudioViewModel
     /// <summary>The plan's segments, in order, as the plan pane lists them.</summary>
     public IReadOnlyList<StudioPlanSegmentItem> PlanSegments =>
         _planSegments ??= Plan is { } plan
-            ? plan.Segments.Select((segment, index) => StudioPlanSegmentItem.From(segment, index, plan.Segments.Length)).ToArray()
+            ? plan.Segments.Select((segment, index) =>
+            {
+                var item = StudioPlanSegmentItem.From(segment, index, plan.Segments.Length);
+                return string.IsNullOrWhiteSpace(segment.Title) ? item with { Title = AppText.Get("PlanUIUntitled") } : item;
+            }).ToArray()
             : Array.Empty<StudioPlanSegmentItem>();
 
     public StudioPlanSegmentItem? SelectedPlanSegment =>
@@ -150,10 +163,10 @@ public sealed partial class StudioViewModel
 
     /// <summary>"5 segments · 3 to record", or that the plan is empty.</summary>
     public string PlanSummary => Plan is not { } plan || plan.Segments.Length == 0
-        ? "No segments yet"
+        ? AppText.Get("PlanningVMNoSegments")
         : plan.OpenSegmentCount == 0
-            ? $"{Count(plan.Segments.Length, "segment")} · nothing left to record"
-            : $"{Count(plan.Segments.Length, "segment")} · {plan.OpenSegmentCount} to record";
+            ? AppText.Format("PlanningVMSummaryComplete", AppText.Count("StudioSegments", plan.Segments.Length))
+            : AppText.Format("PlanningVMSummaryOpen", AppText.Count("StudioSegments", plan.Segments.Length), plan.OpenSegmentCount);
 
     /// <summary>
     /// The segment Record and Import on the empty canvas are for: the chosen one while it is still
@@ -176,15 +189,15 @@ public sealed partial class StudioViewModel
 
     /// <summary>What the empty canvas of a plan says first.</summary>
     public string PlanCanvasHeading => PlanTargetSegment is { } target
-        ? $"Record or import Segment {target.NumberText}"
-        : PlanSegments.Count == 0 ? "Add a segment to start" : "Nothing left to record";
+        ? AppText.Format("PlanningVMRecordOrImport", target.NumberText)
+        : PlanSegments.Count == 0 ? AppText.Get("PlanningVMAddFirst") : AppText.Get("PlanningVMNothingLeft");
 
     /// <summary>What the empty canvas of a plan says under its heading.</summary>
     public string PlanCanvasMessage => PlanTargetSegment is { } target
         ? target.Title
         : PlanSegments.Count == 0
-            ? "Add segments to the plan, or add them from a template, then record or import each one."
-            : "Every segment is skipped or excluded. Include one, or add another, to record it.";
+            ? AppText.Get("PlanningVMEmptyPlan")
+            : AppText.Get("PlanningVMAllExcluded");
 
     /// <summary>The templates there are, built-in first, as last read. <see cref="RefreshPlanTemplatesAsync"/> reads them again.</summary>
     public IReadOnlyList<StudioPlanTemplateInfo> PlanTemplates => _planTemplates;
@@ -291,7 +304,7 @@ public sealed partial class StudioViewModel
 
         _ = _session.SelectSegment(ids[0]);
         var number = Array.FindIndex(_session.Plan?.Segments ?? [], segment => segment.Id == ids[0]) + 1;
-        Announce($"Segment {number} added.", PlanActivityId, StudioAnnouncementKind.Information);
+        Announce(AppText.Format("PlanningVMSegmentAdded", number), PlanActivityId, StudioAnnouncementKind.Information);
         return ids[0];
     }
 
@@ -337,7 +350,7 @@ public sealed partial class StudioViewModel
         }
 
         Announce(
-            $"Segment moved to position {target + 1} of {plan.Segments.Length}.",
+            AppText.Format("PlanningVMSegmentMoved", target + 1, plan.Segments.Length),
             PlanActivityId,
             StudioAnnouncementKind.Information);
         return true;
@@ -361,7 +374,7 @@ public sealed partial class StudioViewModel
             return false;
         }
 
-        var title = StudioPlanEditing.DisplayTitle(plan.Segments[index]);
+        var title = PlanSegments[index].Title;
         var neighbour = index + 1 < plan.Segments.Length
             ? plan.Segments[index + 1].Id
             : index > 0 ? plan.Segments[index - 1].Id : null;
@@ -375,7 +388,7 @@ public sealed partial class StudioViewModel
             _ = _session.SelectSegment(neighbour);
         }
 
-        Announce($"Removed “{title}” from the plan.", PlanActivityId, StudioAnnouncementKind.Information);
+        Announce(AppText.Format("PlanningVMSegmentRemoved", title), PlanActivityId, StudioAnnouncementKind.Information);
         return true;
     }
 
@@ -391,11 +404,11 @@ public sealed partial class StudioViewModel
         Announce(
             inclusion switch
             {
-                StudioSegmentInclusion.Skip => "Segment skipped.",
-                StudioSegmentInclusion.Exclude => "Segment left out of the video.",
+                StudioSegmentInclusion.Skip => AppText.Get("PlanningVMSegmentSkipped"),
+                StudioSegmentInclusion.Exclude => AppText.Get("PlanningVMSegmentExcluded"),
                 _ => _session.GetSegment(segmentId)?.Status == StudioSegmentStatus.Recorded
-                    ? "Segment included again."
-                    : "Segment included again, and still to record.",
+                    ? AppText.Get("PlanningVMSegmentIncluded")
+                    : AppText.Get("PlanningVMSegmentIncludedOpen"),
             },
             PlanActivityId,
             StudioAnnouncementKind.Information);
@@ -427,13 +440,13 @@ public sealed partial class StudioViewModel
             }
 
             Announce(
-                $"Segment {index + 1} of {plan.Segments.Length}: {StudioPlanEditing.DisplayTitle(segment)}.",
+                AppText.Format("PlanningVMSegmentSelected", index + 1, plan.Segments.Length, PlanSegments[index].Title),
                 PlanActivityId,
                 StudioAnnouncementKind.Information);
             return true;
         }
 
-        Announce("Every segment is recorded, skipped or excluded.", PlanActivityId, StudioAnnouncementKind.Information);
+        Announce(AppText.Get("PlanningVMNoOpenSegments"), PlanActivityId, StudioAnnouncementKind.Information);
         return false;
     }
 
@@ -447,7 +460,8 @@ public sealed partial class StudioViewModel
             return false;
         }
 
-        Announce($"{name ?? "The take"} plays for this segment.", PlanActivityId, StudioAnnouncementKind.Information);
+        Announce(name is null ? AppText.Get("PlanningVMTakeSelected") : AppText.Format("PlanningVMNamedTakeSelected", name),
+            PlanActivityId, StudioAnnouncementKind.Information);
         return true;
     }
 
@@ -464,7 +478,8 @@ public sealed partial class StudioViewModel
             return false;
         }
 
-        Announce($"{name ?? "The take"} deleted.", PlanActivityId, StudioAnnouncementKind.Completed);
+        Announce(name is null ? AppText.Get("PlanningVMTakeDeleted") : AppText.Format("PlanningVMNamedTakeDeleted", name),
+            PlanActivityId, StudioAnnouncementKind.Completed);
         return true;
     }
 
@@ -485,7 +500,7 @@ public sealed partial class StudioViewModel
 
         _hasSelectedOpeningSegment = true;
         Announce(
-            $"Plan created with {Count(Plan?.Segments.Length ?? 0, "segment")}.",
+            AppText.Format("PlanningVMPlanCreated", AppText.Count("StudioSegments", Plan?.Segments.Length ?? 0)),
             PlanActivityId,
             StudioAnnouncementKind.Completed);
         return true;
@@ -497,7 +512,7 @@ public sealed partial class StudioViewModel
     {
         if (Templates is not { } store)
         {
-            return StudioPlanTemplateOutcome.Failed("Templates aren't available.");
+            return StudioPlanTemplateOutcome.Failed(AppText.Get("PlanningVMNoTemplates"));
         }
 
         try
@@ -505,13 +520,13 @@ public sealed partial class StudioViewModel
             await Task.Run(() => store.SetHidden(templateId, hidden));
             await RefreshPlanTemplatesAsync();
             return StudioPlanTemplateOutcome.Done(hidden
-                ? "Template hidden. Restore it from Manage templates."
-                : "Template restored.", templateId);
+                ? AppText.Get("PlanningVMTemplateHidden")
+                : AppText.Get("StudioTemplateRestored"), templateId);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
             or InvalidOperationException or StudioPlanTemplateNotFoundException)
         {
-            return StudioPlanTemplateOutcome.Failed($"Tiny Clips couldn't change template visibility. {ex.Message}");
+            return StudioPlanTemplateOutcome.Failed(AppText.Format("StudioVisibilityFailed", ex.Message));
         }
     }
 
@@ -549,7 +564,7 @@ public sealed partial class StudioViewModel
         CommitCaptionText();
         if (Templates is not { } store)
         {
-            return StudioPlanTemplateOutcome.Failed("Templates aren't available.");
+            return StudioPlanTemplateOutcome.Failed(AppText.Get("PlanningVMNoTemplates"));
         }
 
         StudioPlanTemplateReadResult read;
@@ -560,7 +575,7 @@ public sealed partial class StudioViewModel
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
             or StudioPlanTemplateNotFoundException or StudioPlanTemplateInvalidException)
         {
-            return StudioPlanTemplateOutcome.Failed($"Tiny Clips couldn't read the template. {ex.Message}");
+            return StudioPlanTemplateOutcome.Failed(AppText.Format("PlanningVMReadFailed", ex.Message));
         }
 
         if (_session.IsClosed || Plan is not { } plan)
@@ -577,11 +592,10 @@ public sealed partial class StudioViewModel
         }
 
         _ = _session.SelectSegment(ids[0]);
-        var added = $"Added {Count(ids.Count, "segment")} from “{read.Template.Name}”.";
+        var name = _planTemplates.FirstOrDefault(info => info.Id == templateId && info.IsBuiltIn)?.DisplayName() ?? read.Template.Name;
+        var added = AppText.Format("PlanningVMTemplateAdded", AppText.Count("StudioSegments", ids.Count), name);
         Announce(added, PlanActivityId, StudioAnnouncementKind.Completed);
-        return StudioPlanTemplateOutcome.Done(
-            read.WarningMessage is { } warning ? $"{added} {warning}" : added,
-            templateId);
+        return StudioPlanTemplateOutcome.Done(WithTemplateWarnings(added, name, read.Warnings.Count), templateId);
     }
 
     /// <summary>Saves the plan's segments, without their recordings, as a template of the user's own.</summary>
@@ -590,30 +604,30 @@ public sealed partial class StudioViewModel
         CommitCaptionText();
         if (Templates is not { } store)
         {
-            return StudioPlanTemplateOutcome.Failed("Templates aren't available.");
+            return StudioPlanTemplateOutcome.Failed(AppText.Get("PlanningVMNoTemplates"));
         }
 
         if (Plan is not { } plan || plan.Segments.Length == 0)
         {
-            return StudioPlanTemplateOutcome.Failed("Add a segment to the plan before saving it as a template.");
+            return StudioPlanTemplateOutcome.Failed(AppText.Get("PlanningVMAddBeforeSaving"));
         }
 
         var trimmed = (name ?? string.Empty).Trim();
         if (trimmed.Length == 0 || StudioPlanTemplateStore.FileStem(trimmed).Length == 0)
         {
-            return StudioPlanTemplateOutcome.Failed("Give the template a name with at least one letter or number.");
+            return StudioPlanTemplateOutcome.Failed(AppText.Get("PlanningVMTemplateNameRequired"));
         }
 
         if (TextLength(trimmed) > StudioPlanTemplate.MaxNameLength)
         {
             return StudioPlanTemplateOutcome.Failed(
-                $"A template name can be at most {StudioPlanTemplate.MaxNameLength} characters.");
+                AppText.Format("PlanningVMTemplateNameLimit", StudioPlanTemplate.MaxNameLength));
         }
 
         if (description is { } text && TextLength(text.Trim()) > StudioPlanTemplate.MaxDescriptionLength)
         {
             return StudioPlanTemplateOutcome.Failed(
-                $"A template description can be at most {StudioPlanTemplate.MaxDescriptionLength} characters.");
+                AppText.Format("PlanningVMTemplateDescriptionLimit", StudioPlanTemplate.MaxDescriptionLength));
         }
 
         var template = StudioPlanTemplate.FromPlan(trimmed, description, plan);
@@ -621,7 +635,7 @@ public sealed partial class StudioViewModel
         {
             var id = await Task.Run(() => store.Save(template, replace));
             await RefreshPlanTemplatesAsync();
-            var saved = $"Saved “{template.Name}” as a template.";
+            var saved = AppText.Format("PlanningVMTemplateSaved", template.Name);
             Announce(saved, PlanActivityId, StudioAnnouncementKind.Completed);
             return StudioPlanTemplateOutcome.Done(saved, id);
         }
@@ -629,12 +643,12 @@ public sealed partial class StudioViewModel
         {
             return new StudioPlanTemplateOutcome(
                 StudioPlanTemplateOutcomeKind.Exists,
-                $"You already have a template named “{template.Name}”. Replace it?",
+                AppText.Format("PlanningVMReplaceTemplate", template.Name),
                 ex.Id);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or StudioPlanTemplateInvalidException)
         {
-            return StudioPlanTemplateOutcome.Failed($"Tiny Clips couldn't save the template. {ex.Message}");
+            return StudioPlanTemplateOutcome.Failed(AppText.Format("PlanningVMSaveFailed", ex.Message));
         }
     }
 
@@ -643,7 +657,7 @@ public sealed partial class StudioViewModel
     {
         if (Templates is not { } store)
         {
-            return StudioPlanTemplateOutcome.Failed("Templates aren't available.");
+            return StudioPlanTemplateOutcome.Failed(AppText.Get("PlanningVMNoTemplates"));
         }
 
         try
@@ -654,30 +668,25 @@ public sealed partial class StudioViewModel
                 return (imported, store.Get(imported).Template.Name, found.Count);
             });
             await RefreshPlanTemplatesAsync();
-            var message = $"Imported “{name}”.";
-            if (StudioPlanTemplateReadResult.DescribeWarnings(name, warnings) is { } warning)
-            {
-                message = $"{message} {warning}";
-            }
-
-            Announce($"Imported “{name}”.", PlanActivityId, StudioAnnouncementKind.Completed);
-            return StudioPlanTemplateOutcome.Done(message, id);
+            var message = AppText.Format("PlanningVMTemplateImported", name);
+            Announce(message, PlanActivityId, StudioAnnouncementKind.Completed);
+            return StudioPlanTemplateOutcome.Done(WithTemplateWarnings(message, name, warnings), id);
         }
         catch (StudioPlanTemplateExistsException ex)
         {
             var existing = _planTemplates.FirstOrDefault(info => info.Id == ex.Id)?.Name ?? ex.Id;
             return new StudioPlanTemplateOutcome(
                 StudioPlanTemplateOutcomeKind.Exists,
-                $"You already have a template named “{existing}”. Replace it with this one?",
+                AppText.Format("StudioConfirmReplace", existing),
                 ex.Id);
         }
         catch (StudioPlanTemplateInvalidException ex)
         {
-            return StudioPlanTemplateOutcome.Failed($"This file can't be used as a template. {ex.Message}");
+            return StudioPlanTemplateOutcome.Failed(AppText.Format("StudioInvalidTemplate", ex.Message));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or StudioPlanTemplateNotFoundException)
         {
-            return StudioPlanTemplateOutcome.Failed($"Tiny Clips couldn't import the template. {ex.Message}");
+            return StudioPlanTemplateOutcome.Failed(AppText.Format("StudioImportFailed", ex.Message));
         }
     }
 
@@ -690,7 +699,7 @@ public sealed partial class StudioViewModel
         CommitCaptionText();
         if (Plan is not { } plan || plan.Segments.Length == 0)
         {
-            return StudioPlanTemplateOutcome.Failed("Add a segment to the plan before exporting it.");
+            return StudioPlanTemplateOutcome.Failed(AppText.Get("PlanningVMAddBeforeExport"));
         }
 
         var fileName = Path.GetFileName(path);
@@ -706,13 +715,13 @@ public sealed partial class StudioViewModel
         try
         {
             await Task.Run(() => File.WriteAllText(path, StudioPlanTemplateJson.Write(template)));
-            var exported = $"Exported the plan as “{fileName}”.";
+            var exported = AppText.Format("PlanningVMPlanExported", fileName);
             Announce(exported, PlanActivityId, StudioAnnouncementKind.Completed);
             return StudioPlanTemplateOutcome.Done(exported);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return StudioPlanTemplateOutcome.Failed($"Tiny Clips couldn't export the plan. {ex.Message}");
+            return StudioPlanTemplateOutcome.Failed(AppText.Format("PlanningVMPlanExportFailed", ex.Message));
         }
     }
 
@@ -721,20 +730,20 @@ public sealed partial class StudioViewModel
     {
         if (Templates is not { } store)
         {
-            return StudioPlanTemplateOutcome.Failed("Templates aren't available.");
+            return StudioPlanTemplateOutcome.Failed(AppText.Get("PlanningVMNoTemplates"));
         }
 
         try
         {
             await Task.Run(() => store.Export(templateId, path, replace: true));
-            var exported = $"Exported the template as “{Path.GetFileName(path)}”.";
+            var exported = AppText.Format("PlanningVMTemplateExported", Path.GetFileName(path));
             Announce(exported, PlanActivityId, StudioAnnouncementKind.Completed);
             return StudioPlanTemplateOutcome.Done(exported, templateId);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
             or StudioPlanTemplateNotFoundException or StudioPlanTemplateInvalidException)
         {
-            return StudioPlanTemplateOutcome.Failed($"Tiny Clips couldn't export the template. {ex.Message}");
+            return StudioPlanTemplateOutcome.Failed(AppText.Format("PlanningVMTemplateExportFailed", ex.Message));
         }
     }
 
@@ -743,12 +752,12 @@ public sealed partial class StudioViewModel
     {
         if (Templates is not { } store)
         {
-            return StudioPlanTemplateOutcome.Failed("Templates aren't available.");
+            return StudioPlanTemplateOutcome.Failed(AppText.Get("PlanningVMNoTemplates"));
         }
 
         if (StudioPlanTemplateStore.IsBuiltIn(templateId))
         {
-            return StudioPlanTemplateOutcome.Failed("Built-in templates can't be deleted.");
+            return StudioPlanTemplateOutcome.Failed(AppText.Get("PlanningVMBuiltInDelete"));
         }
 
         var name = _planTemplates.FirstOrDefault(info => info.Id == templateId)?.Name ?? templateId;
@@ -756,14 +765,14 @@ public sealed partial class StudioViewModel
         {
             await Task.Run(() => store.Delete(templateId));
             await RefreshPlanTemplatesAsync();
-            var deleted = $"Deleted the template “{name}”.";
+            var deleted = AppText.Format("PlanningVMTemplateDeleted", name);
             Announce(deleted, PlanActivityId, StudioAnnouncementKind.Completed);
             return StudioPlanTemplateOutcome.Done(deleted, templateId);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
             or InvalidOperationException or StudioPlanTemplateNotFoundException)
         {
-            return StudioPlanTemplateOutcome.Failed($"Tiny Clips couldn't delete the template. {ex.Message}");
+            return StudioPlanTemplateOutcome.Failed(AppText.Format("PlanningVMDeleteFailed", ex.Message));
         }
     }
 
@@ -772,7 +781,7 @@ public sealed partial class StudioViewModel
     {
         if (Templates is not { } store)
         {
-            return StudioPlanTemplateOutcome.Failed("Templates aren't available.");
+            return StudioPlanTemplateOutcome.Failed(AppText.Get("PlanningVMNoTemplates"));
         }
 
         try
@@ -794,22 +803,28 @@ public sealed partial class StudioViewModel
                     }
                 }
 
-                throw new IOException("There are too many copies of this template already.");
+                throw new IOException(AppText.Get("PlanningVMTooManyCopies"));
             });
             await RefreshPlanTemplatesAsync();
-            var duplicated = $"Duplicated as “{name}”.";
+            var duplicated = AppText.Format("PlanningVMTemplateDuplicated", name);
             Announce(duplicated, PlanActivityId, StudioAnnouncementKind.Completed);
             return StudioPlanTemplateOutcome.Done(duplicated, id);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
             or StudioPlanTemplateNotFoundException or StudioPlanTemplateInvalidException)
         {
-            return StudioPlanTemplateOutcome.Failed($"Tiny Clips couldn't duplicate the template. {ex.Message}");
+            return StudioPlanTemplateOutcome.Failed(AppText.Format("PlanningVMDuplicateFailed", ex.Message));
         }
     }
 
-    private static string Count(int count, string noun) =>
-        count == 1 ? $"1 {noun}" : $"{count.ToString(CultureInfo.CurrentCulture)} {noun}s";
+    private static string WithTemplateWarnings(string message, string name, int count)
+    {
+        if (count == 0) return message;
+        var warning = count == 1
+            ? AppText.Format("StudioTemplateWarning", name)
+            : AppText.Format("StudioTemplateWarnings", count, name);
+        return $"{message} {warning}";
+    }
 
     private static int TextLength(string value) => new StringInfo(value).LengthInTextElements;
 

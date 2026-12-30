@@ -298,26 +298,36 @@ final class AccessibilityAnnouncementService {
 
         switch type {
         case .screenshot:
-            message = countdownCompleted ? "Countdown complete. Taking screenshot." : "Taking screenshot."
+            message = countdownCompleted ? L10n.text("NoticeCountdownScreenshot") : L10n.text("NoticeTakingScreenshot")
         case .video:
-            message = countdownCompleted ? "Countdown complete. Starting video recording." : "Starting video recording."
+            message = countdownCompleted ? L10n.text("NoticeCountdownVideo") : L10n.text("NoticeStartingVideo")
         case .gif:
-            message = countdownCompleted ? "Countdown complete. Starting GIF recording." : "Starting GIF recording."
+            message = countdownCompleted ? L10n.text("NoticeCountdownGIF") : L10n.text("NoticeStartingGIF")
         }
 
         announce(message, priority: .high)
     }
 
     func announceRecordingStopped(for type: CaptureType) {
-        announce("\(type.label) recording stopped.", priority: .high)
+        let message = switch type {
+        case .screenshot: L10n.text("NoticeScreenshotStopped")
+        case .video: L10n.text("NoticeVideoStopped")
+        case .gif: L10n.text("NoticeGIFStopped")
+        }
+        announce(message, priority: .high)
     }
 
     func announceSaveSuccess(for type: CaptureType, url: URL) {
-        announce("\(type.label) saved as \(url.lastPathComponent).", priority: .medium)
+        let message = switch type {
+        case .screenshot: L10n.format("NoticeScreenshotSavedAs", url.lastPathComponent)
+        case .video: L10n.format("NoticeVideoSavedAs", url.lastPathComponent)
+        case .gif: L10n.format("NoticeGIFSavedAs", url.lastPathComponent)
+        }
+        announce(message, priority: .medium)
     }
 
     func announceError(_ message: String) {
-        announce("Error. \(message) Press OK to dismiss.", priority: .high)
+        announce(L10n.format("NoticeErrorAnnouncement", message), priority: .high)
     }
 
     func announce(_ message: String, priority: NSAccessibilityPriorityLevel) {
@@ -369,9 +379,9 @@ enum SavedCaptureNotification {
     static let category = UNNotificationCategory(
         identifier: "savedCapture",
         actions: [
-            UNNotificationAction(identifier: copyID, title: "Copy", options: .authenticationRequired),
-            UNNotificationAction(identifier: saveAsID, title: "Save As…", options: .foreground),
-            UNNotificationAction(identifier: shareID, title: "Share…", options: .foreground)
+            UNNotificationAction(identifier: copyID, title: L10n.text("NoticeCopy"), options: .authenticationRequired),
+            UNNotificationAction(identifier: saveAsID, title: L10n.text("NoticeSaveAsMac"), options: .foreground),
+            UNNotificationAction(identifier: shareID, title: L10n.text("NoticeShare"), options: .foreground)
         ],
         intentIdentifiers: [],
         options: []
@@ -379,7 +389,11 @@ enum SavedCaptureNotification {
 
     static func content(type: CaptureType, url: URL, detail: String? = nil) -> UNNotificationContent {
         let content = UNMutableNotificationContent()
-        content.title = "\(type.label) Saved"
+        content.title = switch type {
+        case .screenshot: L10n.text("NoticeScreenshotSaved")
+        case .video: L10n.text("NoticeVideoSaved")
+        case .gif: L10n.text("NoticeGIFSaved")
+        }
         content.body = detail.map { "\(url.lastPathComponent)\n\($0)" } ?? url.lastPathComponent
         content.sound = .default
         content.userInfo = [urlKey: url.path]
@@ -756,18 +770,18 @@ class SaveService: NSObject, UNUserNotificationCenterDelegate {
         switch type {
         case .screenshot:
             guard let image = ImagePixelDensity.loadImage(contentsOf: url) else {
-                showError("Could not prepare the screenshot for the clipboard.")
+                showError(L10n.text("NoticePrepareScreenshotFailed"))
                 return
             }
 
             if !copyImageToClipboard(image) {
-                showError("Could not copy the screenshot to the clipboard.")
+                showError(L10n.text("NoticeCopyScreenshotFailed"))
             }
         case .video, .gif:
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
             if !pasteboard.writeObjects([url as NSURL]) {
-                showNotice("Could not copy the file to the clipboard.")
+                showNotice(L10n.text("NoticeCopyFileFailed"))
             }
         }
     }
@@ -893,14 +907,14 @@ class SaveService: NSObject, UNUserNotificationCenterDelegate {
         case .share(let url):
             shareSavedCapture(url)
         case .unavailable:
-            showNotice("The saved capture is no longer available.")
+            showNotice(L10n.text("NoticeCaptureUnavailable"))
         }
     }
 
     @MainActor
     private func saveCopy(of url: URL) async {
         let panel = NSSavePanel()
-        panel.title = "Save As"
+        panel.title = L10n.text("NoticeSaveAsTitle")
         panel.nameFieldStringValue = Self.appendingStemSuffix("copy", to: url.lastPathComponent)
         if let type = UTType(filenameExtension: url.pathExtension) {
             panel.allowedContentTypes = [type]
@@ -914,16 +928,18 @@ class SaveService: NSObject, UNUserNotificationCenterDelegate {
             replacing = SavedCaptureNotification.FileVersion(of: chosen)
         } while CloudFolderWarning.confirm(directory: destination.deletingLastPathComponent(), action: .save) != .proceed
         guard TinyClipsTemporaryFiles.canSaveScreenshotPermanently(at: destination) else {
-            showError("Choose a location outside the temporary screenshot folder.")
+            showError(L10n.text("NoticeChoosePermanentFolder"))
             return
         }
         do {
             try await Task.detached(priority: .userInitiated) { [destination, replacing] in
                 try Self.saveCopy(of: url, to: destination, replacing: replacing)
             }.value
-            AccessibilityAnnouncementService.shared.announce("Saved \(destination.lastPathComponent).", priority: .medium)
+            AccessibilityAnnouncementService.shared.announce(
+                L10n.format("NoticeSavedFile", destination.lastPathComponent), priority: .medium
+            )
         } catch {
-            showError("Could not save a copy: \(error.localizedDescription)")
+            showError(L10n.format("NoticeSaveCopyFailed", error.localizedDescription))
         }
     }
 
@@ -984,7 +1000,7 @@ class SaveService: NSObject, UNUserNotificationCenterDelegate {
         alert.messageText = "TinyClips"
         alert.informativeText = message
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: L10n.text("NoticeOK"))
         return alert
     }
 

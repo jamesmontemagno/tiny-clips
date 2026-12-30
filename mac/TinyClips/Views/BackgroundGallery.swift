@@ -8,6 +8,23 @@ struct BackgroundGalleryItem: Decodable, Identifiable {
     let imageURL: URL
     let thumbnail: NSImage
 
+    var displayName: String {
+        switch id {
+        case "porcelain-fold": L10n.text("BackdropPorcelain")
+        case "cobalt-silk": L10n.text("BackdropCobalt")
+        case "apricot-dunes": L10n.text("BackdropApricot")
+        case "jade-glass": L10n.text("BackdropJade")
+        case "lavender-mist": L10n.text("BackdropLavender")
+        case "obsidian-flow": L10n.text("BackdropObsidian")
+        case "rose-petal": L10n.text("BackdropRose")
+        case "arctic-tide": L10n.text("BackdropArctic")
+        case "sage-linen": L10n.text("BackdropSage")
+        case "prism-bloom": L10n.text("BackdropPrism")
+        case "midnight-aurora": L10n.text("BackdropMidnight")
+        default: name
+        }
+    }
+
     private enum CodingKeys: String, CodingKey { case id, name, studioFileName }
 
     init(from decoder: Decoder) throws {
@@ -39,7 +56,7 @@ struct BackgroundGallery: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Gallery")
+            Text(L10n.text("BackdropGallery"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
@@ -55,8 +72,8 @@ struct BackgroundGallery: View {
                         .contentShape(RoundedRectangle(cornerRadius: 6))
                 }
                 .buttonStyle(.plain)
-                .help("Choose your own image")
-                .accessibilityLabel("Choose custom background image")
+                .help(L10n.text("BackdropChoose"))
+                .accessibilityLabel(L10n.text("BackdropCustom"))
                 if case .success(let items) = BackgroundGalleryItem.catalog {
                     ForEach(items) { item in
                         let selected = selectedFileName == item.imageURL.lastPathComponent || selectedFileName == item.studioFileName
@@ -82,14 +99,14 @@ struct BackgroundGallery: View {
                                 .contentShape(RoundedRectangle(cornerRadius: 6))
                         }
                         .buttonStyle(.plain)
-                        .help(item.name)
-                        .accessibilityLabel("\(item.name) background")
-                        .accessibilityValue(selected ? "Selected" : "Not selected")
+                        .help(item.displayName)
+                        .accessibilityLabel(L10n.format("BackdropName", item.displayName))
+                        .accessibilityValue(selected ? L10n.text("EditorSelected") : L10n.text("EditorNotSelected"))
                     }
                 }
             }
             if case .failure(let error) = BackgroundGalleryItem.catalog {
-                Text("Couldn't load the background gallery. \(error.localizedDescription)")
+                Text(L10n.format("BackdropFailure", error.localizedDescription))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)

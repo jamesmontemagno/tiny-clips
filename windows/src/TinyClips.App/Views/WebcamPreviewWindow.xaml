@@ -12,8 +12,8 @@
     <Grid x:Name="RootGrid" Background="Transparent">
         <ContentControl
             x:Name="PreviewControl"
+            x:Uid="DeviceSetupMovingWebcam"
             IsTabStop="True"
-            AutomationProperties.Name="Webcam preview. Drag or use arrow keys to move it between recording corners."
             HorizontalContentAlignment="Stretch"
             VerticalContentAlignment="Stretch"
             KeyDown="OnKeyDown"

@@ -114,7 +114,7 @@ final class StudioRecordingCoordinator {
                     let coordinator = Unmanaged<StudioRecordingCoordinator>.fromOpaque(context).takeUnretainedValue()
                     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
                         coordinator.stopShortcutCapture()
-                        SaveService.shared.showNotice("Shortcut capture stopped. The Studio recording will continue.")
+                        SaveService.shared.showNotice(L10n.text("ShortcutCaptureStopped"))
                     } else if type == .keyDown {
                         coordinator.collectShortcut(event)
                     }

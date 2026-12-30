@@ -107,7 +107,7 @@ public sealed partial class StyleListView : UserControl
         StatusBar.Title = title;
         StatusBar.Message = message;
         StatusBar.IsOpen = true;
-        AutomationProperties.SetName(StatusBar, $"{title}. {message}".Trim());
+        AutomationProperties.SetName(StatusBar, string.IsNullOrEmpty(message) ? title : AppText.Format("SavedStyleRow", title, message));
         (FrameworkElementAutomationPeer.FromElement(StatusBar) ?? FrameworkElementAutomationPeer.CreatePeerForElement(StatusBar))
             ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
@@ -228,7 +228,8 @@ public sealed partial class StyleListView : UserControl
 
     private void OnHeaderSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        var narrow = e.NewSize.Width < 640;
+        var narrow = e.NewSize.Width < 760;
+        ActionsPanel.Orientation = e.NewSize.Width < 560 ? Orientation.Vertical : Orientation.Horizontal;
         Grid.SetColumn(ActionsPanel, narrow ? 0 : 1);
         Grid.SetRow(ActionsPanel, narrow ? 1 : 0);
         Grid.SetColumnSpan(ActionsPanel, narrow ? 2 : 1);

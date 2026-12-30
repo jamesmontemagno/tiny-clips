@@ -15,14 +15,13 @@ struct StyleListHeaderRow<Buttons: View>: View {
     let count: Int
     @ViewBuilder let buttons: () -> Buttons
 
-    private var countText: String? {
-        guard count > 0 else { return nil }
-        return count == 1 ? "1 style" : "\(count) styles"
-    }
-
     var body: some View {
-        SettingsActionRow(title: "Saved styles", description: countText) {
-            buttons()
+        SettingsActionRow(title: L10n.text("SavedStyleList"), searchID: "SavedStyleList",
+                          description: count > 0 ? count.formatted() : nil) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { buttons() }
+                VStack(alignment: .trailing, spacing: 8) { buttons() }
+            }
         }
     }
 }
@@ -45,7 +44,7 @@ struct StyleListErrorRow: View {
 
     var body: some View {
         LabeledContent {
-            Button("Reload styles", action: reload)
+            Button(L10n.text("SavedStyleReload"), action: reload)
         } label: {
             Text(message).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
         }
@@ -71,33 +70,33 @@ struct StyleListRow<Preview: View>: View {
 
     @ViewBuilder private var menuItems: some View {
         if let onToggleDefault {
-            Button(isDefault ? "Clear default" : "Make default", action: onToggleDefault)
+            Button(isDefault ? L10n.text("SavedStyleClearDefault") : L10n.text("SavedStyleMakeDefault"), action: onToggleDefault)
         }
-        Button("Rename…", action: onRename)
-        Button("Duplicate", action: onDuplicate)
+        Button(L10n.text("StudioLabelRename"), action: onRename)
+        Button(L10n.text("StudioLabelDuplicate"), action: onDuplicate)
         if let onExport {
-            Button("Export…", action: onExport)
+            Button(L10n.text("StudioLabelExport"), action: onExport)
         }
         Divider()
-        Button("Delete…", role: .destructive, action: onDelete)
+        Button(L10n.text("StudioLabelDeleteMore"), role: .destructive, action: onDelete)
     }
 
     var body: some View {
         LabeledContent {
             HStack(spacing: 8) {
-                Button("Edit…", action: onEdit)
+                Button(L10n.text("SavedStyleEditAction"), action: onEdit)
                     .focused(focus, equals: focusID)
-                    .accessibilityLabel("Edit \(name)")
-                    .help("Edit this style.")
+                    .accessibilityLabel(L10n.format("SavedStyleEditName", name))
+                    .help(L10n.text("SavedStyleEdit"))
                     .onKeyPress(keys: [.return], phases: [.down]) { press in
                         guard press.modifiers.isEmpty else { return .ignored }
                         onEdit()
                         return .handled
                     }
                     .onDeleteCommand(perform: onDelete)
-                Menu("More") { menuItems }
+                Menu(L10n.text("EditorMore")) { menuItems }
                     .menuIndicator(.visible)
-                    .accessibilityLabel("More actions for \(name)")
+                    .accessibilityLabel(L10n.format("SavedStyleMoreName", name))
             }
             .disabled(!isEnabled)
         } label: {
@@ -111,7 +110,7 @@ struct StyleListRow<Preview: View>: View {
                     HStack(spacing: 6) {
                         Text(name).lineLimit(1).help(name)
                         if isDefault {
-                            Text("Default")
+                            Text(L10n.text("EditorDefault"))
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 6).padding(.vertical, 1)
                                 .background(Capsule().fill(Color.secondary.opacity(0.14)))
@@ -121,7 +120,7 @@ struct StyleListRow<Preview: View>: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(isDefault ? "\(name), default style" : name)
+            .accessibilityLabel(isDefault ? L10n.format("SavedStyleDefaultName", name) : name)
             .accessibilityValue(detail)
         }
         .contextMenu { if isEnabled { menuItems } }
@@ -134,28 +133,28 @@ enum StyleSummary {
         let canvas = style.canvas
         var parts: [String]
         switch canvas.backdrop {
-        case .none: parts = ["No backdrop"]
-        case .solid: parts = ["Solid backdrop"]
-        case .gradient: parts = ["Gradient backdrop"]
-        case .keep: parts = ["Keeps your background"]
+        case .none: parts = [L10n.text("SavedStyleNoBackdrop")]
+        case .solid: parts = [L10n.text("SavedStyleSolidBackdrop")]
+        case .gradient: parts = [L10n.text("SavedStyleGradientBackdrop")]
+        case .keep: parts = [L10n.text("SavedStyleKeepBackground")]
         }
         if canvas.layout.frame != .original { parts.append(canvas.layout.frame.label) }
-        if let padding = pixels(canvas.padding) { parts.append("\(padding) px padding") }
-        if let corners = pixels(canvas.corners) { parts.append("\(corners) px corners") }
-        if canvas.shadow > 0 { parts.append("Shadow") }
+        if let padding = pixels(canvas.padding) { parts.append(L10n.format("SavedStylePadding", padding)) }
+        if let corners = pixels(canvas.corners) { parts.append(L10n.format("SavedStyleCorners", corners)) }
+        if canvas.shadow > 0 { parts.append(L10n.text("StudioLabelShadow")) }
         return parts.joined(separator: " · ")
     }
 
     static func text(for style: StudioStyle) -> String {
         var parts: [String]
         switch style.canvas.background.style {
-        case .none: parts = ["No background"]
-        case .solid: parts = ["Solid background"]
-        case .gradient: parts = ["Gradient background"]
-        case .image: parts = ["Image background"]
+        case .none: parts = [L10n.text("SavedStyleNoBackground")]
+        case .solid: parts = [L10n.text("SavedStyleSolidBackground")]
+        case .gradient: parts = [L10n.text("SavedStyleGradientBackground")]
+        case .image: parts = [L10n.text("SavedStyleImageBackground")]
         }
         if style.canvas.aspect != .auto { parts.append(StudioEditorModel.aspectName(style.canvas.aspect)) }
-        parts.append("\(StudioEditorModel.shapeName(style.camera.shape)) camera")
+        parts.append(L10n.format("SavedStyleCameraShape", cameraShape(style.camera.shape)))
         if let pointer = pointerText(style.pointer) { parts.append(pointer) }
         return parts.joined(separator: " · ")
     }
@@ -165,14 +164,68 @@ enum StyleSummary {
     private static func pointerText(_ pointer: StudioStyle.Pointer) -> String? {
         let resized = pointer.size != StudioStyle.Pointer().size
         guard resized || pointer.clickBounce else { return nil }
-        let size = resized ? StudioPointerSizeScale.text(for: pointer.size) + " " : ""
-        if pointer.clickBounce { return resized ? size + "bouncing pointer" : "Bouncing pointer" }
-        return size + "pointer"
+        guard resized else { return L10n.text("SavedStyleBounce") }
+        let size = pointer.size.formatted(.percent.precision(.fractionLength(0...1)))
+        return pointer.clickBounce ? L10n.format("SavedStyleBounceSize", size) : L10n.format("SavedStylePointerSize", size)
+    }
+
+    static func cameraShape(_ shape: StudioCameraShape) -> String {
+        switch shape {
+        case .circle: L10n.text("VidPrefCircle")
+        case .roundedRectangle: L10n.text("VidPrefRounded")
+        case .squircle: L10n.text("SavedStyleSquircle")
+        case .rectangle: L10n.text("VidPrefRectangle")
+        }
+    }
+
+    static func calloutShape(_ shape: CalloutShape) -> String {
+        switch shape {
+        case .rectangle: L10n.text("EditorRectangle")
+        case .oval: L10n.text("SavedStyleOval")
+        case .thought: L10n.text("SavedStyleThought")
+        }
+    }
+
+    static func aspect(_ aspect: StudioCanvasAspect) -> String {
+        aspect == .auto ? L10n.text("StudioAspectAuto") : StudioEditorModel.aspectName(aspect)
     }
 
     private static func pixels(_ value: CGFloat) -> Int? {
         guard value.isFinite else { return nil }
         let rounded = Int(value.rounded())
         return rounded > 0 ? rounded : nil
+    }
+}
+
+enum SavedStyleError {
+    static func message(_ error: Error) -> String {
+        if let catalog = error as? StudioStyleCatalogError {
+            return switch catalog {
+            case .invalid: L10n.text("SavedStyleInvalidCatalog")
+            case .changed: L10n.text("SavedStyleChanged")
+            case .name: L10n.text("SavedStyleStudioName")
+            case .duplicate: L10n.text("SavedStyleDuplicate")
+            case .description: L10n.text("SavedStyleDescriptionLimit")
+            }
+        }
+        if let invalid = error as? StudioStyleInvalid {
+            if invalid.isNewerVersion { return L10n.text("SavedStyleNewer") }
+            switch invalid.field {
+            case "name": return L10n.text("SavedStyleStudioName")
+            case "description": return L10n.text("SavedStyleDescriptionLimit")
+            case "":
+                if invalid.message == "The style file is larger than 1 MB." { return L10n.text("SavedStyleTooLarge") }
+                return L10n.text("SavedStyleInvalidFile")
+            default: return L10n.format("SavedStyleInvalidField", invalid.field)
+            }
+        }
+        // ScreenshotLookCatalog.Failure is private. Only translate its invariant messages here.
+        switch error.localizedDescription {
+        case "Saved styles are invalid or from a newer version. The file was not changed.": return L10n.text("SavedStyleInvalidCatalog")
+        case "Saved styles have changed. Reopen Styles and try again.": return L10n.text("SavedStyleChanged")
+        case "Enter a name on one line.": return L10n.text("SavedStyleOneLine")
+        case "That style name is already in use. Choose another name.": return L10n.text("SavedStyleDuplicate")
+        default: return error.localizedDescription
+        }
     }
 }

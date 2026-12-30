@@ -153,7 +153,7 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
     public bool HasActiveFilters => Query.HasActiveFilters;
 
     [ObservableProperty]
-    private string _filterSummary = "All clips";
+    private string _filterSummary = AppText.Get("LibraryFilterAll.Text");
 
     // ------------------------------------------------------------------ view state
 
@@ -191,9 +191,9 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
 
     public string SelectionCountText => SelectionCount switch
     {
-        0 => "No clips selected",
-        1 => "1 clip selected",
-        _ => $"{SelectionCount} clips selected",
+        0 => AppText.Get("LibraryNoneSelected"),
+        1 => AppText.Get("LibraryOneSelected"),
+        _ => AppText.Format("LibraryManySelected", SelectionCount),
     };
 
     [ObservableProperty]
@@ -357,7 +357,7 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
         catch (Exception ex)
         {
             Debug.WriteLine($"ClipsLibraryViewModel: refresh failed: {ex}");
-            ShowStatus("Couldn't read your clips folder.", isError: true);
+            ShowStatus(AppText.Get("LibraryReadError"), isError: true);
         }
         finally
         {
@@ -389,7 +389,7 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
             }
 
             var archived = new HashSet<string>(moved.Select(m => m.OldPath), StringComparer.OrdinalIgnoreCase);
-            ShowStatus(moved.Count == 1 ? "Archived 1 older clip." : $"Archived {moved.Count} older clips.");
+            ShowStatus(AppText.Count("LibraryAutoArchived", moved.Count));
             return entries.Where(entry => !archived.Contains(entry.Path)).ToList();
         }
         catch (Exception ex)
@@ -510,9 +510,9 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
 
         CountSubtitle = visible.Count switch
         {
-            0 => all.Count == 0 ? "No clips yet" : "No matching clips",
-            1 => all.Count == 1 ? "1 clip" : $"1 of {all.Count} clips",
-            _ => visible.Count == all.Count ? $"{visible.Count} clips" : $"{visible.Count} of {all.Count} clips",
+            0 => all.Count == 0 ? AppText.Get("LibraryEmpty") : AppText.Get("LibraryNoResults"),
+            _ when visible.Count == all.Count => AppText.Count("LibraryCount", visible.Count),
+            _ => AppText.Format("LibraryFilteredCount", visible.Count, all.Count),
         };
 
         EmptyState =
@@ -659,11 +659,11 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
         var parts = new List<string>();
         parts.Add(TypeFilter switch
         {
-            ClipTypeFilter.Screenshots => "Screenshots",
-            ClipTypeFilter.Videos      => "Videos",
-            ClipTypeFilter.Gifs        => "GIFs",
-            ClipTypeFilter.Favorites   => "Favorites",
-            _                          => "All types",
+            ClipTypeFilter.Screenshots => AppText.Get("LibraryFilterScreenshot.Text"),
+            ClipTypeFilter.Videos      => AppText.Get("LibraryFilterVideo.Text"),
+            ClipTypeFilter.Gifs        => AppText.Get("LibraryFilterGif.Text"),
+            ClipTypeFilter.Favorites   => AppText.Get("LibraryFilterFavorites.Text"),
+            _                          => AppText.Get("LibraryFilterAll.Text"),
         });
         if (DateFilter != ClipDateFilter.Any)
         {
@@ -680,19 +680,19 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
 
     public static string DateFilterLabel(ClipDateFilter filter) => filter switch
     {
-        ClipDateFilter.Today      => "Today",
-        ClipDateFilter.Last7Days  => "Last 7 days",
-        ClipDateFilter.Last30Days => "Last 30 days",
-        _                         => "Any date",
+        ClipDateFilter.Today      => AppText.Get("LibraryFilterDateToday.Text"),
+        ClipDateFilter.Last7Days  => AppText.Get("LibraryFilterDateWeek.Text"),
+        ClipDateFilter.Last30Days => AppText.Get("LibraryFilterDateMonth.Text"),
+        _                         => AppText.Get("LibraryFilterDateAll.Text"),
     };
 
     public static string SortLabel(ClipSortOption sort) => sort switch
     {
-        ClipSortOption.OldestFirst    => "Oldest first",
-        ClipSortOption.Largest        => "Largest first",
-        ClipSortOption.Name           => "Name",
-        ClipSortOption.FavoritesFirst => "Favorites first",
-        _                             => "Newest first",
+        ClipSortOption.OldestFirst    => AppText.Get("LibrarySortOldest.Text"),
+        ClipSortOption.Largest        => AppText.Get("LibrarySortLargest.Text"),
+        ClipSortOption.Name           => AppText.Get("LibrarySortName.Text"),
+        ClipSortOption.FavoritesFirst => AppText.Get("LibrarySortFavorites.Text"),
+        _                             => AppText.Get("LibrarySortNewest.Text"),
     };
 
     // ------------------------------------------------------------------ query property reactions
@@ -1009,12 +1009,12 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
             if (targets.Count == 1)
             {
                 await ClipboardService.CopySavedClipAsync(targets[0].Path, targets[0].Type);
-                Copied("Copied", $"Copied \"{targets[0].DisplayName}\" to the clipboard.");
+                Copied(AppText.Get("LibraryCopied"), AppText.Format("LibraryCopyNamed", targets[0].DisplayName));
             }
             else
             {
                 await ClipboardService.CopyFilesAsync(targets.Select(target => target.Path).ToList());
-                Copied($"Copied {targets.Count} clips", $"Copied {targets.Count} clips to the clipboard.");
+                Copied(AppText.Format("LibraryCopiedMany", targets.Count), AppText.Format("LibraryCopyManyHint", targets.Count));
             }
         }
         catch (Exception ex)
@@ -1022,7 +1022,7 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
             Debug.WriteLine($"ClipsLibraryViewModel: copy failed: {ex}");
             _interaction?.CopyFailed();
             App.ShowClipboardFailureNotification(targets[0].FileName);
-            ShowStatus("Couldn't copy to the clipboard.", isError: true);
+            ShowStatus(AppText.Get("LibraryCopyError"), isError: true);
         }
     }
 
@@ -1073,7 +1073,7 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
             return;
         }
 
-        var newName = await _interaction.PromptTextAsync("Rename clip", "Name", target.DisplayName, "Rename");
+        var newName = await _interaction.PromptTextAsync(AppText.Get("LibraryRenameClip"), AppText.Get("LibrarySortName.Text"), target.DisplayName, AppText.Get("LibraryRename"));
         if (string.IsNullOrWhiteSpace(newName) || string.Equals(newName.Trim(), target.DisplayName, StringComparison.Ordinal))
         {
             return;
@@ -1092,7 +1092,7 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
         }
 
         var stem = System.IO.Path.GetFileNameWithoutExtension(target.FileName);
-        var newStem = await _interaction.PromptTextAsync("Rename file on disk", "File name", stem, "Rename");
+        var newStem = await _interaction.PromptTextAsync(AppText.Get("LibraryRenameFile"), AppText.Get("LibraryFilename"), stem, AppText.Get("LibraryRename"));
         if (string.IsNullOrWhiteSpace(newStem) || string.Equals(newStem.Trim(), stem, StringComparison.Ordinal))
         {
             return;
@@ -1110,7 +1110,7 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
             target.Update(new LibraryClip(entry, _metadata.Get(newPath)));
             _itemsByPath[newPath] = target;
             ApplyQuery();
-            ShowStatus($"Renamed to \"{entry.FileName}\".");
+            ShowStatus(AppText.Format("LibraryRenamed", entry.FileName));
         }
         catch (Exception ex)
         {
@@ -1132,8 +1132,9 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
         }
 
         var initial = targets.Count == 1 ? string.Join(", ", targets[0].Tags) : string.Empty;
-        var label = targets.Count == 1 ? "Tags (comma separated)" : $"Add tags to {targets.Count} clips (comma separated)";
-        var text = await _interaction.PromptTextAsync(targets.Count == 1 ? "Edit tags" : "Add tags", label, initial, "Save", "design, demo, bug");
+        var label = targets.Count == 1 ? AppText.Get("LibraryTagsPrompt") : AppText.Format("LibraryBatchTagsPrompt", targets.Count);
+        var text = await _interaction.PromptTextAsync(targets.Count == 1 ? AppText.Get("LibraryEditTags") : AppText.Get("LibraryAddTags"),
+            label, initial, AppText.Get("LibrarySaveButton.Content"), AppText.Get("LibraryTagExamples"));
         if (text is null)
         {
             return;
@@ -1156,7 +1157,9 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
             return;
         }
 
-        var notes = await _interaction.PromptTextAsync("Notes", "Notes", target.Notes, "Save", "What is this clip about?");
+        var title = AppText.Get("LibraryNotesBox.Header");
+        var notes = await _interaction.PromptTextAsync(title, title, target.Notes, AppText.Get("LibrarySaveButton.Content"),
+            AppText.Get("LibraryNotesBox.PlaceholderText"), multiline: true);
         if (notes is null)
         {
             return;
@@ -1176,7 +1179,8 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
 
         var choices = ClipQueryEngine.CollectCollections(_itemsByPath.Values.Select(v => v.Clip));
         var current = targets.Count == 1 ? targets[0].Collection : null;
-        var chosen = await _interaction.PromptChoiceAsync("Set collection", "Collection", choices, current, "Save", allowNew: true);
+        var chosen = await _interaction.PromptChoiceAsync(AppText.Get("LibrarySetCollection"), AppText.Get("LibraryCollectionBox.Header"),
+            choices, current, AppText.Get("LibrarySaveButton.Content"), allowNew: true);
         if (chosen is null)
         {
             return;
@@ -1201,11 +1205,12 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
         if (_interaction is not null)
         {
             var title = targets.Count == 1
-                ? ClipDeleteConfirmation.Title(targets[0].DisplayName)
-                : ClipDeleteConfirmation.Title(targets.Count);
+                ? AppText.Format("LibraryRecycleNamed", targets[0].DisplayName)
+                : AppText.Format("LibraryRecycleMany", targets.Count);
+            var message = targets.Count == 1 ? AppText.Get("LibraryRestoreOne") : AppText.Get("LibraryRestoreMany");
             if (!await ClipDeleteConfirmation.ApproveAsync(
                     _settings,
-                    () => _interaction.ConfirmDeleteAsync(title, ClipDeleteConfirmation.Message(targets.Count))))
+                    () => _interaction.ConfirmDeleteAsync(title, message)))
             {
                 return;
             }
@@ -1238,16 +1243,14 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
         _interaction?.ClearSelection();
         ApplyQuery();
         var failed = targets.Count - movedPaths.Count;
-        var movedText = movedPaths.Count == 1 ? "Moved 1 clip to the Recycle Bin." : $"Moved {movedPaths.Count} clips to the Recycle Bin.";
+        var movedText = AppText.Count("LibraryRecycled", movedPaths.Count);
         if (failed == 0)
         {
             ShowStatus(movedText);
             return;
         }
 
-        var failedText = failed == 1
-            ? "Couldn't move 1 clip to the Recycle Bin. It may be open in another app."
-            : $"Couldn't move {failed} clips to the Recycle Bin. They may be open in another app.";
+        var failedText = AppText.Count("LibraryRecycleFailed", failed);
         ShowStatus(movedPaths.Count == 0 ? failedText : $"{movedText} {failedText}", isError: true);
     }
 
@@ -1294,7 +1297,7 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
         SetSelection([]);
         _interaction?.ClearSelection();
         ApplyQuery();
-        ShowStatus(moved == 1 ? "Moved 1 clip to Archive." : $"Moved {moved} clips to Archive.");
+        ShowStatus(AppText.Count("LibraryArchived", moved));
     }
 
     [RelayCommand]
@@ -1309,13 +1312,13 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
         try
         {
             await ClipboardService.CopyTextAsync(target.UploadedUrl);
-            Copied("Link copied", "Link copied to the clipboard.");
+            Copied(AppText.Get("LibraryCopiedLink"), AppText.Get("LibraryLinkCopiedHint"));
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"ClipsLibraryViewModel: copy link failed: {ex}");
             _interaction?.CopyFailed();
-            ShowStatus("Couldn't copy the link.", isError: true);
+            ShowStatus(AppText.Get("LibraryCopyLinkError"), isError: true);
         }
     }
 
@@ -1330,7 +1333,7 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
 
         if (!await Windows.System.Launcher.LaunchUriAsync(uri))
         {
-            ShowStatus("Windows couldn't open the link.", isError: true);
+            ShowStatus(AppText.Get("LibraryOpenLinkError"), isError: true);
         }
     }
 

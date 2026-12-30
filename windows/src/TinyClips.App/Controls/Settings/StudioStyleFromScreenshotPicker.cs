@@ -16,9 +16,9 @@ namespace TinyClips.App.Settings.Sections;
 /// </summary>
 public sealed partial class StudioStyleFromScreenshotPicker : UserControl
 {
-    private readonly ComboBox _looks = new() { Header = "Screenshot style", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ComboBox _looks = new() { Header = AppText.Get("SavedStyleScreenshot"), HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly StackPanel _report = new() { Spacing = 8 };
-    private readonly Button _continue = new() { Content = "Continue", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+    private readonly Button _continue = new() { Content = AppText.Get("SavedStyleContinue"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
     private readonly Action<StudioStyle, string> _chosen;
     private readonly Action _cancelled;
 
@@ -27,13 +27,13 @@ public sealed partial class StudioStyleFromScreenshotPicker : UserControl
         _chosen = chosen;
         _cancelled = cancelled;
         var looks = App.Services.GetRequiredService<ScreenshotLookCatalog>().Looks.ToArray();
-        AutomationProperties.SetName(_looks, "Screenshot style");
+        AutomationProperties.SetName(_looks, AppText.Get("SavedStyleScreenshot"));
         AutomationProperties.SetAutomationId(_looks, "StudioFromScreenshotPicker");
         _looks.ItemsSource = looks;
         _looks.DisplayMemberPath = nameof(ScreenshotLook.Name);
         _looks.SelectionChanged += (_, _) => ShowReport();
 
-        var cancel = new Button { Content = "Cancel" };
+        var cancel = new Button { Content = AppText.Get("GeneralCancel") };
         AutomationProperties.SetAutomationId(cancel, "CancelStudioFromScreenshot");
         cancel.Click += (_, _) => _cancelled();
         AutomationProperties.SetAutomationId(_continue, "ContinueStudioFromScreenshot");
@@ -68,22 +68,58 @@ public sealed partial class StudioStyleFromScreenshotPicker : UserControl
         _continue.IsEnabled = _looks.SelectedItem is ScreenshotLook;
         if (_looks.SelectedItem is not ScreenshotLook look)
         {
-            _report.Children.Add(new TextBlock { Text = "There are no screenshot styles to start from." });
+            _report.Children.Add(new TextBlock { Text = AppText.Get("SavedStyleFromEmpty"), TextWrapping = TextWrapping.Wrap });
             return;
         }
 
-        var result = StudioStyleFromScreenshot.FromScreenshotLook(look.Style);
-        foreach (var group in StudioStyleReportText.Describe(result.Report).GroupBy(line => line.Bucket))
+        var report = StudioStyleFromScreenshot.FromScreenshotLook(look.Style).Report;
+        AddGroup(AppText.Get("SavedStyleReportExact"), report.Exact);
+        AddGroup(AppText.Get("SavedStyleReportApproximate"), report.Approximate);
+        AddGroup(AppText.Get("SavedStyleReportSkipped"), report.Skipped);
+        AddGroup(AppText.Get("SavedStyleReportExcluded"), report.NotBroughtOver);
+    }
+
+    private void AddGroup(string title, IReadOnlyList<string> keys)
+    {
+        if (keys.Count == 0) return;
+        var heading = new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] };
+        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level3);
+        _report.Children.Add(heading);
+        foreach (var key in keys)
         {
-            var heading = new TextBlock { Text = group.Key, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] };
-            AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level3);
-            _report.Children.Add(heading);
-            foreach (var line in group)
-            {
-                _report.Children.Add(new TextBlock { Text = line.Text, TextWrapping = TextWrapping.Wrap });
-            }
+            _report.Children.Add(new TextBlock { Text = ReportText(key), TextWrapping = TextWrapping.Wrap });
         }
     }
+
+    private static string ReportText(string key) => key switch
+    {
+        "background" => AppText.Get("SavedStyleReportBackground"),
+        "aspect" => AppText.Get("SavedStyleAspect"),
+        "arrow" => AppText.Get("SavedStyleArrowColor"),
+        "line" => AppText.Get("SavedStyleLineColor"),
+        "pointer" => AppText.Get("SavedStyleReportPointer"),
+        "shape" => AppText.Get("SavedStyleReportShape"),
+        "callout" => AppText.Get("SavedStyleReportCallout"),
+        "text" => AppText.Get("SavedStyleReportText"),
+        "padding" => AppText.Get("SavedStyleReportPadding"),
+        "corners" => AppText.Get("SavedStyleReportCorners"),
+        "shadow" => AppText.Get("SavedStyleReportShadow"),
+        "backgroundNone" => AppText.Get("SavedStyleReportNoBackground"),
+        "backgroundKeep" => AppText.Get("SavedStyleReportKeep"),
+        "backgroundTranslucent" => AppText.Get("SavedStyleReportTransparent"),
+        "calloutNoBox" => AppText.Get("SavedStyleReportNoCallout"),
+        "textNoBox" => AppText.Get("SavedStyleReportNoBox"),
+        "strokeWidths" => AppText.Get("SavedStyleReportWidths"),
+        "outlines" => AppText.Get("SavedStyleReportOutlines"),
+        "fonts" => AppText.Get("SavedStyleReportFonts"),
+        "counters" => AppText.Get("SavedStyleReportCounters"),
+        "pointers" => AppText.Get("SavedStyleReportPointers"),
+        "pens" => AppText.Get("SavedStyleReportPens"),
+        "lens" => AppText.Get("SavedStyleReportLens"),
+        "emoji" => AppText.Get("EditorEmoji"),
+        "redaction" => AppText.Get("SavedStyleReportRedaction"),
+        _ => StudioStyleReportText.Text(key),
+    };
 
     private void Continue()
     {

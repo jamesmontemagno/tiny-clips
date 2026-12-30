@@ -5,7 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:TinyClips.App.Controls.Studio"
     IsTabStop="False"
-    ToolTipService.ToolTip="Press to move the playhead here. Drag the start of a scene to change when it begins.">
+    x:Uid="LaneUISceneBlock">
 
     <local:StudioLaneBlock.Resources>
         <ResourceDictionary>

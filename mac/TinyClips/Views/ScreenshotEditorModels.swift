@@ -271,26 +271,26 @@ enum EditTool: String, CaseIterable {
     /// choices and Shape opens with the last kind used; Callout opens inside Text.
     static let defaultToolChoices = allCases.filter { $0 != .callout }
     var defaultToolChoice: EditTool { self == .callout ? .text : self }
-    var defaultToolLabel: String { self == .shape ? "Last shape used" : label }
+    var defaultToolLabel: String { self == .shape ? L10n.text("EditorLastShape") : label }
 
     var label: String {
         switch self {
-        case .move: return "Move"
-        case .background: return "Background"
-        case .crop: return "Crop"
-        case .rectangle: return "Rectangle"
-        case .circle: return "Circle"
-        case .shape: return "Shape"
-        case .arrow: return "Arrow"
-        case .line: return "Line"
-        case .pencil: return "Draw"
-        case .text: return "Text"
-        case .callout: return "Callout"
-        case .number: return "Number"
-        case .emoji: return "Emoji"
-        case .blur: return "Redact"
-        case .pointer: return "Pointer"
-        case .magnify: return "Magnify"
+        case .move: return L10n.text("EditorMove")
+        case .background: return L10n.text("EditorBackground")
+        case .crop: return L10n.text("EditorCrop")
+        case .rectangle: return L10n.text("EditorRectangle")
+        case .circle: return L10n.text("EditorCircle")
+        case .shape: return L10n.text("EditorShape")
+        case .arrow: return L10n.text("EditorArrow")
+        case .line: return L10n.text("EditorLine")
+        case .pencil: return L10n.text("EditorDraw")
+        case .text: return L10n.text("EditorText")
+        case .callout: return L10n.text("EditorCallout")
+        case .number: return L10n.text("EditorNumber")
+        case .emoji: return L10n.text("EditorEmoji")
+        case .blur: return L10n.text("EditorRedact")
+        case .pointer: return L10n.text("EditorPointer")
+        case .magnify: return L10n.text("EditorMagnify")
         }
     }
 
@@ -377,15 +377,15 @@ enum ShapeKind: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .rectangle: return "Rectangle"
-        case .ellipse: return "Ellipse"
-        case .star: return "Star"
-        case .triangle: return "Triangle"
-        case .diamond: return "Diamond"
-        case .polygon: return "Polygon"
-        case .heart: return "Heart"
-        case .checkmark: return "Checkmark"
-        case .xmark: return "X mark"
+        case .rectangle: return L10n.text("EditorRectangle")
+        case .ellipse: return L10n.text("EditorEllipse")
+        case .star: return L10n.text("EditorStar")
+        case .triangle: return L10n.text("EditorTriangle")
+        case .diamond: return L10n.text("EditorDiamond")
+        case .polygon: return L10n.text("EditorPolygon")
+        case .heart: return L10n.text("EditorHeart")
+        case .checkmark: return L10n.text("EditorCheckmark")
+        case .xmark: return L10n.text("EditorXMark")
         }
     }
 
@@ -1968,28 +1968,28 @@ enum ScreenshotEditorClosePrompt: Equatable {
 
     var title: String {
         switch self {
-        case .discardChanges: "Discard changes?"
-        case .discardUnsavedCapture: "Discard screenshot?"
-        case .closeEditor: "Close the editor?"
+        case .discardChanges: L10n.text("EditorDiscardTitle")
+        case .discardUnsavedCapture: L10n.text("EditorDiscardCaptureTitle")
+        case .closeEditor: L10n.text("EditorCloseTitle")
         }
     }
 
     var message: String {
         switch self {
         case .discardChanges:
-            "You have unsaved changes. Are you sure you want to exit?"
+            L10n.text("EditorDiscardMessage")
         case .discardUnsavedCapture:
-            "This screenshot has not been saved. Closing the editor discards it."
+            L10n.text("EditorDiscardCaptureMessage")
         case .closeEditor:
-            "This screenshot is saved and has no unsaved changes. You can turn off this confirmation in General settings."
+            L10n.text("EditorCloseMessage")
         }
     }
 
     var confirmTitle: String {
         switch self {
-        case .discardChanges: "Discard Changes"
-        case .discardUnsavedCapture: "Discard Screenshot"
-        case .closeEditor: "Close Editor"
+        case .discardChanges: L10n.text("EditorDiscardChanges")
+        case .discardUnsavedCapture: L10n.text("EditorDiscardCapture")
+        case .closeEditor: L10n.text("EditorCloseEditor")
         }
     }
 
@@ -2327,33 +2327,33 @@ struct ExportBackgroundPreset: Identifiable {
 }
 
 let solidBackgroundPresets: [ExportBackgroundPreset] = [
-    ExportBackgroundPreset(id: "transparent", label: "Transparent", style: .transparent, primary: .clear, secondary: nil),
-    ExportBackgroundPreset(id: "white", label: "White", style: .solid, primary: .white, secondary: nil),
-    ExportBackgroundPreset(id: "ink", label: "Ink", style: .solid, primary: Color(red: 0.08, green: 0.09, blue: 0.10), secondary: nil),
-    ExportBackgroundPreset(id: "coral", label: "Coral", style: .solid, primary: Color(red: 1.00, green: 0.48, blue: 0.42), secondary: nil),
-    ExportBackgroundPreset(id: "lemon", label: "Lemon", style: .solid, primary: Color(red: 1.00, green: 0.88, blue: 0.25), secondary: nil),
-    ExportBackgroundPreset(id: "mint", label: "Mint", style: .solid, primary: Color(red: 0.41, green: 0.86, blue: 0.62), secondary: nil),
-    ExportBackgroundPreset(id: "sky", label: "Sky", style: .solid, primary: Color(red: 0.34, green: 0.67, blue: 0.96), secondary: nil),
-    ExportBackgroundPreset(id: "lilac", label: "Lilac", style: .solid, primary: Color(red: 0.70, green: 0.58, blue: 0.94), secondary: nil),
-    ExportBackgroundPreset(id: "bubblegum", label: "Bubblegum", style: .solid, primary: Color(red: 1.00, green: 0.42, blue: 0.76), secondary: nil),
-    ExportBackgroundPreset(id: "tangerine", label: "Tangerine", style: .solid, primary: Color(red: 1.00, green: 0.56, blue: 0.16), secondary: nil),
-    ExportBackgroundPreset(id: "lagoon", label: "Lagoon", style: .solid, primary: Color(red: 0.00, green: 0.72, blue: 0.78), secondary: nil),
-    ExportBackgroundPreset(id: "plum", label: "Plum", style: .solid, primary: Color(red: 0.39, green: 0.18, blue: 0.58), secondary: nil),
+    ExportBackgroundPreset(id: "transparent", label: L10n.text("ShotToolsTransparentBackground"), style: .transparent, primary: .clear, secondary: nil),
+    ExportBackgroundPreset(id: "white", label: L10n.text("ShotToolsColorWhite"), style: .solid, primary: .white, secondary: nil),
+    ExportBackgroundPreset(id: "ink", label: L10n.text("ShotToolsColorInk"), style: .solid, primary: Color(red: 0.08, green: 0.09, blue: 0.10), secondary: nil),
+    ExportBackgroundPreset(id: "coral", label: L10n.text("ShotToolsColorCoral"), style: .solid, primary: Color(red: 1.00, green: 0.48, blue: 0.42), secondary: nil),
+    ExportBackgroundPreset(id: "lemon", label: L10n.text("ShotToolsColorLemon"), style: .solid, primary: Color(red: 1.00, green: 0.88, blue: 0.25), secondary: nil),
+    ExportBackgroundPreset(id: "mint", label: L10n.text("ShotToolsColorMint"), style: .solid, primary: Color(red: 0.41, green: 0.86, blue: 0.62), secondary: nil),
+    ExportBackgroundPreset(id: "sky", label: L10n.text("ShotToolsColorSky"), style: .solid, primary: Color(red: 0.34, green: 0.67, blue: 0.96), secondary: nil),
+    ExportBackgroundPreset(id: "lilac", label: L10n.text("ShotToolsColorLilac"), style: .solid, primary: Color(red: 0.70, green: 0.58, blue: 0.94), secondary: nil),
+    ExportBackgroundPreset(id: "bubblegum", label: L10n.text("ShotToolsColorBubblegum"), style: .solid, primary: Color(red: 1.00, green: 0.42, blue: 0.76), secondary: nil),
+    ExportBackgroundPreset(id: "tangerine", label: L10n.text("ShotToolsColorTangerine"), style: .solid, primary: Color(red: 1.00, green: 0.56, blue: 0.16), secondary: nil),
+    ExportBackgroundPreset(id: "lagoon", label: L10n.text("ShotToolsColorLagoon"), style: .solid, primary: Color(red: 0.00, green: 0.72, blue: 0.78), secondary: nil),
+    ExportBackgroundPreset(id: "plum", label: L10n.text("ShotToolsColorPlum"), style: .solid, primary: Color(red: 0.39, green: 0.18, blue: 0.58), secondary: nil),
 ]
 
 let gradientBackgroundPresets: [ExportBackgroundPreset] = [
-    ExportBackgroundPreset(id: "sunset", label: "Sunset", style: .gradient, primary: Color(red: 1.00, green: 0.48, blue: 0.37), secondary: Color(red: 1.00, green: 0.86, blue: 0.31)),
-    ExportBackgroundPreset(id: "ocean", label: "Ocean", style: .gradient, primary: Color(red: 0.15, green: 0.53, blue: 0.91), secondary: Color(red: 0.18, green: 0.88, blue: 0.75)),
-    ExportBackgroundPreset(id: "candy", label: "Candy", style: .gradient, primary: Color(red: 1.00, green: 0.42, blue: 0.68), secondary: Color(red: 0.55, green: 0.78, blue: 1.00)),
-    ExportBackgroundPreset(id: "forest", label: "Forest", style: .gradient, primary: Color(red: 0.16, green: 0.56, blue: 0.35), secondary: Color(red: 0.72, green: 0.88, blue: 0.42)),
-    ExportBackgroundPreset(id: "ember", label: "Ember", style: .gradient, primary: Color(red: 0.22, green: 0.08, blue: 0.05), secondary: Color(red: 1.00, green: 0.45, blue: 0.16)),
-    ExportBackgroundPreset(id: "aurora", label: "Aurora", style: .gradient, primary: Color(red: 0.28, green: 0.94, blue: 0.72), secondary: Color(red: 0.52, green: 0.42, blue: 1.00)),
-    ExportBackgroundPreset(id: "peach", label: "Peach", style: .gradient, primary: Color(red: 1.00, green: 0.72, blue: 0.52), secondary: Color(red: 0.98, green: 0.42, blue: 0.54)),
-    ExportBackgroundPreset(id: "glacier", label: "Glacier", style: .gradient, primary: Color(red: 0.73, green: 0.94, blue: 1.00), secondary: Color(red: 0.42, green: 0.58, blue: 0.96)),
-    ExportBackgroundPreset(id: "neon", label: "Neon", style: .gradient, primary: Color(red: 0.05, green: 1.00, blue: 0.54), secondary: Color(red: 1.00, green: 0.08, blue: 0.70)),
-    ExportBackgroundPreset(id: "mango", label: "Mango", style: .gradient, primary: Color(red: 1.00, green: 0.78, blue: 0.20), secondary: Color(red: 1.00, green: 0.26, blue: 0.18)),
-    ExportBackgroundPreset(id: "midnight", label: "Midnight", style: .gradient, primary: Color(red: 0.05, green: 0.07, blue: 0.18), secondary: Color(red: 0.00, green: 0.58, blue: 0.82)),
-    ExportBackgroundPreset(id: "prism", label: "Prism", style: .gradient, primary: Color(red: 0.98, green: 0.16, blue: 0.38), secondary: Color(red: 0.18, green: 0.86, blue: 0.93)),
+    ExportBackgroundPreset(id: "sunset", label: L10n.text("ShotToolsColorSunset"), style: .gradient, primary: Color(red: 1.00, green: 0.48, blue: 0.37), secondary: Color(red: 1.00, green: 0.86, blue: 0.31)),
+    ExportBackgroundPreset(id: "ocean", label: L10n.text("ShotToolsColorOcean"), style: .gradient, primary: Color(red: 0.15, green: 0.53, blue: 0.91), secondary: Color(red: 0.18, green: 0.88, blue: 0.75)),
+    ExportBackgroundPreset(id: "candy", label: L10n.text("ShotToolsColorCandy"), style: .gradient, primary: Color(red: 1.00, green: 0.42, blue: 0.68), secondary: Color(red: 0.55, green: 0.78, blue: 1.00)),
+    ExportBackgroundPreset(id: "forest", label: L10n.text("ShotToolsColorForest"), style: .gradient, primary: Color(red: 0.16, green: 0.56, blue: 0.35), secondary: Color(red: 0.72, green: 0.88, blue: 0.42)),
+    ExportBackgroundPreset(id: "ember", label: L10n.text("ShotToolsColorEmber"), style: .gradient, primary: Color(red: 0.22, green: 0.08, blue: 0.05), secondary: Color(red: 1.00, green: 0.45, blue: 0.16)),
+    ExportBackgroundPreset(id: "aurora", label: L10n.text("ShotToolsColorAurora"), style: .gradient, primary: Color(red: 0.28, green: 0.94, blue: 0.72), secondary: Color(red: 0.52, green: 0.42, blue: 1.00)),
+    ExportBackgroundPreset(id: "peach", label: L10n.text("ShotToolsColorPeach"), style: .gradient, primary: Color(red: 1.00, green: 0.72, blue: 0.52), secondary: Color(red: 0.98, green: 0.42, blue: 0.54)),
+    ExportBackgroundPreset(id: "glacier", label: L10n.text("ShotToolsColorGlacier"), style: .gradient, primary: Color(red: 0.73, green: 0.94, blue: 1.00), secondary: Color(red: 0.42, green: 0.58, blue: 0.96)),
+    ExportBackgroundPreset(id: "neon", label: L10n.text("ShotToolsColorNeon"), style: .gradient, primary: Color(red: 0.05, green: 1.00, blue: 0.54), secondary: Color(red: 1.00, green: 0.08, blue: 0.70)),
+    ExportBackgroundPreset(id: "mango", label: L10n.text("ShotToolsColorMango"), style: .gradient, primary: Color(red: 1.00, green: 0.78, blue: 0.20), secondary: Color(red: 1.00, green: 0.26, blue: 0.18)),
+    ExportBackgroundPreset(id: "midnight", label: L10n.text("ShotToolsColorMidnight"), style: .gradient, primary: Color(red: 0.05, green: 0.07, blue: 0.18), secondary: Color(red: 0.00, green: 0.58, blue: 0.82)),
+    ExportBackgroundPreset(id: "prism", label: L10n.text("ShotToolsColorPrism"), style: .gradient, primary: Color(red: 0.98, green: 0.16, blue: 0.38), secondary: Color(red: 0.18, green: 0.86, blue: 0.93)),
 ]
 
 enum EditorPopover: String, Identifiable {

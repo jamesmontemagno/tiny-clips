@@ -17,42 +17,43 @@
     <StackPanel Width="296" Spacing="12">
         <StackPanel Spacing="2">
             <TextBlock
+                x:Uid="StudioSpeechExportAudio"
                 AutomationProperties.AutomationId="StudioAudioExportOptionsHeading"
                 AutomationProperties.HeadingLevel="Level1"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Export audio" />
+                TextWrapping="Wrap" />
             <TextBlock
+                x:Uid="StudioSpeechIncludes"
                 AutomationProperties.AutomationId="StudioAudioExportIncludesText"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 Style="{StaticResource CaptionTextBlockStyle}"
-                Text="Includes narration and every edit. 48 kHz stereo."
                 TextWrapping="Wrap" />
         </StackPanel>
 
         <StackPanel Spacing="6">
-            <TextBlock Text="Format" />
+            <TextBlock x:Uid="StudioSpeechFormatLabel" />
             <local:StudioSegmented
                 x:Name="FormatChoice"
+                x:Uid="StudioSpeechFormatChoice"
                 HorizontalAlignment="Stretch"
                 local:StudioSegmentedChoice.KeepsLatestChoice="True"
                 AutomationProperties.AutomationId="StudioAudioExportFormatChoice"
-                AutomationProperties.Name="Format"
                 SelectionChanged="OnFormatChanged">
                 <controls:SegmentedItem
+                    x:Uid="StudioSpeechM4a"
                     AutomationProperties.AutomationId="StudioAudioExportFormatM4a"
                     AutomationProperties.Name="M4A"
-                    Content="M4A"
-                    ToolTipService.ToolTip="M4A: AAC audio that is small and plays everywhere" />
+                    Content="M4A" />
                 <controls:SegmentedItem
+                    x:Uid="StudioSpeechMp3"
                     AutomationProperties.AutomationId="StudioAudioExportFormatMp3"
                     AutomationProperties.Name="MP3"
-                    Content="MP3"
-                    ToolTipService.ToolTip="MP3: works with almost any player" />
+                    Content="MP3" />
                 <controls:SegmentedItem
+                    x:Uid="StudioSpeechWav"
                     AutomationProperties.AutomationId="StudioAudioExportFormatWav"
                     AutomationProperties.Name="WAV"
-                    Content="WAV"
-                    ToolTipService.ToolTip="WAV: lossless 16-bit sound for editing; large" />
+                    Content="WAV" />
             </local:StudioSegmented>
             <!--  What the chosen format is good for. It reads itself out when the format changes.  -->
             <TextBlock
@@ -66,11 +67,11 @@
 
         <!--  Each bitrate with what it comes to, for M4A and MP3.  -->
         <StackPanel x:Name="QualitySection" Spacing="2">
-            <TextBlock Text="Quality" />
+            <TextBlock x:Uid="StudioSpeechQualityLabel" />
             <RadioButtons
                 x:Name="QualityChoice"
+                x:Uid="StudioSpeechAudioQuality"
                 AutomationProperties.AutomationId="StudioAudioExportQualityChoice"
-                AutomationProperties.Name="Quality"
                 SelectionChanged="OnQualityChanged" />
         </StackPanel>
 
@@ -88,11 +89,12 @@
                     x:Name="LosslessText"
                     AutomationProperties.AutomationId="StudioAudioExportLosslessText"
                     AutomationProperties.LiveSetting="Polite"
+                    TextWrapping="Wrap"
                     Style="{StaticResource BodyStrongTextBlockStyle}" />
                 <TextBlock
+                    x:Uid="StudioSpeechPcm"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Style="{StaticResource CaptionTextBlockStyle}"
-                    Text="16-bit PCM, ready for an audio editor"
                     TextWrapping="Wrap" />
             </StackPanel>
         </Border>
@@ -116,14 +118,14 @@
             Spacing="8">
             <Button
                 x:Name="CancelButton"
+                x:Uid="StudioCancel"
                 AutomationProperties.AutomationId="StudioAudioExportOptionsCancelButton"
-                Click="OnCancelClick"
-                Content="Cancel" />
+                Click="OnCancelClick" />
             <Button
                 x:Name="ConfirmButton"
+                x:Uid="StudioSpeechExport"
                 AutomationProperties.AutomationId="StudioAudioExportOptionsConfirmButton"
                 Click="OnConfirmClick"
-                Content="Export&#x2026;"
                 Style="{StaticResource AccentButtonStyle}" />
         </StackPanel>
     </StackPanel>

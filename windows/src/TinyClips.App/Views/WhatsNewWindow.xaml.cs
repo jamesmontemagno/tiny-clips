@@ -22,6 +22,7 @@ public sealed partial class WhatsNewWindow : Window
         _settings = App.Services.GetRequiredService<ICaptureSettings>();
 
         InitializeComponent();
+        Title = AppText.Get("WelcomeNewsTitle");
         WindowCaptureVisibility.Register(this);
 
         ExtendsContentIntoTitleBar = true;

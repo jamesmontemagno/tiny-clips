@@ -50,12 +50,12 @@ final class WebcamPreviewPanel: NSPanel {
         preview.layer?.borderColor = NSColor.white.withAlphaComponent(0.8).cgColor
         preview.layer?.borderWidth = 2
         preview.setAccessibilityElement(true)
-        preview.setAccessibilityLabel("Webcam preview. Drag to change its corner in the recording.")
+        preview.setAccessibilityLabel(L10n.text("SetupDragWebcam"))
         preview.setAccessibilityCustomActions([
-            accessibilityAction(named: "Move webcam to top left", corner: "topLeft"),
-            accessibilityAction(named: "Move webcam to top right", corner: "topRight"),
-            accessibilityAction(named: "Move webcam to bottom left", corner: "bottomLeft"),
-            accessibilityAction(named: "Move webcam to bottom right", corner: "bottomRight")
+            accessibilityAction(named: L10n.text("SetupMoveTopLeft"), corner: "topLeft"),
+            accessibilityAction(named: L10n.text("SetupMoveTopRight"), corner: "topRight"),
+            accessibilityAction(named: L10n.text("SetupMoveBottomLeft"), corner: "bottomLeft"),
+            accessibilityAction(named: L10n.text("SetupMoveBottomRight"), corner: "bottomRight")
         ])
         contentView = preview
 
@@ -279,7 +279,7 @@ private struct StopRecordingView: View {
                     .accessibilityHidden(true)
                 Text(formattedTime)
                     .fixedSize(horizontal: true, vertical: false)
-                    .accessibilityLabel("Elapsed recording time")
+                    .accessibilityLabel(L10n.text("SetupElapsedTime"))
                     .accessibilityValue(formattedTime)
             }
             .monospacedDigit()
@@ -293,7 +293,7 @@ private struct StopRecordingView: View {
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .fixedSize()
-                    .accessibilityLabel("GIF time remaining")
+                    .accessibilityLabel(L10n.text("SetupGifTimeRemaining"))
                     .accessibilityValue(gifRemainingLabel)
                     .allowsHitTesting(false)
             }
@@ -304,11 +304,11 @@ private struct StopRecordingView: View {
                     .truncationMode(.tail)
                     .frame(maxWidth: 180)
                     .help(segmentCue)
-                    .accessibilityLabel("Recording \(segmentCue)")
+                    .accessibilityLabel(L10n.format("SetupRecordingCue", segmentCue))
             }
             if captureManager.recordingSystemAudioEnabled {
                 audioControlButton(
-                    title: captureManager.isRecordingSystemAudioMuted ? "Unmute system audio" : "Mute system audio",
+                    title: captureManager.isRecordingSystemAudioMuted ? L10n.text("SetupUnmuteSystem") : L10n.text("SetupMuteSystem"),
                     systemName: captureManager.isRecordingSystemAudioMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
                     isMuted: captureManager.isRecordingSystemAudioMuted,
                     action: captureManager.toggleRecordingSystemAudioMute
@@ -317,12 +317,12 @@ private struct StopRecordingView: View {
 
             if captureManager.recordingMicrophoneEnabled {
                 audioControlButton(
-                    title: captureManager.isRecordingMicrophoneMuted ? "Unmute microphone" : "Mute microphone",
+                    title: captureManager.isRecordingMicrophoneMuted ? L10n.text("SetupUnmuteMic") : L10n.text("SetupMuteMic"),
                     systemName: captureManager.isRecordingMicrophoneMuted ? "mic.slash.fill" : "mic.fill",
                     isMuted: captureManager.isRecordingMicrophoneMuted,
                     action: captureManager.toggleRecordingMicrophoneMute
                 )
-                .help(captureManager.microphoneWarningMessage ?? captureManager.activeMicrophoneName ?? "Microphone is being recorded.")
+                .help(captureManager.microphoneWarningMessage ?? captureManager.activeMicrophoneName ?? L10n.text("SetupRecordingMicrophone"))
             }
 
             if captureManager.canMarkRecordingMoments {
@@ -330,21 +330,21 @@ private struct StopRecordingView: View {
             }
 
             controlButton(
-                title: captureManager.isRecordingPaused ? "Resume" : "Pause",
+                title: captureManager.isRecordingPaused ? L10n.text("SetupResume") : L10n.text("SetupPause"),
                 systemName: captureManager.isRecordingPaused ? "play.fill" : "pause.fill",
                 tint: .blue,
                 action: onPauseResume
             )
             .keyboardShortcut("p", modifiers: [])
-            .accessibilityHint(captureManager.isRecordingPaused ? "Resumes the current recording." : "Pauses the current recording.")
+            .accessibilityHint(captureManager.isRecordingPaused ? L10n.text("SetupResumeHint") : L10n.text("SetupPauseHint"))
 
-            controlButton(title: "Restart", systemName: "arrow.clockwise", tint: .orange, action: onRestart)
+            controlButton(title: L10n.text("SetupRestart"), systemName: "arrow.clockwise", tint: .orange, action: onRestart)
                 .keyboardShortcut("r", modifiers: [])
-                .accessibilityHint("Discards this take and immediately starts a new recording with the same target.")
+                .accessibilityHint(L10n.text("SetupRestartHint"))
 
-            controlButton(title: "Discard", systemName: "trash.fill", tint: .gray, action: onDiscard)
+            controlButton(title: L10n.text("SetupDiscard"), systemName: "trash.fill", tint: .gray, action: onDiscard)
                 .keyboardShortcut(.delete, modifiers: [])
-                .accessibilityHint("Deletes the partial recording and exits.")
+                .accessibilityHint(L10n.text("SetupDiscardHint"))
 
             Button(action: onStop) {
                 barButtonFace(fill: .red) {
@@ -355,10 +355,10 @@ private struct StopRecordingView: View {
             .buttonStyle(.plain)
             .keyboardShortcut(settings.hotKeyBinding(for: .stopRecording).swiftUIShortcut)
             .help(settings.hotKeyBinding(for: .stopRecording).isUnbound
-                ? "Stop recording"
-                : "Stop recording (\(settings.hotKeyBinding(for: .stopRecording).displayString))")
-            .accessibilityLabel("Stop recording")
-            .accessibilityHint("Stops the current recording.")
+                ? L10n.text("SetupStop")
+                : L10n.format("SetupStopShortcut", settings.hotKeyBinding(for: .stopRecording).displayString))
+            .accessibilityLabel(L10n.text("SetupStop"))
+            .accessibilityHint(L10n.text("SetupStopHint"))
         }
         .modifier(CaptureBarChrome())
         .onReceive(timer) { _ in
@@ -407,12 +407,12 @@ private struct StopRecordingView: View {
         .buttonStyle(.plain)
         .disabled(paused)
         .keyboardShortcut("m", modifiers: [])
-        .accessibilityLabel("Mark moment")
-        .accessibilityValue(count == 0 ? "None marked" : count == 1 ? "1 marked" : "\(count) marked")
-        .accessibilityHint("Jump to this moment later in Studio or the trimmer. Marks do not appear in the video.")
+        .accessibilityLabel(L10n.text("SetupMarkMoment"))
+        .accessibilityValue(count == 0 ? L10n.text("SetupNoneMarked") : L10n.format("SetupMarked", count))
+        .accessibilityHint(L10n.text("SetupMarkMomentHint"))
         .help(paused
-            ? "Resume to mark a moment."
-            : "Mark moment (M). Jump here later in Studio or the trimmer.")
+            ? L10n.text("SetupMarkPaused")
+            : L10n.text("SetupMarkHelp"))
     }
 
     private func controlButton(title: String, systemName: String, tint: Color, action: @escaping () -> Void) -> some View {
@@ -436,7 +436,7 @@ private struct StopRecordingView: View {
         })
         .buttonStyle(.plain)
         .accessibilityLabel(title)
-        .accessibilityValue(isMuted ? "Muted" : "Recording")
+        .accessibilityValue(isMuted ? L10n.text("SetupMuted") : L10n.text("SetupRecording"))
         .help(title)
     }
 

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using TinyClips.App.Models.Studio;
 using TinyClips.Core.Models;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
@@ -19,7 +20,7 @@ public sealed class StudioProjectSavedEventArgs(string projectFilePath, bool isF
 
 // The project as a whole: saving it as a folder, opening another, and deleting it. What each
 // of them asks first is the window's to ask, so a command here only says that it was asked
-// for; the words are StudioProjectFolderText's.
+// for; the window supplies the localized prompt.
 public sealed partial class StudioViewModel
 {
     private const string ProjectSaveActivityId = "StudioProjectSaved";
@@ -65,12 +66,12 @@ public sealed partial class StudioViewModel
 
     public string SaveProjectPercentText => StudioEditorText.GetPercentText(_session.ProjectFolderProgress);
 
-    public string SavingProjectText => StudioProjectFolderText.SavingMessage;
+    public string SavingProjectText => AppText.Get("ProjectUISaving");
 
     /// <summary>Whether the project can be saved as a folder: it is open, and neither exporting nor being saved.</summary>
     public bool CanSaveProject => IsEditable && !IsGeneratingCaptions;
 
-    public string ProjectFolderHelp => "Save includes copies of the recordings and a .tinyclips file in a project folder. Original videos are not moved or changed.";
+    public string ProjectFolderHelp => AppText.Get("StudioSaveHelp");
 
     internal bool PrepareAutomationProjectCopy()
     {
@@ -101,9 +102,9 @@ public sealed partial class StudioViewModel
         StudioProjectSaveLocation.Prepare(_settings.StudioProjectFolder, _storage.OutputDirectory(CaptureType.Video), _settings.UseDefaultSaveDirectories);
 
     /// <summary>The question Delete project asks, with the project's name.</summary>
-    public string DeleteProjectTitle => StudioProjectFolderText.GetDeleteTitle(Project?.Name);
+    public string DeleteProjectTitle => AppText.Format("ProjectListDeleteTitle", StudioProjectDisplay.Name(Project?.Name));
 
-    public string DeleteProjectMessage => StudioProjectFolderText.DeleteMessage;
+    public string DeleteProjectMessage => AppText.Get("ProjectListDeleteDescription");
 
     /// <summary>
     /// What Delete project says. A take, or a project with takes, also says what the other side
@@ -116,7 +117,7 @@ public sealed partial class StudioViewModel
         {
             var summaries = await Task.Run(_store.ListSummaries);
             if (summaries.FirstOrDefault(summary => string.Equals(summary.Id, id, StringComparison.Ordinal)) is { } summary
-                && StudioTakeLinkage.DeleteNote(summary) is { } note)
+                && StudioProjectDisplay.DeletionNote(summary) is { } note)
             {
                 return $"{DeleteProjectMessage} {note}";
             }
@@ -169,7 +170,8 @@ public sealed partial class StudioViewModel
             StudioRecentProject[] recent =
             [
                 .. StudioProjectFolderText.GetRecentProjects(summaries, ProjectId)
-                    .Select(static summary => new StudioRecentProject(summary.Id, StudioProjectFolderText.GetRecentTitle(summary))),
+                    .Select(static summary => new StudioRecentProject(summary.Id,
+                        AppText.Format("PickerAccessibleDetails", StudioProjectDisplay.Name(summary.Name), summary.CreatedAt.LocalDateTime.ToString("g")))),
             ];
             if (!recent.SequenceEqual(_recentProjects))
             {
@@ -243,7 +245,7 @@ public sealed partial class StudioViewModel
         var save = _session.SaveProjectFolderAsync(target.Folder, target.Replaces, linkedFile);
         if (_session.IsSavingProjectFolder)
         {
-            Announce(StudioProjectFolderText.SavingMessage, ProjectSaveActivityId, StudioAnnouncementKind.Information);
+            Announce(SavingProjectText, ProjectSaveActivityId, StudioAnnouncementKind.Information);
         }
 
         var result = await save;
@@ -256,14 +258,15 @@ public sealed partial class StudioViewModel
         switch (result.Outcome)
         {
             case StudioProjectFolderSaveOutcome.Saved when result.ProjectFilePath is { } projectFile:
-                Announce(StudioProjectFolderText.GetSavedMessage(projectFile), ProjectSaveActivityId, StudioAnnouncementKind.Completed);
+                Announce(AppText.Format("ProjectUISavedFolder", Path.GetFileName(Path.GetDirectoryName(projectFile)) ?? projectFile),
+                    ProjectSaveActivityId, StudioAnnouncementKind.Completed);
                 ProjectSaved?.Invoke(this, new StudioProjectSavedEventArgs(projectFile, result.IsFirstSave));
                 break;
             case StudioProjectFolderSaveOutcome.Cancelled:
-                Announce(StudioProjectFolderText.SaveCancelledMessage, ProjectSaveActivityId, StudioAnnouncementKind.Stopped);
+                Announce(AppText.Get("FolderCancelled"), ProjectSaveActivityId, StudioAnnouncementKind.Stopped);
                 break;
             case StudioProjectFolderSaveOutcome.Failed when result.Failure is { } failure:
-                ShowError(StudioProjectFolderText.GetSaveFailure(failure));
+                ShowError(StudioProjectDisplay.SaveFailure(failure));
                 break;
         }
 

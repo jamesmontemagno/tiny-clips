@@ -3,8 +3,7 @@
     x:Class="TinyClips.App.WhatsNewWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:local="using:TinyClips.App"
-    Title="What's new in Tiny Clips">
+    xmlns:local="using:TinyClips.App">
     <Window.SystemBackdrop>
         <MicaBackdrop />
     </Window.SystemBackdrop>
@@ -19,7 +18,7 @@
             x:Name="AppTitleBar"
             AutomationProperties.AutomationId="WhatsNewTitleBar"
             IsPaneToggleButtonVisible="False"
-            Title="What's new in Tiny Clips">
+            Title="{x:Bind Title}">
             <TitleBar.IconSource>
                 <ImageIconSource ImageSource="/Assets/AppIcon.ico" />
             </TitleBar.IconSource>
@@ -30,7 +29,7 @@
                 <TextBlock
                     Style="{StaticResource TitleTextBlockStyle}"
                     AutomationProperties.HeadingLevel="Level1"
-                    Text="What's new in 3.0"
+                    x:Uid="WelcomeNewsVersion"
                     TextAlignment="Center"
                     TextWrapping="Wrap" />
 
@@ -45,10 +44,10 @@
                             <TextBlock
                                 AutomationProperties.HeadingLevel="Level2"
                                 Style="{StaticResource SubtitleTextBlockStyle}"
-                                Text="One recording, three ways to edit"
+                                x:Uid="WelcomeNewsRecording"
                                 TextWrapping="Wrap" />
                             <TextBlock
-                                Text="Start in the video trimmer. No need to export first."
+                                x:Uid="WelcomeNewsTrimmer"
                                 TextWrapping="Wrap" />
                         </StackPanel>
                         <Grid ColumnSpacing="16" RowSpacing="12">
@@ -72,32 +71,32 @@
                                    AutomationProperties.AccessibilityView="Raw" />
                             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
                                 <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"
-                                           AutomationProperties.HeadingLevel="Level3" Text="Annotate this frame" />
+                                           AutomationProperties.HeadingLevel="Level3" x:Uid="WelcomeNewsAnnotate" />
                                 <TextBlock Style="{StaticResource HandoffDetailStyle}"
-                                           Text="Open the paused frame in the screenshot editor to mark up a detail." />
+                                           x:Uid="WelcomeNewsAnnotateDetail" />
                             </StackPanel>
 
                             <Image Grid.Row="1" Source="ms-appx:///Assets/WhatsNew/LoopSelection.svg" Height="72"
                                    AutomationProperties.AccessibilityView="Raw" />
                             <StackPanel Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" Spacing="4">
                                 <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"
-                                           AutomationProperties.HeadingLevel="Level3" Text="Make GIF from selection" />
+                                           AutomationProperties.HeadingLevel="Level3" x:Uid="WelcomeNewsGif" />
                                 <TextBlock Style="{StaticResource HandoffDetailStyle}"
-                                           Text="Turn up to 30 seconds of your selection into a silent loop." />
+                                           x:Uid="WelcomeNewsGifDetail" />
                             </StackPanel>
 
                             <Image Grid.Row="2" Source="ms-appx:///Assets/WhatsNew/StudioDraft.svg" Height="72"
                                    AutomationProperties.AccessibilityView="Raw" />
                             <StackPanel Grid.Row="2" Grid.Column="1" VerticalAlignment="Center" Spacing="4">
                                 <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"
-                                           AutomationProperties.HeadingLevel="Level3" Text="Continue in Studio" />
+                                           AutomationProperties.HeadingLevel="Level3" x:Uid="WelcomeNewsStudio" />
                                 <TextBlock Style="{StaticResource HandoffDetailStyle}"
-                                           Text="Take your selection into an editable Studio draft." />
+                                           x:Uid="WelcomeNewsStudioDetail" />
                             </StackPanel>
                         </Grid>
                         <TextBlock
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="Close the screenshot or GIF editor to return to your paused video with your trim intact."
+                            x:Uid="WelcomeNewsReturn"
                             TextWrapping="Wrap" />
                     </StackPanel>
                 </Border>
@@ -106,28 +105,23 @@
                     <TextBlock
                         AutomationProperties.HeadingLevel="Level2"
                         Style="{StaticResource SubtitleTextBlockStyle}"
-                        Text="More in 3.0"
+                        x:Uid="WelcomeNewsMore"
                         TextWrapping="Wrap" />
                     <local:GuideRow
-                        Glyph="&#xE718;"
-                        Title="Keep screenshots in reach"
-                        Subtitle="Drag a floating preview into another app, annotate it, or pin it above your windows." />
+                        x:Uid="WelcomeNewsPin"
+                        Glyph="&#xE718;" />
                     <local:GuideRow
-                        Glyph="&#xE7A8;"
-                        Title="Try Precision tools"
-                        Subtitle="Pick a color, measure an area, or read a QR code or barcode right on your screen." />
+                        x:Uid="WelcomeNewsTools"
+                        Glyph="&#xE7A8;" />
                     <local:GuideRow
-                        Glyph="&#xE790;"
-                        Title="Reuse your styles"
-                        Subtitle="Save your favorite backgrounds, frames, and markup settings for screenshots and Studio videos in Settings → Styles." />
+                        x:Uid="WelcomeNewsStyles"
+                        Glyph="&#xE790;" />
                     <local:GuideRow
-                        Glyph="&#xE8C6;"
-                        Title="Fine-tune videos and GIFs"
-                        Subtitle="Trim video using the audio waveform. Preview how a GIF loops and fit it to a file size limit." />
+                        x:Uid="WelcomeNewsTrim"
+                        Glyph="&#xE8C6;" />
                     <local:GuideRow
-                        Glyph="&#xE74E;"
-                        Title="Export a Demo Kit"
-                        Subtitle="In Studio, choose which files to save together: a video, subtitles, a highlight GIF, a still image, or chapter text." />
+                        x:Uid="WelcomeNewsDemo"
+                        Glyph="&#xE74E;" />
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>
@@ -139,14 +133,14 @@
             </Grid.ColumnDefinitions>
             <HyperlinkButton
                 AutomationProperties.AutomationId="WhatsNewChangelogLink"
-                Content="Full changelog"
+                x:Uid="WelcomeNewsChangelog"
                 NavigateUri="https://github.com/jamesmontemagno/tiny-clips/blob/main/windows/CHANGELOG.md" />
             <Button
                 x:Name="DoneButton"
                 Grid.Column="1"
                 AutomationProperties.AutomationId="WhatsNewDoneButton"
                 Click="OnDoneClicked"
-                Content="Got it"
+                x:Uid="WelcomeNewsDone"
                 Style="{StaticResource AccentButtonStyle}" />
         </Grid>
     </Grid>

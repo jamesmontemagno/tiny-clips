@@ -24,7 +24,7 @@ internal sealed class PrecisionResultWindow : Window
     private readonly StackPanel _actions = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
     private bool _closed;
 
-    public PrecisionResultWindow(SampledColor sample) : this("Sampled color", 390)
+    public PrecisionResultWindow(SampledColor sample) : this(AppText.Get("OverlayUISampled"), 390)
     {
         var ramp = new Grid { ColumnSpacing = 4 };
         var rows = new StackPanel { Spacing = 4 };
@@ -32,7 +32,7 @@ internal sealed class PrecisionResultWindow : Window
         var values = new Dictionary<PrecisionColorFormat, TextBlock>();
         foreach (var color in sample.Swatches())
         {
-            var label = color == sample ? $"Original color {color.Hex}" : color.Hex;
+            var label = color == sample ? AppText.Format("OverlayUIOriginalColor", color.Hex) : color.Hex;
             var swatch = new Button
             {
                 HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -71,8 +71,9 @@ internal sealed class PrecisionResultWindow : Window
             Grid.SetColumn(value, 1);
             row.Children.Add(value);
             var copy = new Button { Content = new SymbolIcon(Symbol.Copy), Style = StyleFor("SubtleButtonStyle") };
-            AutomationProperties.SetName(copy, $"Copy {label}");
-            ToolTipService.SetToolTip(copy, $"Copy {label}");
+            var copyTitle = AppText.Format("MenuCardCopy", label);
+            AutomationProperties.SetName(copy, copyTitle);
+            ToolTipService.SetToolTip(copy, copyTitle);
             copy.Click += async (_, _) =>
             {
                 // The status line is announced already.
@@ -83,7 +84,7 @@ internal sealed class PrecisionResultWindow : Window
             rows.Children.Add(row);
         }
         _content.Children.Add(rows);
-        AddCopyButton("Copy all", () => string.Join(Environment.NewLine, values.Values.Select(value => value.Text)));
+        AddCopyButton(AppText.Get("OverlayUICopyAll"), () => string.Join(Environment.NewLine, values.Values.Select(value => value.Text)));
         Select(sample);
 
         void Select(SampledColor color)
@@ -99,7 +100,8 @@ internal sealed class PrecisionResultWindow : Window
                     Foreground = new SolidColorBrush(299 * item.Red + 587 * item.Green + 114 * item.Blue > 128000
                         ? Microsoft.UI.Colors.Black : Microsoft.UI.Colors.White),
                 } : null;
-                AutomationProperties.SetName(button, $"{(item == sample ? "Original color" : "Color")} {item.Hex}{(selected ? ", selected" : "")}");
+                var name = item == sample ? AppText.Format("OverlayUIOriginalColor", item.Hex) : AppText.Format("OverlayUIColor", item.Hex);
+                AutomationProperties.SetName(button, selected ? AppText.Format("EditorSelectionHeading", name) : name);
             }
             foreach (var (format, value) in values)
                 value.Text = color.Format(format);
@@ -107,7 +109,7 @@ internal sealed class PrecisionResultWindow : Window
     }
 
     public PrecisionResultWindow(PrecisionMeasurement measurement)
-        : this("Screen measurement", 302 + 32 * measurement.Groups.Sum(group => group.Count))
+        : this(AppText.Get("OverlayUIMeasurement"), 302 + 32 * measurement.Groups.Sum(group => group.Count))
     {
         _content.Children.Add(CreateMeasurementHero(measurement));
         var rows = new StackPanel { XYFocusKeyboardNavigation = XYFocusKeyboardNavigationMode.Enabled };
@@ -120,13 +122,15 @@ internal sealed class PrecisionResultWindow : Window
                 rows.Children.Add(divider);
             }
             foreach (var row in group)
-                rows.Children.Add(CreateMeasurementRow(row));
+                rows.Children.Add(CreateMeasurementRow(DisplayRow(measurement, row)));
         }
         _content.Children.Add(new Border { Style = StyleFor("SettingCardStyle"), Padding = new Thickness(4), Child = rows });
 
-        var sizeRow = measurement.Rows.Single(row => row.Label == "Size");
-        AddCopyButton("Copy all", measurement.CopyAll, "All values", "Copy all values", accent: false);
-        var copySize = AddCopyButton("Copy size", () => sizeRow.CopyText, "Size", sizeRow.AccessibleName);
+        var sizeRow = DisplayRow(measurement, measurement.Rows.Single(row => row.Label == "Size"));
+        AddCopyButton(AppText.Get("OverlayUICopyAll"), measurement.CopyAll, AppText.Get("OverlayUIValues"),
+            AppText.Get("OverlayUICopyAllValues"), accent: false);
+        var copySize = AddCopyButton(AppText.Get("OverlayUICopySize"), () => sizeRow.CopyText, sizeRow.Label,
+            AppText.Format("OverlayUICopyValue", sizeRow.Label, sizeRow.SpokenValue));
         copySize.Loaded += (_, _) => copySize.Focus(FocusState.Programmatic);
     }
 
@@ -147,14 +151,19 @@ internal sealed class PrecisionResultWindow : Window
             Margin = new Thickness(0, 0, 0, 6),
         };
         var headline = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { hero, unit } };
-        AutomationProperties.SetName(headline, measurement.Rows.Single(row => row.Label == "Size").SpokenValue);
+        AutomationProperties.SetName(headline, AppText.Format("OverlayUIDimensions", measurement.Region.Width, measurement.Region.Height));
 
         var text = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         // The headline shrinks rather than wraps when a very large area leaves it too little room.
         text.Children.Add(new Viewbox { Child = headline, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left });
-        text.Children.Add(new TextBlock { Text = measurement.AspectCaption, Style = StyleFor("PrecisionQuietTextStyle") });
-        if (measurement.ScaleCaption is { } scaleCaption)
-            text.Children.Add(new TextBlock { Text = scaleCaption, Style = StyleFor("PrecisionQuietCaptionStyle"), TextWrapping = TextWrapping.Wrap });
+        text.Children.Add(new TextBlock { Text = AppText.Format("OverlayUIAspectCaption", measurement.AspectRatio), Style = StyleFor("PrecisionQuietTextStyle") });
+        if (measurement.IsScaled)
+            text.Children.Add(new TextBlock
+            {
+                Text = AppText.Format("OverlayUIScaleCaption", measurement.Region.Width / measurement.Scale,
+                    measurement.Region.Height / measurement.Scale, Math.Round(measurement.Scale * 100, MidpointRounding.AwayFromZero)),
+                Style = StyleFor("PrecisionQuietCaptionStyle"), TextWrapping = TextWrapping.Wrap,
+            });
 
         var layout = new Grid { ColumnSpacing = 16, Margin = new Thickness(0, 4, 0, 4) };
         layout.ColumnDefinitions.Add(new ColumnDefinition());
@@ -250,6 +259,57 @@ internal sealed class PrecisionResultWindow : Window
         return line;
     }
 
+    // Keep Core's row identifiers and clipboard representations independent of display language.
+    private static MeasurementRow DisplayRow(PrecisionMeasurement measurement, MeasurementRow row)
+    {
+        var r = measurement.Region;
+        var scale = measurement.Scale;
+        var percent = Math.Round(scale * 100, MidpointRounding.AwayFromZero);
+        var (label, spoken) = row.Label switch
+        {
+            "Width" => (AppText.Get("OverlayUIWidth"), AppText.Format("OverlayUIPixels", r.Width)),
+            "Height" => (AppText.Get("OverlayUIHeight"), AppText.Format("OverlayUIPixels", r.Height)),
+            "Size" => (AppText.Get("LibrarySizeLabel.Text"), AppText.Format("OverlayUIDimensions", r.Width, r.Height)),
+            "Size in DIP" => (AppText.Get("OverlayUIDipSize"), AppText.Format("OverlayUIDip", r.Width / scale, r.Height / scale, percent)),
+            "Aspect ratio" => (AppText.Get("StudioAspectRatio.Text"), SpokenRatio(measurement)),
+            "Area" => (AppText.Get("OverlayUIArea"), AppText.Format("OverlayUISquarePixels", (long)r.Width * r.Height)),
+            "Diagonal" => (AppText.Get("OverlayUIDiagonal"), AppText.Format("OverlayUIPixels", row.Value)),
+            "Position" => (AppText.Get("InspectorPositionLabel.Text"), AppText.Format("OverlayUIPosition", r.X, r.Y)),
+            "Region" => (AppText.Get("PickerRegion.Text"), AppText.Format("OverlayUIRegionValue", r.X, r.Y, r.Width, r.Height)),
+            "Edges" => (AppText.Get("OverlayUIEdges"), AppText.Format("OverlayUIEdgesValue", r.X, r.Y, r.X + r.Width, r.Y + r.Height)),
+            _ => (row.Label, row.SpokenValue),
+        };
+        return row with
+        {
+            Label = label,
+            SpokenValue = spoken,
+            Value = row.Label == "Area" ? ((long)r.Width * r.Height).ToString("N0") : row.Value,
+            Hint = row.Label switch
+            {
+                "Region" => AppText.Get("OverlayUIRegionHint"),
+                "Edges" => AppText.Get("OverlayUIEdgesHint"),
+                _ => row.Hint,
+            },
+            Unit = row.Label == "Size in DIP" ? AppText.Format("OverlayUIDipUnit", percent)
+                : row.Unit == "approx." ? AppText.Get("OverlayUIApprox") : row.Unit,
+            Tip = row.Label switch
+            {
+                "Position" => AppText.Get("OverlayUICopyPosition"),
+                "Region" => AppText.Get("OverlayUICopyRegion"),
+                "Edges" => AppText.Get("OverlayUICopyEdges"),
+                "Size in DIP" => AppText.Get("OverlayUICopyDip"),
+                _ => AppText.Format("MenuCardCopy", label),
+            },
+        };
+    }
+
+    private static string SpokenRatio(PrecisionMeasurement measurement)
+    {
+        var terms = measurement.AspectRatio.Split(':');
+        var ratio = AppText.Format("OverlayUIRatio", terms[0], terms[1]);
+        return measurement.AspectDecimal is { } number ? AppText.Format("OverlayUIDecimalRatio", ratio, number) : ratio;
+    }
+
     private Button CreateMeasurementRow(MeasurementRow row)
     {
         var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
@@ -265,7 +325,7 @@ internal sealed class PrecisionResultWindow : Window
             detail.Children.Add(new TextBlock { Text = row.Unit, Style = StyleFor("PrecisionQuietCaptionStyle"), VerticalAlignment = VerticalAlignment.Center });
 
         var glyph = new FontIcon { Glyph = CopyGlyph, Style = StyleFor("PrecisionQuietGlyphStyle") };
-        var copied = new TextBlock { Text = "Copied", Style = StyleFor("CaptionTextBlockStyle"), Visibility = Visibility.Collapsed };
+        var copied = new TextBlock { Text = AppText.Get("LibraryCopied"), Style = StyleFor("CaptionTextBlockStyle"), Visibility = Visibility.Collapsed };
         var feedback = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -295,7 +355,7 @@ internal sealed class PrecisionResultWindow : Window
             MinHeight = 32,
             Padding = new Thickness(12, 4, 12, 4),
         };
-        AutomationProperties.SetName(button, row.AccessibleName);
+        AutomationProperties.SetName(button, AppText.Format("OverlayUICopyValue", row.Label, row.SpokenValue));
         ToolTipService.SetToolTip(button, row.Tip);
 
         var showing = 0;
@@ -315,17 +375,17 @@ internal sealed class PrecisionResultWindow : Window
         return button;
     }
 
-    public PrecisionResultWindow(string[] values) : this("QR and barcode results", values.Length > 1 ? 398 : 340)
+    public PrecisionResultWindow(string[] values) : this(AppText.Get("OverlayUICodes"), values.Length > 1 ? 398 : 340)
     {
         var choices = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
-        AutomationProperties.SetName(choices, "Decoded codes");
+        AutomationProperties.SetName(choices, AppText.Get("OverlayUIDecodedCodes"));
         for (var index = 0; index < values.Length; index++)
-            choices.Items.Add($"Code {index + 1} of {values.Length}");
+            choices.Items.Add(AppText.Format("OverlayUICodeIndex", index + 1, values.Length));
         if (values.Length > 1)
             _content.Children.Add(choices);
         var payload = new TextBox
         {
-            Header = "Decoded text",
+            Header = AppText.Get("OverlayUIDecoded"),
             IsReadOnly = true,
             TextWrapping = TextWrapping.Wrap,
             AcceptsReturn = true,
@@ -334,8 +394,8 @@ internal sealed class PrecisionResultWindow : Window
         _content.Children.Add(payload);
 
         var current = values[0];
-        AddCopyButton("Copy", () => current);
-        var open = new Button { Content = "Open link\u2026" };
+        AddCopyButton(AppText.Get("MenuCopy"), () => current);
+        var open = new Button { Content = AppText.Get("OverlayUIOpen") };
         open.Click += async (_, _) =>
         {
             try
@@ -344,10 +404,10 @@ internal sealed class PrecisionResultWindow : Window
                     return;
                 var confirmation = new ContentDialog
                 {
-                    Title = "Open link in your browser?",
+                    Title = AppText.Get("OverlayUIOpenConfirm"),
                     Content = new TextBox { Text = uri.AbsoluteUri, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 120 },
-                    PrimaryButtonText = "Open link",
-                    CloseButtonText = "Cancel",
+                    PrimaryButtonText = AppText.Get("LibraryOpenLink"),
+                    CloseButtonText = AppText.Get("GeneralCancel"),
                     DefaultButton = ContentDialogButton.Close,
                     XamlRoot = _content.XamlRoot,
                     RequestedTheme = _content.ActualTheme,
@@ -355,12 +415,12 @@ internal sealed class PrecisionResultWindow : Window
                 if (await confirmation.ShowAsync() != ContentDialogResult.Primary)
                     return;
                 if (!await Launcher.LaunchUriAsync(uri))
-                    SetStatus("Could not open the link.");
+                    SetStatus(AppText.Get("OverlayUIOpenFailed"));
             }
             catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException
                 or IOException or UnauthorizedAccessException)
             {
-                SetStatus("Could not open the link.");
+                SetStatus(AppText.Get("OverlayUIOpenFailed"));
             }
         };
 
@@ -407,7 +467,7 @@ internal sealed class PrecisionResultWindow : Window
         footer.Children.Add(_status);
         Grid.SetColumn(_actions, 1);
         footer.Children.Add(_actions);
-        var done = new Button { Content = "Done", MinWidth = 80 };
+        var done = new Button { Content = AppText.Get("TrimDone"), MinWidth = 80 };
         done.Click += (_, _) => Close();
         _actions.Children.Add(done);
         Grid.SetRow(footer, 2);
@@ -446,13 +506,13 @@ internal sealed class PrecisionResultWindow : Window
         try
         {
             await ClipboardService.CopyPrivateTextAsync(text);
-            SetStatus(label is null ? "Copied." : $"{label} copied.");
+            SetStatus(label is null ? AppText.Get("LibraryCopied") : AppText.Format("OverlayUICopied", label));
             return true;
         }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException
             or IOException or UnauthorizedAccessException)
         {
-            SetStatus("Could not copy. Try again.");
+            SetStatus(AppText.Get("OverlayUICopyFailed"));
             return false;
         }
     }

@@ -35,7 +35,7 @@ final class StoreReviewPromptWindow: NSWindow, NSWindowDelegate {
         self.onComplete = onComplete
         delegate = self
         isReleasedWhenClosed = false
-        title = "Enjoying Tiny Clips?"
+        title = L10n.text("ExtraPrefEnjoy")
         reviewController.view = NSHostingView(rootView: StoreReviewPromptView(
             onReview: { [weak self] in
                 guard let self else { return false }
@@ -96,27 +96,27 @@ private struct StoreReviewPromptView: View {
                     .scaledToFit()
                     .frame(width: 72, height: 72)
                     .accessibilityHidden(true)
-                Text(reviewRequested ? "App Store review" : "Enjoying Tiny Clips?")
+                Text(reviewRequested ? L10n.text("ExtraPrefReviewStore") : L10n.text("ExtraPrefEnjoy"))
                     .font(.title2.bold())
                     .accessibilityAddTraits(.isHeader)
                 Text(reviewRequested
-                    ? "If the review prompt didn't appear, you can leave a review in the App Store."
-                    : "An App Store review helps other people discover Tiny Clips. If something could be better, tell us directly.")
+                    ? L10n.text("ExtraPrefReviewMissing")
+                    : L10n.text("ExtraPrefReviewBody"))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 400)
                 if reviewRequested {
-                    Button("Open App Store review page") {
+                    Button(L10n.text("ExtraPrefReviewPage")) {
                         if !StoreReviewPromptState.shared.openReviewPage(using: NSWorkspace.shared.open) {
-                            SaveService.shared.showError("Could not open the App Store review page.")
+                            SaveService.shared.showError(L10n.text("ExtraPrefReviewPageError"))
                         }
                     }
                     .buttonStyle(.link)
                     .accessibilityIdentifier("StoreReviewOpenAppStoreLink")
-                    .accessibilityHint("Opens Tiny Clips in the App Store so you can write a review.")
+                    .accessibilityHint(L10n.text("ExtraPrefReviewHint"))
                 }
                 if reviewUnavailable && !reviewRequested {
-                    Text("Finish any capture and close all editors before leaving a review.")
+                    Text(L10n.text("ExtraPrefReviewBusy"))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -128,18 +128,18 @@ private struct StoreReviewPromptView: View {
             HStack(spacing: 10) {
                 Spacer()
                 if reviewRequested {
-                    Button("Done", action: onDismiss)
+                    Button(L10n.text("ExtraPrefDone"), action: onDismiss)
                         .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.defaultAction)
                 } else {
-                    Button("Not now", action: onDismiss)
+                    Button(L10n.text("ExtraPrefNotNow"), action: onDismiss)
                         .keyboardShortcut(.cancelAction)
                         .accessibilityIdentifier("StoreReviewNotNowButton")
-                    Button("Send feedback") {
+                    Button(L10n.text("ExtraPrefSendFeedback")) {
                         showFeedback = true
                     }
                     .accessibilityIdentifier("StoreReviewFeedbackButton")
-                    Button("Leave a review") {
+                    Button(L10n.text("ExtraPrefReview")) {
                         reviewRequested = onReview()
                         reviewUnavailable = !reviewRequested
                     }
@@ -165,10 +165,10 @@ private struct StoreReviewPromptView: View {
                 }
             }
         }
-        .alert("Couldn't open GitHub", isPresented: $showFeedbackError) {
-            Button("Close", role: .cancel, action: onDismiss)
+        .alert(L10n.text("ExtraPrefGitHubError"), isPresented: $showFeedbackError) {
+            Button(L10n.text("ExtraPrefClose"), role: .cancel, action: onDismiss)
         } message: {
-            Text("Try Send Feedback from the Tiny Clips menu.")
+            Text(L10n.text("ExtraPrefGitHubRetry"))
         }
     }
 

@@ -216,19 +216,25 @@ private struct StartRecordingView: View {
 
     private func gifDurationLabel(_ duration: GifTakeDuration) -> String {
         switch duration {
-        case .manual: return gifCapacity?.manualLabel ?? "Manual"
-        case .fiveSeconds: return "5 s"
-        case .tenSeconds: return "10 s"
+        case .manual:
+            guard let gifCapacity, gifCapacity.canRecord else { return L10n.text("SetupManual") }
+            let seconds = Int(gifCapacity.manualLimitSeconds.rounded(.down))
+            return seconds < 1 ? L10n.text("SetupManualSubsecond") : L10n.format("SetupManualLimit", seconds)
+        case .fiveSeconds: return L10n.format("SetupSeconds", 5)
+        case .tenSeconds: return L10n.format("SetupSeconds", 10)
         }
     }
 
     private func gifDurationSpokenLabel(_ duration: GifTakeDuration) -> String {
         switch duration {
         case .manual:
-            guard let gifCapacity, gifCapacity.canRecord else { return "Manual" }
-            return "Manual, up to \(GifTakeText.spokenSeconds(gifCapacity.manualLimitSeconds))"
-        case .fiveSeconds: return "5 seconds"
-        case .tenSeconds: return "10 seconds"
+            guard let gifCapacity, gifCapacity.canRecord else { return L10n.text("SetupManual") }
+            let seconds = Int(gifCapacity.manualLimitSeconds.rounded(.down))
+            if seconds < 1 { return L10n.text("SetupManualSubsecondSpoken") }
+            if seconds == 1 { return L10n.text("SetupManualOneSpoken") }
+            return L10n.format("SetupManualLimitSpoken", seconds)
+        case .fiveSeconds: return L10n.format("SetupSecondsSpoken", 5)
+        case .tenSeconds: return L10n.format("SetupSecondsSpoken", 10)
         }
     }
 
@@ -242,35 +248,35 @@ private struct StartRecordingView: View {
     private var webcamShapeLabel: String {
         switch webcamShape.lowercased() {
         case "rectangle":
-            return "Rectangle"
+            return L10n.text("SetupRectangle")
         case "rounded", "roundedrectangle":
-            return "Rounded"
+            return L10n.text("SetupRounded")
         default:
-            return "Circle"
+            return L10n.text("SetupCircle")
         }
     }
 
     private var webcamCornerLabel: String {
         switch webcamCorner.lowercased() {
         case "topleft":
-            return "Top Left"
+            return L10n.text("SetupTopLeft")
         case "topright":
-            return "Top Right"
+            return L10n.text("SetupTopRight")
         case "bottomleft":
-            return "Bottom Left"
+            return L10n.text("SetupBottomLeft")
         default:
-            return "Bottom Right"
+            return L10n.text("SetupBottomRight")
         }
     }
 
     private var webcamSizeLabel: String {
         switch webcamSize.lowercased() {
         case "small":
-            return "Small"
+            return L10n.text("SetupSmall")
         case "large":
-            return "Large"
+            return L10n.text("SetupLarge")
         default:
-            return "Medium"
+            return L10n.text("SetupMedium")
         }
     }
 
@@ -283,7 +289,7 @@ private struct StartRecordingView: View {
                     .truncationMode(.tail)
                     .frame(width: 440, alignment: .leading)
                     .help(segmentCue)
-                    .accessibilityLabel("Recording \(segmentCue)")
+                    .accessibilityLabel(L10n.format("SetupRecordingCue", segmentCue))
                     .accessibilityAddTraits(.isHeader)
             }
             ForEach(segmentNotices, id: \.self) { notice in
@@ -293,7 +299,7 @@ private struct StartRecordingView: View {
                     .lineLimit(2)
                     .frame(width: 440, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel("Unavailable: \(notice)")
+                    .accessibilityLabel(L10n.format("SetupUnavailable", notice))
             }
             controls
         }
@@ -340,10 +346,10 @@ private struct StartRecordingView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
                 .buttonStyle(.plain)
-                .help(systemAudio ? "Output audio: ON" : "Output audio: OFF")
-                .accessibilityLabel("Output audio")
-                .accessibilityValue(systemAudio ? "On" : "Off")
-                .accessibilityHint("Toggles recording output audio.")
+                .help(systemAudio ? L10n.text("SetupOutputOn") : L10n.text("SetupOutputOff"))
+                .accessibilityLabel(L10n.text("SetupOutput"))
+                .accessibilityValue(systemAudio ? L10n.text("SetupOn") : L10n.text("SetupOff"))
+                .accessibilityHint(L10n.text("SetupOutputHint"))
 
                 // Microphone toggle
                 Button {
@@ -362,10 +368,10 @@ private struct StartRecordingView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
                 .buttonStyle(.plain)
-                .help(microphone ? "Microphone: ON" : "Microphone: OFF")
-                .accessibilityLabel("Microphone")
-                .accessibilityValue(microphone ? "On" : "Off")
-                .accessibilityHint("Toggles microphone recording.")
+                .help(microphone ? L10n.text("SetupMicrophoneOn") : L10n.text("SetupMicrophoneOff"))
+                .accessibilityLabel(L10n.text("SetupMicrophone"))
+                .accessibilityValue(microphone ? L10n.text("SetupOn") : L10n.text("SetupOff"))
+                .accessibilityHint(L10n.text("SetupMicrophoneHint"))
 
                 if captureType == .video && (microphone || pendingMicrophoneEnable) {
                     MicrophoneInputMeter(monitor: microphonePreview)
@@ -378,7 +384,7 @@ private struct StartRecordingView: View {
                     WebcamSetupPreview(deviceID: selectedWebcamID)
                         .frame(width: 80, height: 45)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
-                        .accessibilityLabel("Webcam preview")
+                        .accessibilityLabel(L10n.text("SetupWebcamPreview"))
                 }
 
                 Button {
@@ -396,10 +402,10 @@ private struct StartRecordingView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
                 .buttonStyle(.plain)
-                .help(webcamEnabled ? "Webcam overlay: ON" : "Webcam overlay: OFF")
-                .accessibilityLabel("Webcam overlay")
-                .accessibilityValue(webcamEnabled ? "On" : "Off")
-                .accessibilityHint("Toggles webcam overlay for this recording.")
+                .help(webcamEnabled ? L10n.text("SetupWebcamOn") : L10n.text("SetupWebcamOff"))
+                .accessibilityLabel(L10n.text("SetupWebcamOverlay"))
+                .accessibilityValue(webcamEnabled ? L10n.text("SetupOn") : L10n.text("SetupOff"))
+                .accessibilityHint(L10n.text("SetupWebcamHint"))
             }
 
             if let gifCapacity {
@@ -419,10 +425,10 @@ private struct StartRecordingView: View {
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
-                .help("How long the GIF records. 5 s and 10 s stop on their own; Manual runs until you stop it or the GIF limit is reached.")
-                .accessibilityLabel("GIF length")
+                .help(L10n.text("SetupGifLengthHelp"))
+                .accessibilityLabel(L10n.text("SetupGifLength"))
                 .accessibilityValue(gifDurationSpokenLabel(gifDuration))
-                .accessibilityHint("Choose Manual, 5 seconds, or 10 seconds.")
+                .accessibilityHint(L10n.text("SetupGifLengthHint"))
 
                 if let gifCapacityNote {
                     Button { showsGifInfo.toggle() } label: {
@@ -433,7 +439,7 @@ private struct StartRecordingView: View {
                     }
                     .buttonStyle(.plain)
                     .help(gifCapacityNote)
-                    .accessibilityLabel("GIF recording limit")
+                    .accessibilityLabel(L10n.text("SetupGifLimit"))
                     .accessibilityValue(gifCapacityNote)
                     .popover(isPresented: $showsGifInfo) {
                         Text(gifCapacityNote)
@@ -459,11 +465,11 @@ private struct StartRecordingView: View {
             }
             .buttonStyle(.plain)
             .help(mouseClicksHelp)
-            .accessibilityLabel(isStudioRecording ? "Click highlights in Studio" : "Mouse click visuals")
-            .accessibilityValue(mouseClicksEnabled ? "On" : "Off")
+            .accessibilityLabel(isStudioRecording ? L10n.text("SetupStudioClicks") : L10n.text("SetupMouseClicks"))
+            .accessibilityValue(mouseClicksEnabled ? L10n.text("SetupOn") : L10n.text("SetupOff"))
             .accessibilityHint(isStudioRecording
-                ? "Sets whether the Studio project starts with click highlights on. Nothing is drawn into the recording."
-                : "Toggles mouse click visuals for this recording.")
+                ? L10n.text("SetupStudioClicksHint")
+                : L10n.text("SetupMouseClicksHint"))
 
             if captureType == .video {
                 recordingSettings
@@ -471,25 +477,25 @@ private struct StartRecordingView: View {
 
             if isStudioRecording {
                 // Not a control: it says which of the two menu commands this recording came from.
-                Label("Studio", systemImage: "square.stack.3d.up.fill")
+                Label { Text(verbatim: "Studio") } icon: { Image(systemName: "square.stack.3d.up.fill") }
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.primary.opacity(0.75))
                     .padding(.horizontal, 6)
-                    .help("A Studio recording: the screen and camera are kept as separate layers, and Tiny Clips Studio opens when recording ends.")
+                    .help(L10n.text("SetupStudioHelp"))
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Studio recording")
+                    .accessibilityLabel(L10n.text("SetupStudioRecording"))
             }
 
             if let area = target?.windowAreaSelection {
-                Label(area.wasClipped ? "Window area · clipped" : "Window area · fixed", systemImage: "viewfinder.rectangular")
+                Label(area.wasClipped ? L10n.text("SetupWindowClipped") : L10n.text("SetupWindowFixed"), systemImage: "viewfinder.rectangular")
                     .font(.system(size: 11, weight: .medium))
-                    .help("The area is fixed to one display and includes visible overlays.")
-                    .accessibilityHint("The area is fixed to one display and includes visible overlays.")
+                    .help(L10n.text("SetupWindowAreaHelp"))
+                    .accessibilityHint(L10n.text("SetupWindowAreaHelp"))
             } else if let window = target?.window {
-                Label("Window only", systemImage: "macwindow")
+                Label(L10n.text("SetupWindowOnly"), systemImage: "macwindow")
                     .font(.system(size: 11, weight: .medium))
-                    .help(window.title ?? "Follows the selected window and excludes other windows.")
-                    .accessibilityValue(window.title ?? "Selected window")
+                    .help(window.title ?? L10n.text("SetupWindowOnlyHelp"))
+                    .accessibilityValue(window.title ?? L10n.text("SetupSelectedWindow"))
             }
 
             Divider()
@@ -518,7 +524,7 @@ private struct StartRecordingView: View {
                     Circle()
                         .fill(.red)
                         .frame(width: 10, height: 10)
-                    Text("Record")
+                    Text(L10n.text("SetupRecord"))
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.white)
                 }
@@ -533,10 +539,10 @@ private struct StartRecordingView: View {
             .opacity(canStart ? 1 : 0.5)
             .accessibilityHint(
                 segmentCue != nil
-                    ? "Records this segment of the Studio plan. The recording becomes the segment's active take."
+                    ? L10n.text("SetupSegmentRecordHint")
                     : isStudioRecording
-                    ? "Starts a Studio recording with the selected audio options. Tiny Clips Studio opens when it ends."
-                    : "Starts recording with the selected audio options."
+                    ? L10n.text("SetupStudioRecordHint")
+                    : L10n.text("SetupRecordHint")
             )
 
             // Cancel button
@@ -551,10 +557,10 @@ private struct StartRecordingView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.plain)
-            .help("Cancel")
+            .help(L10n.text("SetupCancel"))
             .keyboardShortcut(.cancelAction)
-            .accessibilityLabel("Cancel recording setup")
-            .accessibilityHint("Closes this panel without recording.")
+            .accessibilityLabel(L10n.text("SetupCancelRecording"))
+            .accessibilityHint(L10n.text("SetupCancelHint"))
         }
     }
 
@@ -563,43 +569,43 @@ private struct StartRecordingView: View {
     private var recordingSettings: some View {
         Menu {
             Picker(selection: $selectedMicrophoneID) {
-                Text("System Default").tag("")
+                Text(L10n.text("SetupSystemDefault")).tag("")
                 ForEach(availableMicrophones) { device in
                     Text(device.name).tag(device.id)
                 }
             } label: {
-                Label("Microphone", systemImage: "mic")
+                Label(L10n.text("SetupMicrophone"), systemImage: "mic")
             }
             .pickerStyle(.menu)
 
             if webcamEnabled {
                 Picker(selection: $selectedWebcamID) {
-                    Text("System Default").tag("")
+                    Text(L10n.text("SetupSystemDefault")).tag("")
                     ForEach(availableWebcams) { device in
                         Text(device.name).tag(device.id)
                     }
                 } label: {
-                    Label("Webcam", systemImage: "video")
+                    Label(L10n.text("SetupWebcam"), systemImage: "video")
                 }
                 .pickerStyle(.menu)
 
                 Divider()
 
-                Picker("Shape", selection: $webcamShape) {
-                    Text("Circle").tag("circle")
-                    Text("Rounded rectangle").tag("rounded")
-                    Text("Rectangle").tag("rectangle")
+                Picker(L10n.text("SetupShape"), selection: $webcamShape) {
+                    Text(L10n.text("SetupCircle")).tag("circle")
+                    Text(L10n.text("SetupRoundedRectangle")).tag("rounded")
+                    Text(L10n.text("SetupRectangle")).tag("rectangle")
                 }
-                Picker("Corner", selection: $webcamCorner) {
-                    Text("Top left").tag("topLeft")
-                    Text("Top right").tag("topRight")
-                    Text("Bottom left").tag("bottomLeft")
-                    Text("Bottom right").tag("bottomRight")
+                Picker(L10n.text("SetupCorner"), selection: $webcamCorner) {
+                    Text(L10n.text("SetupTopLeft")).tag("topLeft")
+                    Text(L10n.text("SetupTopRight")).tag("topRight")
+                    Text(L10n.text("SetupBottomLeft")).tag("bottomLeft")
+                    Text(L10n.text("SetupBottomRight")).tag("bottomRight")
                 }
-                Picker("Size", selection: $webcamSize) {
-                    Text("Small").tag("small")
-                    Text("Medium").tag("medium")
-                    Text("Large").tag("large")
+                Picker(L10n.text("SetupSize"), selection: $webcamSize) {
+                    Text(L10n.text("SetupSmall")).tag("small")
+                    Text(L10n.text("SetupMedium")).tag("medium")
+                    Text(L10n.text("SetupLarge")).tag("large")
                 }
             }
 
@@ -612,13 +618,13 @@ private struct StartRecordingView: View {
                         shortcutPermissionMissing = enabled && !recordShortcuts
                     }
                 )) {
-                    Label("Show keyboard shortcuts", systemImage: "keyboard")
+                    Label(L10n.text("SetupShowShortcuts"), systemImage: "keyboard")
                 }
-                .accessibilityHint("For this take only. Requires Input Monitoring. Regular typing is not captured.")
-                Text("This take only. Regular typing is not captured.")
+                .accessibilityHint(L10n.text("SetupShortcutsHint"))
+                Text(L10n.text("SetupShortcutsNote"))
                 if shortcutPermissionMissing {
-                    Text("Input Monitoring is off. You can record without shortcuts.")
-                    Button("Open Input Monitoring Settings…", systemImage: "gear") {
+                    Text(L10n.text("SetupInputMonitoringOff"))
+                    Button(L10n.text("SetupOpenInputMonitoring"), systemImage: "gear") {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
                             NSWorkspace.shared.open(url)
                         }
@@ -633,30 +639,32 @@ private struct StartRecordingView: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Recording settings. \(settingsSummary)")
-        .accessibilityLabel("Recording settings")
+        .help(L10n.format("SetupRecordingSettingsHelp", settingsSummary))
+        .accessibilityLabel(L10n.text("SetupRecordingSettings"))
         .accessibilityValue(settingsSummary)
     }
 
     private var mouseClicksHelp: String {
-        let state = mouseClicksEnabled ? "On" : "Off"
-        return isStudioRecording
-            ? "Click highlights in Studio: \(state). The project starts with them \(mouseClicksEnabled ? "on" : "off"); nothing is drawn into the recording."
-            : "Mouse clicks in recording: \(state.uppercased())"
+        if isStudioRecording {
+            return mouseClicksEnabled ? L10n.text("SetupStudioClicksOn") : L10n.text("SetupStudioClicksOff")
+        }
+        return mouseClicksEnabled ? L10n.text("SetupMouseClicksOn") : L10n.text("SetupMouseClicksOff")
     }
 
     private var settingsSummary: String {
-        let deviceName = availableMicrophones.first { $0.id == selectedMicrophoneID }?.name ?? "System Default"
-        var summary = microphone ? "Microphone: \(deviceName)." : "Microphone off. Selected input: \(deviceName)."
+        let deviceName = availableMicrophones.first { $0.id == selectedMicrophoneID }?.name ?? L10n.text("SetupSystemDefault")
+        var summary = [microphone
+            ? L10n.format("SetupMicrophoneSummary", deviceName)
+            : L10n.format("SetupMicrophoneOffSummary", deviceName)]
         if webcamEnabled {
-            summary += " Webcam: \(webcamShapeLabel), \(webcamCornerLabel), \(webcamSizeLabel)."
+            summary.append(L10n.format("SetupWebcamSummary", webcamShapeLabel, webcamCornerLabel, webcamSizeLabel))
         }
         if isStudioRecording {
-            summary += shortcutPermissionMissing
-                ? " Input Monitoring is off. You can record without shortcuts."
-                : " Keyboard shortcuts: \(recordShortcuts ? "On" : "Off")."
+            summary.append(shortcutPermissionMissing
+                ? L10n.text("SetupInputMonitoringOff")
+                : recordShortcuts ? L10n.text("SetupShortcutsOn") : L10n.text("SetupShortcutsOff"))
         }
-        return summary
+        return summary.joined(separator: " ")
     }
 
     // MARK: - Permission Handling

@@ -31,8 +31,7 @@
             <TextBlock
                 x:Name="Message"
                 VerticalAlignment="Center"
-                Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Copied" />
+                Style="{StaticResource BodyStrongTextBlockStyle}" />
         </StackPanel>
     </Border>
 </UserControl>

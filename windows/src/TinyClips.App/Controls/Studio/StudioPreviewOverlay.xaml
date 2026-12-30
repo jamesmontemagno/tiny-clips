@@ -19,7 +19,7 @@
             PointerMoved="OnHandlePointerMoved"
             PointerPressed="OnHandlePointerPressed"
             PointerReleased="OnHandlePointerEnded"
-            ToolTipService.ToolTip="Drag to move the camera"
+            x:Uid="LaneUIMoveCamera"
             Visibility="Collapsed">
             <Rectangle
                 x:Name="BubbleOutline"

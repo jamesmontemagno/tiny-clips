@@ -10,15 +10,15 @@ struct MouseClickOverlayControls: View {
 
     var body: some View {
         HStack {
-            Text("Color")
+            Text(L10n.text("ClicksColor"))
             Spacer()
             MouseClickColorWell(color: color)
                 .frame(width: 44, height: 22)
-                .accessibilityLabel("Mouse click color")
+                .accessibilityLabel(L10n.text("ClicksColorName"))
         }
 
         SettingsSliderRow(
-            title: "Size",
+            title: L10n.text("SetupSize"), searchID: "SetupSize",
             value: size,
             range: 12...100,
             step: 1,
@@ -26,7 +26,7 @@ struct MouseClickOverlayControls: View {
         )
 
         SettingsSliderRow(
-            title: "Stroke width",
+            title: L10n.text("ClicksStroke"), searchID: "ClicksStroke",
             value: strokeWidth,
             range: 1...10,
             step: 1,
@@ -34,7 +34,7 @@ struct MouseClickOverlayControls: View {
         )
 
         SettingsSliderRow(
-            title: "Opacity",
+            title: L10n.text("PinOpacity"), searchID: "PinOpacity",
             value: opacity,
             range: 0.1...1.0,
             step: 0.05,
@@ -42,11 +42,11 @@ struct MouseClickOverlayControls: View {
         )
 
         SettingsSliderRow(
-            title: "Duration",
+            title: L10n.text("StudioLabelDuration"), searchID: "StudioLabelDuration",
             value: duration,
             range: 0.15...1.0,
             step: 0.05,
-            valueText: String(format: "%.2f s", duration.wrappedValue)
+            valueText: String(format: "%.2f s", locale: Locale.current, duration.wrappedValue)
         )
     }
 }

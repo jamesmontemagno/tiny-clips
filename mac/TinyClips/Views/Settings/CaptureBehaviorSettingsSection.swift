@@ -4,31 +4,31 @@ struct CaptureBehaviorSettingsSection: View {
     @ObservedObject var settings: CaptureSettings
 
     var body: some View {
-        SettingsFormSection("Capture Behavior", icon: "camera.viewfinder") {
-            Picker("When capturing a display", selection: $settings.multiMonitorCaptureMode) {
+        SettingsFormSection(L10n.text("NavBehavior"), searchID: "NavBehavior", icon: "camera.viewfinder") {
+            Picker(L10n.text("CapDisplay"), selection: $settings.multiMonitorCaptureMode) {
                 ForEach(MultiMonitorCaptureMode.allCases, id: \.self) { mode in
                     Text(mode.label).tag(mode)
                 }
             }
-            .help("Choose whether TinyClips asks for a display or captures one automatically when multiple monitors are connected.")
-            .settingsSearchAnchor("When capturing a display")
+            .help(L10n.text("CapDisplayHelp"))
+            .settingsSearchAnchor("CapDisplay")
 
             SettingsToggleRow(
-                title: "Show region capture instructions",
-                description: "Show keyboard hints, coordinates, and dimensions while selecting a region.",
+                title: L10n.text("CapHints"), searchID: "CapHints",
+                description: L10n.text("CapHintsDetail"),
                 isOn: $settings.showRegionCaptureInstructions,
-                help: "Turn off to hide instruction and coordinate labels. The crosshair, selection border, and magnifier remain visible."
+                help: L10n.text("CapHintsHelp")
             )
 
             SettingsToggleRow(
-                title: "Confirm region selection",
-                description: "Review the selected region and press Return to capture it.",
+                title: L10n.text("CapConfirm"), searchID: "CapConfirm",
+                description: L10n.text("CapConfirmDetail"),
                 isOn: $settings.confirmRegionSelection,
-                help: "When off, finishing a selection with Space, a click, a drag, or snapping captures it immediately."
+                help: L10n.text("CapConfirmHelp")
             )
 
             SettingsSliderRow(
-                title: "Slow pointer speed",
+                title: L10n.text("CapSlow"), searchID: "CapSlow",
                 value: Binding(
                     get: { Double(settings.regionSlowPointerPercent) },
                     set: { settings.regionSlowPointerPercent = Int($0.rounded()) }
@@ -37,21 +37,21 @@ struct CaptureBehaviorSettingsSection: View {
                     ... Double(CaptureSettings.regionSlowPointerPercentRange.upperBound),
                 step: 1,
                 valueText: "\(settings.regionSlowPointerPercent)%",
-                help: "How fast the mouse pointer moves while you hold Command in the region selector, to aim at an exact pixel."
+                help: L10n.text("CapSlowHelp")
             )
 
             SettingsToggleRow(
-                title: "Include TinyClips in captures",
-                description: "For demos and development. TinyClips windows can appear in captures and in window selection.",
+                title: L10n.text("CapInclude"), searchID: "CapInclude",
+                description: L10n.text("CapIncludeDetail"),
                 isOn: $settings.includeTinyClipsInCapture,
-                help: "For developer/demo use. When enabled, TinyClips windows can appear in screenshots, recordings, and window selection."
+                help: L10n.text("CapIncludeHelp")
             )
 
             SettingsToggleRow(
-                title: "Show watermark",
-                description: "Adds 'Captured on Tiny Clips' to the bottom-right corner of screenshots, recordings, and GIFs.",
+                title: L10n.text("CapWatermark"), searchID: "CapWatermark",
+                description: L10n.text("CapWatermarkDetail"),
                 isOn: $settings.showBrandingOverlay,
-                help: "Adds a 'Captured on Tiny Clips' watermark to the bottom-right corner of screenshots, recordings, and GIFs."
+                help: L10n.text("CapWatermarkHelp")
             )
         }
     }

@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+- **Language preview:** choose System or a preferred interface language in General settings, then quit and reopen Tiny Clips. The app keeps your regional formatting preferences and sizes the Settings sidebar to fit translated page names and the search hint. Spanish, French, German, Brazilian Portuguese, Italian, Japanese, Simplified Chinese and Korean are in progress; some screens still use English. Studio caption times keep the same format (for example, `1:05.3`) in every language.
+
 ### Changed
 - **New 3D app icon:** The extruded focus-bracket icon from the Tiny Clips 3 launch video replaces the flat icon, in the same blue as the Windows app. The menu bar icon and the 32 px and smaller sizes stay flat so they remain sharp. Insiders builds get a green 3D icon. Regenerate every macOS and Windows icon with `python shared/app_icons.py`.
 

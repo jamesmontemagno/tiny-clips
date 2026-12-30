@@ -163,7 +163,7 @@ public sealed partial class TeleprompterWindow : Window
         UpdatePlayback();
     }
 
-    private void UpdateSpeedLabel() => SpeedLabel.Text = $"{SpeedSlider.Value:N0} DIPs/s";
+    private void UpdateSpeedLabel() => SpeedLabel.Text = AppText.Format("DeviceSetupSpeedShort", SpeedSlider.Value);
 
     private void OnScrollTick(object? sender, object e)
     {
@@ -200,7 +200,7 @@ public sealed partial class TeleprompterWindow : Window
 
         PlaybackButton.IsEnabled = RestartButton.IsEnabled = !_recordingPaused && maxOffset > 0;
         PlaybackIcon.Symbol = play ? Symbol.Pause : Symbol.Play;
-        var label = play ? "Pause scrolling" : "Play scrolling";
+        var label = play ? AppText.Get("DeviceSetupPauseScroll") : AppText.Get("DeviceSetupPlayScroll");
         AutomationProperties.SetName(PlaybackButton, label);
         ToolTipService.SetToolTip(PlaybackButton, label);
     }

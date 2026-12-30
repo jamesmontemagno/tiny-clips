@@ -13,7 +13,7 @@ struct StudioRootView: View {
         Group {
             switch viewModel.state {
             case .loading:
-                ProgressView("Opening…")
+                ProgressView(L10n.text("StudioOpening"))
             case .unavailable(let message):
                 StudioUnavailableView(message: message, viewModel: viewModel)
             case .ready:
@@ -38,7 +38,7 @@ private struct StudioUnavailableView: View {
                     .font(.system(size: 34))
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
-                Text("This project can't be opened")
+                Text(L10n.text("LaneUICannotOpen"))
                     .font(.headline)
                 Text(message)
                     .font(.callout)
@@ -50,11 +50,11 @@ private struct StudioUnavailableView: View {
 
             // The way out: the recording itself, as an ordinary video.
             if viewModel.canSaveScreenRecording {
-                Button(viewModel.isSavingScreenRecording ? "Saving…" : "Save Screen Recording", systemImage: StudioSymbol.saveRecording) {
+                Button(viewModel.isSavingScreenRecording ? L10n.text("EditorSaving") : L10n.text("LaneUISaveScreen"), systemImage: StudioSymbol.saveRecording) {
                     viewModel.saveScreenRecording()
                 }
                 .disabled(viewModel.isSavingScreenRecording)
-                .help("Saves this project's screen recording to your videos folder as an ordinary video. The project is kept as it is.")
+                .help(L10n.text("LaneUISaveScreenHelp"))
 
                 if let status = viewModel.screenRecordingStatus {
                     Text(status)
@@ -68,10 +68,10 @@ private struct StudioUnavailableView: View {
             Button(role: .destructive) {
                 viewModel.deleteProject()
             } label: {
-                Label("Delete Project…", systemImage: "trash")
+                Label(L10n.text("StudioDeleteProject"), systemImage: "trash")
             }
             .disabled(!viewModel.canDeleteProject || viewModel.isSavingScreenRecording)
-            .help("Delete what is left of this project. Asks first.")
+            .help(L10n.text("LaneUIDeleteHelp"))
         }
         .padding(32)
     }
@@ -115,10 +115,10 @@ private struct StudioEditorView: View {
         }
         .disabled(viewModel.isExporting || viewModel.isBusy)
         .overlay { overlayContent }
-        .alert("Studio could not update the timeline", isPresented: Binding(
+        .alert(L10n.text("LaneUIUpdateFailed"), isPresented: Binding(
             get: { viewModel.assemblyError != nil },
             set: { if !$0 { viewModel.assemblyError = nil } }
-        )) { Button("OK", role: .cancel) {} } message: { Text(viewModel.assemblyError ?? "") }
+        )) { Button(L10n.text("StudioLabelOk"), role: .cancel) {} } message: { Text(viewModel.assemblyError ?? "") }
     }
 
     private func editorColumns(totalWidth: CGFloat) -> some View {
@@ -170,7 +170,7 @@ private struct StudioEditorView: View {
                 )
                 .overlay {
                     if isDroppingVideo {
-                        Label("Append to timeline", systemImage: "plus")
+                        Label(L10n.text("LaneUIAppend"), systemImage: "plus")
                             .padding(10)
                             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
                             .allowsHitTesting(false)
@@ -196,7 +196,7 @@ private struct StudioEditorView: View {
         if viewModel.isExporting {
             StudioExportOverlay(
                 progress: viewModel.exportProgress,
-                title: viewModel.isExportingAudio ? "Exporting Audio…" : "Exporting…"
+                title: viewModel.isExportingAudio ? L10n.text("LaneUIExportingAudio") : L10n.text("LaneUIExporting")
             ) { viewModel.cancelExport() }
         } else if viewModel.narrationPlayer != nil {
             StudioNarrationTransport(viewModel: viewModel)
@@ -205,7 +205,7 @@ private struct StudioEditorView: View {
             StudioBusyOverlay(message: message, showsCancel: viewModel.canCancelAssembly) { viewModel.cancelAssembly() }
         } else if viewModel.isPreparingGif {
             // Esc also cancels: the window handles it.
-            StudioBusyOverlay(message: "Preparing GIF… Esc to cancel.", showsCancel: true) { viewModel.cancelGifPreparation() }
+            StudioBusyOverlay(message: L10n.text("LaneUIPreparingGif"), showsCancel: true) { viewModel.cancelGifPreparation() }
         }
     }
 }
@@ -225,8 +225,8 @@ private struct StudioTakeNoticeView: View {
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             if notice.trimmerMessage == nil {
-                Button("Show in Library") { viewModel.showTakeInLibrary(notice) }
-                    .help("Show the take's draft in the Clips Library. Deleting it there does not change this project.")
+                Button(L10n.text("LaneUIShowInLibrary")) { viewModel.showTakeInLibrary(notice) }
+                    .help(L10n.text("LaneUIShowInLibraryHelp"))
             }
             Button {
                 viewModel.dismissTakeNotice()
@@ -234,7 +234,7 @@ private struct StudioTakeNoticeView: View {
                 Image(systemName: "xmark")
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel("Dismiss")
+            .accessibilityLabel(L10n.text("StudioLabelDismiss"))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -271,7 +271,7 @@ private struct StudioHeaderView: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(viewModel.clipName)
+                Text(viewModel.clipDisplayName)
                     .font(.headline)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -291,8 +291,8 @@ private struct StudioHeaderView: View {
                 Image(systemName: "arrow.uturn.backward")
             }
             .disabled(!viewModel.canUndo)
-            .accessibilityLabel("Undo")
-            .help("Undo (Command-Z)")
+            .accessibilityLabel(L10n.text("StudioUndo"))
+            .help(L10n.text("StudioUndoHelp"))
 
             Button {
                 viewModel.redo()
@@ -300,8 +300,8 @@ private struct StudioHeaderView: View {
                 Image(systemName: "arrow.uturn.forward")
             }
             .disabled(!viewModel.canRedo)
-            .accessibilityLabel("Redo")
-            .help("Redo (Shift-Command-Z)")
+            .accessibilityLabel(L10n.text("StudioRedo"))
+            .help(L10n.text("StudioRedoHelp"))
 
             StudioStylesButton(viewModel: viewModel)
 
@@ -309,12 +309,12 @@ private struct StudioHeaderView: View {
 
             if !viewModel.isPlanOnly {
                 Toggle(isOn: Binding(get: { viewModel.isHighlightLaneShown }, set: viewModel.setHighlightLaneShown)) {
-                    Label("Highlights lane", systemImage: "highlighter")
+                    Label(L10n.text("StudioHighlightsLane"), systemImage: "highlighter")
                         .labelStyle(.iconOnly)
                 }
                 .toggleStyle(.button)
-                .accessibilityLabel("Highlights lane")
-                .accessibilityValue(viewModel.isHighlightLaneShown ? "Shown" : "Hidden")
+                .accessibilityLabel(L10n.text("StudioHighlightsLane"))
+                .accessibilityValue(viewModel.isHighlightLaneShown ? L10n.text("StudioShown") : L10n.text("StudioHidden"))
                 .help(viewModel.highlightLaneToggleHelp)
             }
 
@@ -324,7 +324,7 @@ private struct StudioHeaderView: View {
                 Button {
                     viewModel.export()
                 } label: {
-                    Label("Export", systemImage: "square.and.arrow.up")
+                    Label(L10n.text("StudioExport"), systemImage: "square.and.arrow.up")
                         .font(.body.weight(.medium))
                         .padding(.horizontal, 12)
                         .frame(height: 28)
@@ -342,19 +342,19 @@ private struct StudioHeaderView: View {
                     .accessibilityHidden(true)
 
                 Menu {
-                    Button("Export Video…") { viewModel.export() }
-                    Button("Export Audio…") { viewModel.exportAudio() }
+                    Button(L10n.text("StudioExportVideo")) { viewModel.export() }
+                    Button(L10n.text("StudioExportAudio")) { viewModel.exportAudio() }
                         .disabled(!viewModel.canExportAudio)
                         .help(viewModel.exportAudioHelp)
-                    Button("Make GIF…", systemImage: "photo.stack") { viewModel.makeGif() }
+                    Button(L10n.text("StudioMakeGif"), systemImage: "photo.stack") { viewModel.makeGif() }
                         .disabled(!viewModel.canUseFrame || viewModel.makeGifReason != nil)
                         .help(viewModel.makeGifReason ?? viewModel.makeGifHelp)
-                    Button("Export Highlight Video…") { viewModel.exportHighlightVideo() }
+                    Button(L10n.text("StudioExportHighlight")) { viewModel.exportHighlightVideo() }
                         .disabled(!viewModel.canExportHighlightVideo)
                         .help(viewModel.selectedHighlight == nil
-                              ? "Select a highlight on the Highlights lane to export it as a video"
-                              : "Export the selected highlight as an MP4 video")
-                    Button("Demo Kit…") { demoKit = viewModel.prepareDemoKit() }
+                              ? L10n.text("StudioSelectHighlight")
+                              : L10n.text("StudioExportHighlightHelp"))
+                    Button(L10n.text("StudioDemoKit")) { demoKit = viewModel.prepareDemoKit() }
                         .disabled(viewModel.isInGesture)
                 } label: {
                     Image(systemName: "chevron.down")
@@ -366,8 +366,8 @@ private struct StudioHeaderView: View {
                 .menuIndicator(.hidden)
                 .buttonStyle(.plain)
                 .fixedSize()
-                .help("Export the video or its audio, make a GIF, or make a Demo Kit")
-                .accessibilityLabel("More export options")
+                .help(L10n.text("StudioExportMenuHelp"))
+                .accessibilityLabel(L10n.text("StudioExportMenu"))
                 .popover(isPresented: audioExportOptionsBinding, arrowEdge: .bottom) {
                     if let options = viewModel.makeAudioExportOptions() {
                         StudioAudioExportOptionsView(options: options, viewModel: viewModel)
@@ -393,17 +393,17 @@ private struct StudioHeaderView: View {
     private var paneControls: some View {
         HStack(spacing: 6) {
             Toggle(isOn: $viewModel.isPlanSidebarVisible) {
-                Label("Plan", systemImage: "sidebar.left")
+                Label(L10n.text("StudioPlan"), systemImage: "sidebar.left")
             }
             .focused($focusedControl, equals: .plan)
-            .help(viewModel.isPlanSidebarVisible ? "Hide the plan" : "Show the plan")
-            .accessibilityLabel("Plan")
-            .accessibilityValue(viewModel.isPlanSidebarVisible ? "Shown" : "Hidden")
+            .help(viewModel.isPlanSidebarVisible ? L10n.text("StudioHidePlan") : L10n.text("StudioShowPlan"))
+            .accessibilityLabel(L10n.text("StudioPlan"))
+            .accessibilityValue(viewModel.isPlanSidebarVisible ? L10n.text("StudioShown") : L10n.text("StudioHidden"))
             if viewModel.offersBothPanes {
-                Toggle("Both Panes", isOn: Binding(get: { viewModel.showBothPanes }, set: viewModel.setShowBothPanes))
+                Toggle(L10n.text("StudioBothPanes"), isOn: Binding(get: { viewModel.showBothPanes }, set: viewModel.setShowBothPanes))
                     .focused($focusedControl, equals: .both)
-                    .help("Show Plan and the inspector together instead of switching between them")
-                    .accessibilityHint("Keep Plan and the inspector open together in a narrow window.")
+                    .help(L10n.text("StudioBothPanesHelp"))
+                    .accessibilityHint(L10n.text("StudioBothPanesHint"))
             }
         }
         .toggleStyle(.button)
@@ -416,9 +416,9 @@ private struct StudioHeaderView: View {
     /// Opening another project, saving this one as a folder, and deleting it.
     private var projectMenu: some View {
         Menu {
-            Section("Open Recent") {
+            Section(L10n.text("StudioOpenRecent")) {
                 if viewModel.recentProjects.isEmpty {
-                    Text("No Other Projects")
+                    Text(L10n.text("StudioNoProjects"))
                 } else {
                     ForEach(viewModel.recentProjects, id: \.id) { summary in
                         Button(StudioRecentProjectsMenu.title(for: summary)) {
@@ -430,17 +430,17 @@ private struct StudioHeaderView: View {
             Button {
                 StudioWindowRegistry.shared.chooseProjectFileToOpen()
             } label: {
-                Label("Open Project…", systemImage: "folder")
+                Label(L10n.text("StudioOpenProject"), systemImage: "folder")
             }
             Divider()
             Button {
                 viewModel.saveProjectFolder()
             } label: {
-                Label("Save Project", systemImage: "square.and.arrow.down")
+                Label(L10n.text("StudioSaveProject"), systemImage: "square.and.arrow.down")
             }
             .disabled(!viewModel.canSaveProjectFolder)
             .help(viewModel.projectFolderHelp)
-            Button("Save Project As…") {
+            Button(L10n.text("StudioSaveProjectAs")) {
                 viewModel.saveProjectFolder(saveAs: true)
             }
             .disabled(!viewModel.canSaveProjectFolder)
@@ -450,30 +450,30 @@ private struct StudioHeaderView: View {
                 Button {
                     viewModel.createPlanFromTimeline()
                 } label: {
-                    Label("Create Plan from Timeline", systemImage: "list.bullet.rectangle")
+                    Label(L10n.text("StudioCreatePlan"), systemImage: "list.bullet.rectangle")
                 }
                 .disabled(!viewModel.canCreatePlan)
-                .help("Turn each run of clips from one recording into a segment of a plan")
+                .help(L10n.text("StudioCreatePlanHelp"))
             }
             Divider()
             Button(role: .destructive) {
                 viewModel.deleteProject()
             } label: {
-                Label("Delete Project…", systemImage: "trash")
+                Label(L10n.text("StudioDeleteProject"), systemImage: "trash")
             }
             .disabled(!viewModel.canDeleteProject)
         } label: {
-            Label("Project", systemImage: "folder")
+            Label(L10n.text("StudioProject"), systemImage: "folder")
         }
         .menuStyle(.button)
         .fixedSize()
-        .help("Open another project, save this one to a folder, or delete it")
-        .accessibilityLabel("Project")
+        .help(L10n.text("StudioProjectHelp"))
+        .accessibilityLabel(L10n.text("StudioProject"))
     }
 
     private var exportSizeText: String {
         let size = viewModel.exportRenderSize(for: StudioExportResolution(stored: exportResolution))
-        return "Exports at \(Int(size.width)) × \(Int(size.height))"
+        return L10n.format("StudioExportsAt", "\(Int(size.width)) × \(Int(size.height))")
     }
 
     private var exportOptionsBinding: Binding<Bool> {
@@ -509,7 +509,10 @@ private struct StudioCanvasMenu: View {
     ]
     private var size: StudioCanvasSize? { viewModel.manifest?.canvas.size }
     private var aspect: StudioCanvasAspect { viewModel.manifest?.canvas.aspect ?? .auto }
-    private var sizeLabel: String { size.map { "\($0.width) × \($0.height)" } ?? "Match source" }
+    private var sizeLabel: String { size.map { "\($0.width) × \($0.height)" } ?? L10n.text("StudioMatchSource") }
+    private func aspectName(_ aspect: StudioCanvasAspect) -> String {
+        aspect == .auto ? L10n.text("StudioAspectAuto") : StudioEditorModel.aspectName(aspect)
+    }
     private var hasCustomSize: Bool {
         guard let size else { return false }
         return !Self.presets.contains { $0.width == size.width && $0.height == size.height }
@@ -517,7 +520,7 @@ private struct StudioCanvasMenu: View {
 
     var body: some View {
         Menu {
-            Section("Project canvas size") {
+            Section(L10n.text("StudioCanvasSize")) {
                 ForEach(Self.presets.indices, id: \.self) { index in
                     let preset = Self.presets[index]
                     Button { viewModel.setCanvasSize(preset) } label: {
@@ -526,26 +529,26 @@ private struct StudioCanvasMenu: View {
                     }
                 }
                 Button { showsCustomSize = true } label: {
-                    sizeChoice(hasCustomSize ? "Custom: \(sizeLabel)…" : "Custom Size…", selected: hasCustomSize)
+                    sizeChoice(hasCustomSize ? L10n.format("StudioCustomDimensions", sizeLabel) : L10n.text("StudioCustomSize"), selected: hasCustomSize)
                 }
                 Button { viewModel.setCanvasSize(nil) } label: {
-                    sizeChoice("Match source", selected: size == nil)
+                    sizeChoice(L10n.text("StudioMatchSource"), selected: size == nil)
                 }
             }
             Divider()
-            Picker("Aspect ratio", selection: Binding(get: { aspect }, set: viewModel.setCanvasAspect)) {
+            Picker(L10n.text("StudioAspectRatio"), selection: Binding(get: { aspect }, set: viewModel.setCanvasAspect)) {
                 ForEach(Self.aspects, id: \.self) { aspect in
-                    Text(StudioEditorModel.aspectName(aspect)).tag(aspect)
+                    Text(aspectName(aspect)).tag(aspect)
                 }
             }
         } label: {
-            Label("Canvas", systemImage: "aspectratio")
+            Label(L10n.text("StudioCanvas"), systemImage: "aspectratio")
         }
         .menuStyle(.button)
         .fixedSize()
-        .help("Change the canvas size and aspect ratio for the entire project. Base size: \(sizeLabel).")
-        .accessibilityLabel("Project canvas")
-        .accessibilityValue("\(sizeLabel), \(StudioEditorModel.aspectName(aspect)) aspect ratio")
+        .help(L10n.format("StudioCanvasHelp", sizeLabel))
+        .accessibilityLabel(L10n.text("StudioCanvasName"))
+        .accessibilityValue(L10n.format("StudioCanvasValue", sizeLabel, aspectName(aspect)))
         .sheet(isPresented: $showsCustomSize) {
             StudioCustomCanvasSizeView(size: size ?? .fullHD) { viewModel.setCanvasSize($0) }
         }
@@ -579,18 +582,18 @@ private struct StudioCustomCanvasSizeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Custom canvas size").font(.headline)
+            Text(L10n.text("StudioCustomCanvas")).font(.headline)
             Form {
-                TextField("Width (pixels)", text: $width)
-                TextField("Height (pixels)", text: $height)
+                TextField(L10n.text("StudioCanvasWidth"), text: $width)
+                TextField(L10n.text("StudioCanvasHeight"), text: $height)
             }
-            Text("Enter even numbers from 2 to 8192 pixels. This size applies to every clip.")
+            Text(L10n.text("StudioCanvasHint"))
                 .font(.callout)
                 .foregroundStyle(.secondary)
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Apply") {
+                Button(L10n.text("StudioCancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(L10n.text("StudioCanvasApply")) {
                     guard let enteredSize else { return }
                     apply(enteredSize)
                     dismiss()
@@ -636,7 +639,7 @@ private struct StudioPreviewView: View {
                     // selected annotation.
                     .allowsHitTesting(false)
                     .accessibilityElement()
-                    .accessibilityLabel("Preview")
+                    .accessibilityLabel(L10n.text("StudioLabelPreview"))
                     .accessibilityValue(previewDescription)
                     .offset(x: CGFloat(canvasRect.x), y: CGFloat(canvasRect.y))
 
@@ -663,10 +666,10 @@ private struct StudioPreviewView: View {
 
     private var previewDescription: String {
         guard let editor = viewModel.editor else { return "" }
-        let layout = StudioEditorModel.layoutName(editor.effectiveLayout)
+        let layout = StudioLaneText.layout(editor.effectiveLayout)
         guard editor.effectiveLayout == .bubble else { return layout }
-        let corner = StudioEditorModel.anchorName(editor.currentScene.bubble.anchor).lowercased()
-        return "\(layout), camera \(corner)"
+        let corner = StudioLaneText.anchor(editor.currentScene.bubble.anchor)
+        return L10n.format("LaneUICameraPosition", layout, corner)
     }
 
     /// A handle over the camera bubble. Dragging it moves the bubble; the Position and offset
@@ -717,7 +720,7 @@ private struct StudioPreviewView: View {
                     .onEnded { _ in endBubbleDrag() }
             )
             .onDisappear { endBubbleDrag() }
-            .help("Drag to move the camera")
+            .help(L10n.text("LaneUIMoveCamera"))
             .accessibilityHidden(true)
             .offset(x: origin.x, y: origin.y)
     }
@@ -776,27 +779,63 @@ final class StudioPlayerHostView: NSView {
 
 enum StudioBackgroundPresets {
     static let solid = solidBackgroundPresets.filter { $0.style == .solid } + [
-        ExportBackgroundPreset(id: "slate", label: "Slate", style: .solid, primary: Color(red: 86 / 255, green: 101 / 255, blue: 115 / 255), secondary: nil),
-        ExportBackgroundPreset(id: "ivory", label: "Ivory", style: .solid, primary: Color(red: 247 / 255, green: 242 / 255, blue: 230 / 255), secondary: nil),
-        ExportBackgroundPreset(id: "sand", label: "Sand", style: .solid, primary: Color(red: 222 / 255, green: 200 / 255, blue: 163 / 255), secondary: nil),
-        ExportBackgroundPreset(id: "rose", label: "Rose", style: .solid, primary: Color(red: 232 / 255, green: 158 / 255, blue: 176 / 255), secondary: nil),
-        ExportBackgroundPreset(id: "terracotta", label: "Terracotta", style: .solid, primary: Color(red: 191 / 255, green: 105 / 255, blue: 79 / 255), secondary: nil),
-        ExportBackgroundPreset(id: "sage", label: "Sage", style: .solid, primary: Color(red: 157 / 255, green: 181 / 255, blue: 154 / 255), secondary: nil),
-        ExportBackgroundPreset(id: "olive", label: "Olive", style: .solid, primary: Color(red: 117 / 255, green: 130 / 255, blue: 70 / 255), secondary: nil),
-        ExportBackgroundPreset(id: "navy", label: "Navy", style: .solid, primary: Color(red: 31 / 255, green: 48 / 255, blue: 82 / 255), secondary: nil),
-        ExportBackgroundPreset(id: "cobalt", label: "Cobalt", style: .solid, primary: Color(red: 57 / 255, green: 89 / 255, blue: 199 / 255), secondary: nil),
+        ExportBackgroundPreset(id: "slate", label: L10n.text("LaneUISlate"), style: .solid, primary: Color(red: 86 / 255, green: 101 / 255, blue: 115 / 255), secondary: nil),
+        ExportBackgroundPreset(id: "ivory", label: L10n.text("LaneUIIvory"), style: .solid, primary: Color(red: 247 / 255, green: 242 / 255, blue: 230 / 255), secondary: nil),
+        ExportBackgroundPreset(id: "sand", label: L10n.text("LaneUISand"), style: .solid, primary: Color(red: 222 / 255, green: 200 / 255, blue: 163 / 255), secondary: nil),
+        ExportBackgroundPreset(id: "rose", label: L10n.text("LaneUIRose"), style: .solid, primary: Color(red: 232 / 255, green: 158 / 255, blue: 176 / 255), secondary: nil),
+        ExportBackgroundPreset(id: "terracotta", label: L10n.text("LaneUITerracotta"), style: .solid, primary: Color(red: 191 / 255, green: 105 / 255, blue: 79 / 255), secondary: nil),
+        ExportBackgroundPreset(id: "sage", label: L10n.text("LaneUISage"), style: .solid, primary: Color(red: 157 / 255, green: 181 / 255, blue: 154 / 255), secondary: nil),
+        ExportBackgroundPreset(id: "olive", label: L10n.text("LaneUIOlive"), style: .solid, primary: Color(red: 117 / 255, green: 130 / 255, blue: 70 / 255), secondary: nil),
+        ExportBackgroundPreset(id: "navy", label: L10n.text("LaneUINavy"), style: .solid, primary: Color(red: 31 / 255, green: 48 / 255, blue: 82 / 255), secondary: nil),
+        ExportBackgroundPreset(id: "cobalt", label: L10n.text("LaneUICobalt"), style: .solid, primary: Color(red: 57 / 255, green: 89 / 255, blue: 199 / 255), secondary: nil),
     ]
 
     static let gradient = gradientBackgroundPresets + [
-        ExportBackgroundPreset(id: "dawn", label: "Dawn", style: .gradient, primary: Color(red: 250 / 255, green: 213 / 255, blue: 165 / 255), secondary: Color(red: 220 / 255, green: 160 / 255, blue: 190 / 255)),
-        ExportBackgroundPreset(id: "dusk", label: "Dusk", style: .gradient, primary: Color(red: 71 / 255, green: 65 / 255, blue: 122 / 255), secondary: Color(red: 216 / 255, green: 123 / 255, blue: 142 / 255)),
-        ExportBackgroundPreset(id: "meadow", label: "Meadow", style: .gradient, primary: Color(red: 201 / 255, green: 223 / 255, blue: 145 / 255), secondary: Color(red: 70 / 255, green: 158 / 255, blue: 146 / 255)),
-        ExportBackgroundPreset(id: "tide", label: "Tide", style: .gradient, primary: Color(red: 26 / 255, green: 79 / 255, blue: 110 / 255), secondary: Color(red: 129 / 255, green: 207 / 255, blue: 207 / 255)),
-        ExportBackgroundPreset(id: "lavender", label: "Lavender", style: .gradient, primary: Color(red: 216 / 255, green: 203 / 255, blue: 240 / 255), secondary: Color(red: 133 / 255, green: 146 / 255, blue: 210 / 255)),
-        ExportBackgroundPreset(id: "copper", label: "Copper", style: .gradient, primary: Color(red: 107 / 255, green: 62 / 255, blue: 52 / 255), secondary: Color(red: 225 / 255, green: 167 / 255, blue: 105 / 255)),
-        ExportBackgroundPreset(id: "arctic", label: "Arctic", style: .gradient, primary: Color(red: 229 / 255, green: 242 / 255, blue: 247 / 255), secondary: Color(red: 156 / 255, green: 185 / 255, blue: 204 / 255)),
-        ExportBackgroundPreset(id: "berry", label: "Berry", style: .gradient, primary: Color(red: 83 / 255, green: 37 / 255, blue: 92 / 255), secondary: Color(red: 207 / 255, green: 92 / 255, blue: 139 / 255)),
+        ExportBackgroundPreset(id: "dawn", label: L10n.text("LaneUIDawn"), style: .gradient, primary: Color(red: 250 / 255, green: 213 / 255, blue: 165 / 255), secondary: Color(red: 220 / 255, green: 160 / 255, blue: 190 / 255)),
+        ExportBackgroundPreset(id: "dusk", label: L10n.text("LaneUIDusk"), style: .gradient, primary: Color(red: 71 / 255, green: 65 / 255, blue: 122 / 255), secondary: Color(red: 216 / 255, green: 123 / 255, blue: 142 / 255)),
+        ExportBackgroundPreset(id: "meadow", label: L10n.text("LaneUIMeadow"), style: .gradient, primary: Color(red: 201 / 255, green: 223 / 255, blue: 145 / 255), secondary: Color(red: 70 / 255, green: 158 / 255, blue: 146 / 255)),
+        ExportBackgroundPreset(id: "tide", label: L10n.text("LaneUITide"), style: .gradient, primary: Color(red: 26 / 255, green: 79 / 255, blue: 110 / 255), secondary: Color(red: 129 / 255, green: 207 / 255, blue: 207 / 255)),
+        ExportBackgroundPreset(id: "lavender", label: L10n.text("LaneUILavender"), style: .gradient, primary: Color(red: 216 / 255, green: 203 / 255, blue: 240 / 255), secondary: Color(red: 133 / 255, green: 146 / 255, blue: 210 / 255)),
+        ExportBackgroundPreset(id: "copper", label: L10n.text("LaneUICopper"), style: .gradient, primary: Color(red: 107 / 255, green: 62 / 255, blue: 52 / 255), secondary: Color(red: 225 / 255, green: 167 / 255, blue: 105 / 255)),
+        ExportBackgroundPreset(id: "arctic", label: L10n.text("LaneUIArctic"), style: .gradient, primary: Color(red: 229 / 255, green: 242 / 255, blue: 247 / 255), secondary: Color(red: 156 / 255, green: 185 / 255, blue: 204 / 255)),
+        ExportBackgroundPreset(id: "berry", label: L10n.text("ShotToolsColorBerry"), style: .gradient, primary: Color(red: 83 / 255, green: 37 / 255, blue: 92 / 255), secondary: Color(red: 207 / 255, green: 92 / 255, blue: 139 / 255)),
     ]
+}
+
+private extension StudioInspectorPanel {
+    var studioTitle: String {
+        switch self {
+        case .scene: L10n.text("LaneUIScene")
+        case .background: L10n.text("StudioLabelBackground")
+        case .screen: L10n.text("StudioLabelScreen")
+        case .pointer: L10n.text("StudioLabelPointer")
+        case .camera: L10n.text("VidPrefCamera")
+        case .zoom: L10n.text("StudioLabelZoom")
+        case .cut: L10n.text("LaneUICut")
+        case .speed: L10n.text("StudioLabelSpeed")
+        case .annotate: L10n.text("LaneUIAnnotate")
+        case .captions: L10n.text("StudioLabelCaptions")
+        case .audio: L10n.text("LaneUIAudio")
+        case .project: L10n.text("StudioProject")
+        }
+    }
+
+    var studioSummary: String {
+        switch self {
+        case .scene: L10n.text("LaneUIScenePanel")
+        case .background: L10n.text("LaneUIBackgroundPanel")
+        case .screen: L10n.text("LaneUIScreenPanel")
+        case .pointer: L10n.text("LaneUIPointerPanel")
+        case .camera: L10n.text("LaneUICameraPanel")
+        case .zoom: L10n.text("LaneUIZoomLane")
+        case .cut: L10n.text("LaneUICutLane")
+        case .speed: L10n.text("LaneUISpeedLane")
+        case .annotate: L10n.text("LaneUIAnnotationPanel")
+        case .captions: L10n.text("LaneUICaptionsPanel")
+        case .audio: L10n.text("LaneUIAudioPanel")
+        case .project: L10n.text("LaneUIProjectPanel")
+        }
+    }
 }
 
 private struct StudioInspectorView: View {
@@ -820,7 +859,7 @@ private struct StudioInspectorView: View {
         HStack(spacing: 0) {
             if viewModel.isInspectorExpanded {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(panel.title)
+                    Text(panel.studioTitle)
                         .font(.headline)
                         .padding(.horizontal, StudioInspectorMetrics.contentInset)
                         .padding(.top, 14)
@@ -900,16 +939,16 @@ private struct StudioInspectorView: View {
     @ViewBuilder
     private var backgroundPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker("Style", selection: backgroundStyleBinding) {
-                Text("None").tag(StudioBackgroundStyle.none)
-                Text("Solid").tag(StudioBackgroundStyle.solid)
-                Text("Gradient").tag(StudioBackgroundStyle.gradient)
-                Text("Image").tag(StudioBackgroundStyle.image)
+            Picker(L10n.text("StudioLabelStyle"), selection: backgroundStyleBinding) {
+                Text(L10n.text("StudioLabelNone")).tag(StudioBackgroundStyle.none)
+                Text(L10n.text("StudioLabelSolid")).tag(StudioBackgroundStyle.solid)
+                Text(L10n.text("StudioLabelGradient")).tag(StudioBackgroundStyle.gradient)
+                Text(L10n.text("StudioLabelImage")).tag(StudioBackgroundStyle.image)
             }
             .pickerStyle(.menu)
-            .accessibilityLabel("Background style")
+            .accessibilityLabel(L10n.text("StudioLabelBackgroundStyle"))
             StudioSliderRow(
-                title: "Padding",
+                title: L10n.text("StudioLabelPadding"),
                 value: canvasPadding,
                 range: 0...0.4,
                 step: 0.01,
@@ -917,21 +956,21 @@ private struct StudioInspectorView: View {
                 onChange: { viewModel.setCanvasPadding($0) },
                 onEditingChanged: { gestureChanged($0) }
             )
-            .help("The space between the edge of the video and the screen")
+            .help(L10n.text("StudioLabelTheSpaceBetweenTheEdgeOfThe"))
             if viewModel.backgroundStyleSelection == .image {
                 backgroundImageSection
             } else if viewModel.backgroundStyleSelection != .none {
                 if background.style == .solid {
-                    swatchGrid(title: "Solid presets", presets: StudioBackgroundPresets.solid)
+                    swatchGrid(title: L10n.text("LaneUISolidPresets"), presets: StudioBackgroundPresets.solid)
                 } else {
-                    swatchGrid(title: "Gradient presets", presets: StudioBackgroundPresets.gradient)
+                    swatchGrid(title: L10n.text("LaneUIGradientPresets"), presets: StudioBackgroundPresets.gradient)
                 }
-                ColorPicker("Custom color", selection: backgroundPrimaryColorBinding, supportsOpacity: false)
+                ColorPicker(L10n.text("ShotToolsCustomColor"), selection: backgroundPrimaryColorBinding, supportsOpacity: false)
                 if background.style == .gradient {
                     let direction = StudioRenderGeometry.clampedGradientDirectionDegrees(background.gradientDirectionDegrees)
-                    ColorPicker("Second color", selection: backgroundSecondaryColorBinding, supportsOpacity: false)
+                    ColorPicker(L10n.text("SavedStyleSecondColor"), selection: backgroundSecondaryColorBinding, supportsOpacity: false)
                     StudioSliderRow(
-                        title: "Direction",
+                        title: L10n.text("StudioLabelDirection"),
                         value: background.gradientDirectionDegrees,
                         range: 0...360,
                         step: 1,
@@ -939,8 +978,8 @@ private struct StudioInspectorView: View {
                         onChange: { viewModel.setGradientDirectionDegrees($0) },
                         onEditingChanged: { gestureChanged($0) }
                     )
-                    .accessibilityLabel("Gradient direction")
-                    .help("0° is left to right; 90° is top to bottom")
+                    .accessibilityLabel(L10n.text("StudioLabelGradientDirection"))
+                    .help(L10n.text("StudioLabel0IsLeftToRight90Is"))
                 }
             }
         }
@@ -965,20 +1004,20 @@ private struct StudioInspectorView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.3)))
                     .accessibilityHidden(true)
-                Text("The image covers the whole canvas.")
+                Text(L10n.text("LaneUIImageCoversCanvas"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
-                Text(background.image == nil ? "Choose a gallery background or add your own image." : "The image is missing from the project folder.")
+                Text(background.image == nil ? L10n.text("LaneUIChooseBackdrop") : L10n.text("LaneUIMissingBackdrop"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             if viewModel.backgroundImageURL != nil {
-                Button("Remove") {
+                Button(L10n.text("StudioLabelRemove")) {
                     viewModel.removeBackgroundImage()
                 }
-                .accessibilityLabel("Remove background image")
-                .help("Remove the image and go back to the default gradient")
+                .accessibilityLabel(L10n.text("StudioLabelRemoveBackgroundImage"))
+                .help(L10n.text("StudioLabelRemoveTheImageAndGoBackTo"))
                 .disabled(!viewModel.isEditable)
             }
         }
@@ -988,7 +1027,7 @@ private struct StudioInspectorView: View {
     private var screenPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
             StudioSliderRow(
-                title: "Corner radius",
+                title: L10n.text("StudioLabelCornerRadius"),
                 value: screenStyle.cornerRadius,
                 range: 0...0.2,
                 step: 0.005,
@@ -997,7 +1036,7 @@ private struct StudioInspectorView: View {
                 onEditingChanged: { gestureChanged($0) }
             )
             StudioSliderRow(
-                title: "Shadow",
+                title: L10n.text("StudioLabelShadow"),
                 value: screenStyle.shadow,
                 range: 0...1,
                 step: 0.05,
@@ -1007,7 +1046,7 @@ private struct StudioInspectorView: View {
             )
         }
         cropGroup(
-            name: "Screen crop",
+            name: L10n.text("LaneUIScreenCrop"),
             isOpen: $isScreenCropOpen,
             insets: viewModel.editor?.screenCropInsets ?? StudioCropInsets(),
             set: { edge, value in viewModel.setScreenCropInset(edge, to: value) },
@@ -1019,34 +1058,34 @@ private struct StudioInspectorView: View {
     private var cameraPanel: some View {
         switch layout {
         case .screen:
-            Text("The camera is hidden in the Screen layout. Choose another layout in Scene to show it.")
+            Text(L10n.text("StudioLabelTheCameraIsHiddenInTheScreen"))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("Show Scene", systemImage: StudioSymbol.showScene) {
+            Button(L10n.text("StudioLabelShowScene"), systemImage: StudioSymbol.showScene) {
                 viewModel.showInspectorPanel(.scene)
             }
         case .bubble:
-            StudioInspectorSection(title: "Placement") {
+            StudioInspectorSection(title: L10n.text("LaneUIPlacement")) {
                 StudioLiveControls(editorState: viewModel.editorState) { bubblePlacementControls }
                 placementNote
             }
-            StudioInspectorSection(title: "Appearance") {
+            StudioInspectorSection(title: L10n.text("StudioLabelAppearance")) {
                 bubbleShapeControls
                 cameraStyleControls
             }
             cameraCropGroup
         case .sideBySide:
-            StudioInspectorSection(title: "Placement") {
+            StudioInspectorSection(title: L10n.text("LaneUIPlacement")) {
                 sideBySideControls
                 placementNote
             }
-            StudioInspectorSection(title: "Appearance") {
+            StudioInspectorSection(title: L10n.text("StudioLabelAppearance")) {
                 cameraStyleControls
             }
             cameraCropGroup
         case .camera:
-            StudioInspectorSection(title: "Appearance") {
+            StudioInspectorSection(title: L10n.text("StudioLabelAppearance")) {
                 cameraStyleControls
             }
             cameraCropGroup
@@ -1058,7 +1097,7 @@ private struct StudioInspectorView: View {
     @ViewBuilder
     private var placementNote: some View {
         if viewModel.scenes.count > 1 {
-            Text("Placement is set for each scene. Appearance and crop are the same in every scene.")
+            Text(L10n.text("StudioLabelPlacementIsSetForEachSceneAppearance"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1068,7 +1107,7 @@ private struct StudioInspectorView: View {
     @ViewBuilder
     private var bubblePlacementControls: some View {
         StudioSliderRow(
-            title: "Size",
+            title: L10n.text("StudioLabelSize"),
             value: scene.bubble.size,
             range: 0.08...0.6,
             step: 0.01,
@@ -1076,14 +1115,14 @@ private struct StudioInspectorView: View {
             onChange: { viewModel.setCameraBubbleSize($0) },
             onEditingChanged: { gestureChanged($0) }
         )
-        Picker("Position", selection: anchorBinding) {
+        Picker(L10n.text("StudioLabelPosition"), selection: anchorBinding) {
             ForEach(Self.anchors, id: \.self) { anchor in
-                Text(StudioEditorModel.anchorName(anchor)).tag(anchor)
+                Text(StudioLaneText.anchor(anchor)).tag(anchor)
             }
         }
-        .help("Snaps the camera to a corner. Drag it in the preview, or use the offsets, to place it anywhere.")
+        .help(L10n.text("StudioLabelSnapsTheCameraToACornerDrag"))
         StudioSliderRow(
-            title: "Horizontal offset",
+            title: L10n.text("LaneUIHorizontalOffset"),
             value: scene.bubble.offsetX,
             range: -1...1,
             step: 0.005,
@@ -1092,7 +1131,7 @@ private struct StudioInspectorView: View {
             onEditingChanged: { gestureChanged($0) }
         )
         StudioSliderRow(
-            title: "Vertical offset",
+            title: L10n.text("LaneUIVerticalOffset"),
             value: scene.bubble.offsetY,
             range: -1...1,
             step: 0.005,
@@ -1105,15 +1144,15 @@ private struct StudioInspectorView: View {
     @ViewBuilder
     private var bubbleShapeControls: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Shape")
+            Text(L10n.text("StudioLabelShape"))
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             StudioChoiceGrid(
-                title: "Shape",
+                title: L10n.text("StudioLabelShape"),
                 choices: Self.shapes,
                 selection: camera.shape,
-                name: { StudioEditorModel.shapeName($0) },
-                help: { "Give the camera the \(StudioEditorModel.shapeName($0).lowercased()) shape" },
+                name: { StyleSummary.cameraShape($0) },
+                help: { L10n.format("LaneUIShapeHelp", StyleSummary.cameraShape($0)) },
                 onSelect: { viewModel.setCameraShape($0) }
             ) { shape, isSelected in
                 StudioCameraShapeGlyph(shape: shape, isSelected: isSelected)
@@ -1121,7 +1160,7 @@ private struct StudioInspectorView: View {
         }
         if camera.shape == .roundedRectangle {
             StudioSliderRow(
-                title: "Corner radius",
+                title: L10n.text("StudioLabelCornerRadius"),
                 value: camera.cornerRadius,
                 range: 0...0.5,
                 step: 0.01,
@@ -1136,19 +1175,19 @@ private struct StudioInspectorView: View {
     private var sideBySideControls: some View {
         Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
             GridRow {
-                Text("Side")
+                Text(L10n.text("LaneUISide"))
                     .foregroundStyle(.secondary)
-                Picker("Camera side", selection: sideBinding) {
-                    Text("Left or top").tag(StudioCameraSide.leading)
-                    Text("Right or bottom").tag(StudioCameraSide.trailing)
+                Picker(L10n.text("StudioLabelCameraSide"), selection: sideBinding) {
+                    Text(L10n.text("StudioLabelLeftOrTop")).tag(StudioCameraSide.leading)
+                    Text(L10n.text("StudioLabelRightOrBottom")).tag(StudioCameraSide.trailing)
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .help("Which side of the video the camera takes")
+                .help(L10n.text("LaneUISideHelp"))
             }
         }
         StudioSliderRow(
-            title: "Camera size",
+            title: L10n.text("LaneUICameraSize"),
             value: scene.split.cameraFraction,
             range: 0.15...0.6,
             step: 0.01,
@@ -1156,36 +1195,36 @@ private struct StudioInspectorView: View {
             onChange: { viewModel.setCameraShare($0) },
             onEditingChanged: { gestureChanged($0) }
         )
-        .help("How much of the video the camera takes; the screen has the rest")
+        .help(L10n.text("StudioLabelHowMuchOfTheVideoTheCamera"))
     }
 
     @ViewBuilder
     private var cameraStyleControls: some View {
-        Toggle("Mirror", isOn: mirrorBinding)
+        Toggle(L10n.text("StudioLabelMirror"), isOn: mirrorBinding)
             .toggleStyle(.checkbox)
         // Above its choices, not beside them: beside its label the picker has less room than
         // it asks for.
         VStack(alignment: .leading, spacing: 6) {
-            Text("Background")
+            Text(L10n.text("StudioLabelBackground"))
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            Picker("Camera background", selection: cutoutBinding) {
+            Picker(L10n.text("StudioLabelCameraBackground"), selection: cutoutBinding) {
                 ForEach(Self.cutouts, id: \.self) { cutout in
-                    Text(StudioEditorModel.cutoutName(cutout)).tag(cutout)
+                    Text(StudioLaneText.cutout(cutout)).tag(cutout)
                 }
             }
             .labelsHidden()
             .pickerStyle(.segmented)
-            .help("Keeps, blurs, or removes what is behind you in the camera picture")
+            .help(L10n.text("LaneUICutoutHelp"))
         }
         if camera.cutout == .remove {
-            Text("With the background removed, the camera has no border and no shadow.")
+            Text(L10n.text("StudioLabelWithTheBackgroundRemovedTheCameraHas"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         StudioSliderRow(
-            title: "Border",
+            title: L10n.text("LaneUIBorder"),
             value: camera.borderWidth,
             range: 0...0.02,
             step: 0.001,
@@ -1194,7 +1233,7 @@ private struct StudioInspectorView: View {
             onEditingChanged: { gestureChanged($0) }
         )
         StudioSliderRow(
-            title: "Shadow",
+            title: L10n.text("StudioLabelShadow"),
             value: camera.shadow,
             range: 0...1,
             step: 0.05,
@@ -1206,7 +1245,7 @@ private struct StudioInspectorView: View {
 
     private var cameraCropGroup: some View {
         cropGroup(
-            name: "Camera crop",
+            name: L10n.text("LaneUICameraCrop"),
             isOpen: $isCameraCropOpen,
             insets: viewModel.editor?.cameraCropInsets ?? StudioCropInsets(),
             set: { edge, value in viewModel.setCameraCropInset(edge, to: value) },
@@ -1223,11 +1262,11 @@ private struct StudioInspectorView: View {
     }
 
     @ViewBuilder private var originalAudioControls: some View {
-        Toggle("Mute original audio", isOn: muteBinding)
+        Toggle(L10n.text("StudioLabelMuteOriginalAudio"), isOn: muteBinding)
             .toggleStyle(.checkbox)
-            .help("Silence this video clip without muting narration")
+            .help(L10n.text("StudioLabelSilenceThisVideoClipWithoutMutingNarration"))
         StudioSliderRow(
-            title: "Volume",
+            title: L10n.text("StudioSpeechVolume"),
             value: volume,
             range: 0...1,
             step: 0.05,
@@ -1236,10 +1275,10 @@ private struct StudioInspectorView: View {
             onEditingChanged: { gestureChanged($0) }
         )
         .disabled(isMuted)
-        .help("How loud the video's sound is")
+        .help(L10n.text("StudioLabelHowLoudTheVideoSSoundIs"))
         if viewModel.editor?.hasSystemSoundTrack == true {
             StudioSliderRow(
-                title: "System audio",
+                title: L10n.text("PlanUISystemAudio"),
                 value: systemVolume,
                 range: 0...1,
                 step: 0.05,
@@ -1248,11 +1287,11 @@ private struct StudioInspectorView: View {
                 onEditingChanged: { gestureChanged($0) }
             )
             .disabled(isMuted)
-            .help("How loud the computer's sound is in the video")
+            .help(L10n.text("LaneUISystemAudioHelp"))
         }
         if viewModel.editor?.hasMicrophoneTrack == true {
             StudioSliderRow(
-                title: "Microphone",
+                title: L10n.text("StudioLabelMicrophone"),
                 value: microphoneVolume,
                 range: 0...1,
                 step: 0.05,
@@ -1261,7 +1300,7 @@ private struct StudioInspectorView: View {
                 onEditingChanged: { gestureChanged($0) }
             )
             .disabled(isMuted)
-            .help("How loud the microphone is in the video")
+            .help(L10n.text("LaneUIMicHelp"))
         }
     }
 
@@ -1269,30 +1308,30 @@ private struct StudioInspectorView: View {
     /// not an edit: Undo leaves it alone.
     @ViewBuilder
     private var projectPanel: some View {
-        StudioInspectorSection(title: "Export") {
-            Toggle("Tiny Clips badge", isOn: brandingBinding)
+        StudioInspectorSection(title: L10n.text("StudioExport")) {
+            Toggle(L10n.text("StudioLabelTinyClipsBadge"), isOn: brandingBinding)
                 .toggleStyle(.checkbox)
-                .help("Shows the Tiny Clips badge in a corner of the video")
+                .help(L10n.text("StudioLabelShowsTheTinyClipsBadgeInA"))
         }
-        StudioInspectorSection(title: "Storage") {
-            Toggle("Keep this project", isOn: keepsSourcesBinding)
+        StudioInspectorSection(title: L10n.text("ExtraPrefStorage")) {
+            Toggle(L10n.text("StudioLabelKeepThisProject"), isOn: keepsSourcesBinding)
                 .toggleStyle(.checkbox)
-                .help("Storage cleanup never removes a kept project, so its video stays editable. Otherwise a project goes by the rules in Studio settings once its video has been exported.")
-            noteText("Storage cleanup skips a kept project, so its video stays editable.")
+                .help(L10n.text("LaneUIKeepHelp"))
+            noteText(L10n.text("LaneUIKeepNote"))
         }
-        StudioInspectorSection(title: "Project Folder") {
+        StudioInspectorSection(title: L10n.text("LaneUIProjectFolder")) {
             Button {
                 viewModel.saveProjectFolder()
             } label: {
-                Label("Save Project", systemImage: "square.and.arrow.down")
+                Label(L10n.text("StudioSaveProject"), systemImage: "square.and.arrow.down")
             }
             .disabled(!viewModel.canSaveProjectFolder)
-            .help("Save the project to its current folder (Command-S)")
-            Button("Save Project As…") {
+            .help(L10n.text("LaneUISaveHelp"))
+            Button(L10n.text("StudioSaveProjectAs")) {
                 viewModel.saveProjectFolder(saveAs: true)
             }
             .disabled(!viewModel.canSaveProjectFolder)
-            .help("Choose a new project name and folder (Shift-Command-S)")
+            .help(L10n.text("LaneUISaveAsHelp"))
             noteText(viewModel.projectFolderHelp)
         }
         Divider()
@@ -1300,11 +1339,11 @@ private struct StudioInspectorView: View {
             Button(role: .destructive) {
                 viewModel.deleteProject()
             } label: {
-                Label("Delete Project…", systemImage: "trash")
+                Label(L10n.text("StudioDeleteProject"), systemImage: "trash")
             }
             .disabled(!viewModel.canDeleteProject)
-            .help("Delete the recording and every edit. Asks first.")
-            noteText("Removes the recording and every edit from Studio. Exported videos and saved folders stay.")
+            .help(L10n.text("StudioLabelDeleteTheRecordingAndEveryEditAsks"))
+            noteText(L10n.text("LaneUIDeleteNote"))
         }
     }
 
@@ -1337,8 +1376,8 @@ private struct StudioInspectorView: View {
         }
         .buttonStyle(.plain)
         .help(preset.label)
-        .accessibilityLabel("\(preset.label) background")
-        .accessibilityValue(isSelected ? "Selected" : "Not selected")
+        .accessibilityLabel(L10n.format("LaneUIBackgroundName", preset.label))
+        .accessibilityValue(StudioLaneText.selection(isSelected))
     }
 
     // MARK: Values
@@ -1381,11 +1420,11 @@ private struct StudioInspectorView: View {
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.bold))
                         .rotationEffect(.degrees(open ? 90 : 0))
-                    Text("Crop")
+                    Text(L10n.text("StudioLabelCrop"))
                         .font(.caption.weight(.semibold))
                     Spacer()
                     if !open, !insets.isEmpty {
-                        Text("Cropped")
+                        Text(L10n.text("LaneUICropped"))
                             .font(.caption)
                     }
                 }
@@ -1394,9 +1433,9 @@ private struct StudioInspectorView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(name)
-            .accessibilityValue(open ? "Expanded" : "Collapsed")
+            .accessibilityValue(open ? L10n.text("SettingsExpanded") : L10n.text("SettingsCollapsed"))
             .accessibilityAddTraits(.isHeader)
-            .help(open ? "Hide the crop controls" : "Show the crop controls")
+            .help(open ? L10n.text("LaneUIHideCrop") : L10n.text("LaneUIShowCrop"))
 
             if open {
                 // A group that a slider has moved an edge in stays open until its header closes
@@ -1408,11 +1447,11 @@ private struct StudioInspectorView: View {
                     }
                     set(edge, value)
                 }
-                cropSlider("Left", name: name, edge: .left, value: insets.left, set: keepOpenAndSet)
-                cropSlider("Top", name: name, edge: .top, value: insets.top, set: keepOpenAndSet)
-                cropSlider("Right", name: name, edge: .right, value: insets.right, set: keepOpenAndSet)
-                cropSlider("Bottom", name: name, edge: .bottom, value: insets.bottom, set: keepOpenAndSet)
-                Button("Reset Crop", systemImage: StudioSymbol.resetCrop) {
+                cropSlider(L10n.text("LaneUILeft"), name: name, edge: .left, value: insets.left, set: keepOpenAndSet)
+                cropSlider(L10n.text("StudioLabelTop"), name: name, edge: .top, value: insets.top, set: keepOpenAndSet)
+                cropSlider(L10n.text("LaneUIRight"), name: name, edge: .right, value: insets.right, set: keepOpenAndSet)
+                cropSlider(L10n.text("StudioLabelBottom"), name: name, edge: .bottom, value: insets.bottom, set: keepOpenAndSet)
+                Button(L10n.text("StudioLabelResetCrop"), systemImage: StudioSymbol.resetCrop) {
                     reset()
                 }
                 .disabled(insets.isEmpty)
@@ -1429,7 +1468,7 @@ private struct StudioInspectorView: View {
     ) -> some View {
         StudioSliderRow(
             title: title,
-            accessibilityTitle: "\(name) \(title.lowercased())",
+            accessibilityTitle: L10n.format("LaneUICropEdge", name, title),
             value: value,
             range: 0...0.95,
             step: 0.01,
@@ -1512,10 +1551,12 @@ private struct StudioInspectorView: View {
     }
 
     private static let pointerSmoothings: [(value: Double, name: String)] = [
-        (0, "Off"), (0.25, "Low"), (0.5, "Medium"), (0.75, "High"), (1, "Max"),
+        (0, L10n.text("StudioLabelOff")), (0.25, L10n.text("LaneUILow")), (0.5, L10n.text("StudioLabelMedium")),
+        (0.75, L10n.text("PlanUIHigh")), (1, L10n.text("LaneUIMax")),
     ]
     private static let pointerIdleDelays: [(value: Double, name: String)] = [
-        (1, "1 s"), (2, "2 s"), (3, "3 s"), (5, "5 s"),
+        (1, L10n.format("SetupSeconds", 1)), (2, L10n.format("SetupSeconds", 2)),
+        (3, L10n.format("SetupSeconds", 3)), (5, L10n.format("SetupSeconds", 5)),
     ]
 
     @ViewBuilder
@@ -1523,27 +1564,27 @@ private struct StudioInspectorView: View {
         if viewModel.drawsPointer {
             pointerGroup
         } else {
-            Text("This clip has no separately recorded pointer.").settingsDescription()
+            Text(L10n.text("StudioLabelThisClipHasNoSeparatelyRecordedPointer")).settingsDescription()
         }
         let clicks = viewModel.project?.overlays.clicks ?? StudioClickOverlay()
         VStack(alignment: .leading, spacing: 8) {
-            Toggle("Click highlights", isOn: clickRingsBinding)
+            Toggle(L10n.text("StudioLabelClickHighlights"), isOn: clickRingsBinding)
                 .toggleStyle(.checkbox)
-                .help("Draws a highlight where each mouse click happened")
+                .help(L10n.text("LaneUIClickHelp"))
             if !viewModel.hasClicks {
-                Text("This clip has no recorded clicks.").settingsDescription()
+                Text(L10n.text("StudioLabelThisClipHasNoRecordedClicks")).settingsDescription()
             }
             if clicks.enabled {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Style")
+                    Text(L10n.text("StudioLabelStyle"))
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                     StudioChoiceGrid(
-                        title: "Click highlight style",
+                        title: L10n.text("LaneUIClickStyle"),
                         choices: StudioClickStyle.allCases,
                         selection: clicks.style,
-                        name: { StudioEditorModel.clickStyleName($0) },
-                        help: { "Highlight clicks with a \(StudioEditorModel.clickStyleName($0).lowercased())" },
+                        name: { StudioLaneText.clickStyle($0) },
+                        help: { L10n.format("LaneUIClickStyleHelp", StudioLaneText.clickStyle($0)) },
                         onSelect: { viewModel.setClickStyle($0) }
                     ) { style, _ in
                         StudioClickStyleGlyph(style: style, color: clicks.color)
@@ -1555,29 +1596,29 @@ private struct StudioInspectorView: View {
                 } label: {
                     HStack {
                         Circle().stroke(color(fromHex: clicks.color), lineWidth: 3).frame(width: 12, height: 12)
-                        Text("Highlight color…")
+                        Text(L10n.text("LaneUIChooseColor"))
                     }
                 }
-                .accessibilityLabel("Choose click highlight color")
+                .accessibilityLabel(L10n.text("StudioLabelChooseClickHighlightColor"))
                 .accessibilityValue(clicks.color)
                 .popover(isPresented: $choosingRingColor) {
                     VStack(alignment: .leading, spacing: 10) {
-                        ColorPicker("Highlight color", selection: $draftRingColor, supportsOpacity: false)
+                        ColorPicker(L10n.text("LaneUIHighlightColor"), selection: $draftRingColor, supportsOpacity: false)
                         HStack {
-                            Button("Cancel") { choosingRingColor = false }
-                            Button("Apply color") {
+                            Button(L10n.text("StudioCancel")) { choosingRingColor = false }
+                            Button(L10n.text("StudioLabelApplyColor")) {
                                 viewModel.setClickRingColor(draftRingColor)
                                 choosingRingColor = false
                             }.buttonStyle(.borderedProminent)
                         }
                     }.padding()
                 }
-                ringNumber("Size (pt)", \.size, range: StudioStyle.clickSizeRange, step: 5)
+                ringNumber(L10n.text("LaneUISizePt"), \.size, range: StudioStyle.clickSizeRange, step: 5)
                 if clicks.style.usesStrokeWidth {
-                    ringNumber("Stroke (pt)", \.strokeWidth, range: StudioStyle.clickStrokeWidthRange, step: 0.5)
+                    ringNumber(L10n.text("LaneUIStrokePt"), \.strokeWidth, range: StudioStyle.clickStrokeWidthRange, step: 0.5)
                 }
-                ringNumber("Opacity (%)", \.opacity, range: StudioStyle.clickOpacityRange, step: 0.05, scale: 100)
-                ringNumber("Duration (s)", \.duration, range: StudioStyle.clickDurationRange, step: 0.05)
+                ringNumber(L10n.text("LaneUIOpacityPercent"), \.opacity, range: StudioStyle.clickOpacityRange, step: 0.05, scale: 100)
+                ringNumber(L10n.text("LaneUIDurationSeconds"), \.duration, range: StudioStyle.clickDurationRange, step: 0.05)
             }
         }
         .disabled(viewModel.isFlatTimelineClip)
@@ -1596,10 +1637,10 @@ private struct StudioInspectorView: View {
                 .labelsHidden()
                 .multilineTextAlignment(.trailing)
                 .frame(width: 64)
-                .accessibilityLabel("Click highlight \(label)")
+                .accessibilityLabel(L10n.format("LaneUIClickValue", label))
             Stepper(label, value: value, in: (range.lowerBound * scale)...(range.upperBound * scale), step: step * scale)
                 .labelsHidden()
-                .accessibilityLabel("Click highlight \(label)")
+                .accessibilityLabel(L10n.format("LaneUIClickValue", label))
         }
     }
 
@@ -1609,16 +1650,16 @@ private struct StudioInspectorView: View {
     private var pointerGroup: some View {
         let cursor = viewModel.project?.overlays.cursor ?? StudioCursorOverlay()
         VStack(alignment: .leading, spacing: 8) {
-            Toggle("Show pointer", isOn: Binding(
+            Toggle(L10n.text("StudioLabelShowPointer"), isOn: Binding(
                 get: { cursor.enabled },
                 set: { viewModel.setCursorOverlayEnabled($0) }
             ))
             .toggleStyle(.checkbox)
-            .help("Draws the mouse pointer over the recording")
+            .help(L10n.text("StudioLabelDrawsTheMousePointerOverTheRecording"))
             Group {
                 StudioSliderRow(
-                    title: "Size",
-                    accessibilityTitle: "Pointer size",
+                    title: L10n.text("StudioLabelSize"),
+                    accessibilityTitle: L10n.text("ShotToolsPointerSize"),
                     value: StudioPointerSizeScale.position(for: cursor.size),
                     range: 0...Double(StudioPointerSizeScale.lastPosition),
                     step: 1,
@@ -1626,31 +1667,31 @@ private struct StudioInspectorView: View {
                     onChange: { viewModel.setCursorOverlaySize(StudioPointerSizeScale.size(at: $0)) },
                     onEditingChanged: { gestureChanged($0) }
                 )
-                .help("25% to 1000%. 100% is as big as the pointer looked while you recorded.")
-                Button("Reset to 100%", systemImage: StudioSymbol.resetCrop) {
+                .help(L10n.text("StudioLabel25To1000100IsAsBig"))
+                Button(L10n.text("StudioLabelResetTo100"), systemImage: StudioSymbol.resetCrop) {
                     viewModel.setCursorOverlaySize(1)
                 }
-                .accessibilityLabel("Reset pointer size to 100%")
+                .accessibilityLabel(L10n.text("StudioLabelResetPointerSizeTo100"))
                 .disabled(cursor.size == 1)
                 pointerPicker(
-                    "Smoothing",
+                    L10n.text("StudioLabelSmoothing"),
                     value: cursor.smoothing,
                     presets: Self.pointerSmoothings,
                     custom: { percentText($0) },
                     set: { viewModel.setCursorOverlaySmoothing($0) }
                 )
-                .help("Smooths out shaky pointer movement. Clicks stay where they happened.")
-                Toggle("Bounce on click", isOn: Binding(
+                .help(L10n.text("LaneUISmoothingHelp"))
+                Toggle(L10n.text("StudioLabelBounceOnClick"), isOn: Binding(
                     get: { cursor.clickBounce },
                     set: { viewModel.setCursorClickBounce($0) }
                 ))
                 .toggleStyle(.checkbox)
-                .help("Briefly changes the pointer's size with each recorded click")
+                .help(L10n.text("SavedStyleBounceHelp"))
                 if cursor.clickBounce {
                     pointerBouncePicker(cursor.clickBounceStyle)
                     StudioSliderRow(
-                        title: "Bounce amount",
-                        accessibilityTitle: "Pointer bounce amount",
+                        title: L10n.text("StudioLabelBounceAmount"),
+                        accessibilityTitle: L10n.text("LaneUIBounceAmount"),
                         value: StudioPointer.clampedBounceAmount(cursor.clickBounceAmount),
                         range: StudioPointer.smallestBounceAmount...StudioPointer.largestBounceAmount,
                         step: 0.01,
@@ -1658,49 +1699,49 @@ private struct StudioInspectorView: View {
                         onChange: { viewModel.setCursorClickBounceAmount($0) },
                         onEditingChanged: { gestureChanged($0) }
                     )
-                    .help("How far the pointer grows or shrinks, from 10% to 80%")
-                    Button("Reset to 35%", systemImage: "arrow.counterclockwise") {
+                    .help(L10n.text("LaneUIBounceHelp"))
+                    Button(L10n.text("StudioLabelResetTo35"), systemImage: "arrow.counterclockwise") {
                         viewModel.setCursorClickBounceAmount(StudioCursorOverlay.defaultClickBounceAmount)
                     }
-                    .accessibilityLabel("Reset pointer bounce amount to 35%")
+                    .accessibilityLabel(L10n.text("LaneUIResetBounce"))
                     .disabled(abs(StudioPointer.clampedBounceAmount(cursor.clickBounceAmount)
                                   - StudioCursorOverlay.defaultClickBounceAmount) < 0.005)
                 }
-                Toggle("Hide when idle", isOn: Binding(
+                Toggle(L10n.text("StudioLabelHideWhenIdle"), isOn: Binding(
                     get: { cursor.hideWhenIdle },
                     set: { viewModel.setCursorOverlayHideWhenIdle($0) }
                 ))
                 .toggleStyle(.checkbox)
-                .help("Fades the pointer out while it rests")
+                .help(L10n.text("StudioLabelFadesThePointerOutWhileItRests"))
                 pointerPicker(
-                    "Idle delay",
+                    L10n.text("StudioLabelIdleDelay"),
                     value: cursor.idleDelay,
                     presets: Self.pointerIdleDelays,
-                    custom: { String(format: "%.1f s", $0) },
+                    custom: { StudioLaneText.duration($0) },
                     set: { viewModel.setCursorOverlayIdleDelay($0) }
                 )
                 .disabled(!cursor.hideWhenIdle)
-                .help("How long the pointer rests before it fades out")
+                .help(L10n.text("LaneUIIdleHelp"))
             }
             .disabled(!cursor.enabled)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Pointer")
+        .accessibilityLabel(L10n.text("StudioLabelPointer"))
     }
 
     /// How the pointer reacts to a click: it grows (Pop), shrinks (Press) or springs back.
     private func pointerBouncePicker(_ style: StudioClickBounceStyle) -> some View {
-        Picker("Bounce style", selection: Binding(
+        Picker(L10n.text("StudioLabelBounceStyle"), selection: Binding(
             get: { style },
             set: { viewModel.setCursorClickBounceStyle($0) }
         )) {
             ForEach(StudioClickBounceStyle.allCases, id: \.self) { choice in
-                Text(StudioEditorModel.clickBounceStyleName(choice)).tag(choice)
+                Text(StudioLaneText.bounceStyle(choice)).tag(choice)
             }
         }
         .pickerStyle(.menu)
-        .accessibilityLabel("Pointer bounce style")
-        .help("Pop grows the pointer, Press shrinks it, and Spring overshoots and settles")
+        .accessibilityLabel(L10n.text("StudioLabelPointerBounceStyle"))
+        .help(L10n.text("SavedStyleBounceStylesHelp"))
     }
 
     /// A menu of preset values. A stored value that matches none shows as Custom rather than
@@ -1718,11 +1759,11 @@ private struct StudioInspectorView: View {
                 Text(preset.name).tag(preset.value)
             }
             if !isPreset {
-                Text("Custom (\(custom(value)))").tag(value)
+                Text(L10n.format("LaneUICustomValue", custom(value))).tag(value)
             }
         }
         .pickerStyle(.menu)
-        .accessibilityLabel("Pointer \(title.lowercased())")
+        .accessibilityLabel(L10n.format("LaneUIPointerValue", title))
     }
 
     private var clickRingsBinding: Binding<Bool> {
@@ -1888,7 +1929,7 @@ private struct StudioChoiceTile<Glyph: View>: View {
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .accessibilityLabel(name)
-        .accessibilityValue(isSelected ? "Selected" : "Not selected")
+        .accessibilityValue(StudioLaneText.selection(isSelected))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
@@ -2041,7 +2082,7 @@ private struct StudioInspectorRail: View {
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Inspector panels")
+        .accessibilityLabel(L10n.text("StudioLabelInspectorPanels"))
     }
 }
 
@@ -2061,7 +2102,7 @@ private struct StudioInspectorRailButton: View {
                         .font(.system(size: height >= 38 ? 15 : 13))
                         .foregroundStyle(isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
                 }
-                Text(panel.title)
+                Text(panel.studioTitle)
                     .font(.caption2.weight(isSelected ? .semibold : .regular))
                     .lineLimit(1)
                     .minimumScaleFactor(0.9)
@@ -2078,9 +2119,9 @@ private struct StudioInspectorRailButton: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovering = $0 }
-        .help(panel.summary)
-        .accessibilityLabel(panel.title)
-        .accessibilityHint(panel.summary)
+        .help(panel.studioSummary)
+        .accessibilityLabel(panel.studioTitle)
+        .accessibilityHint(panel.studioSummary)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 
@@ -2209,6 +2250,80 @@ struct StudioTimelineViewport: Equatable {
     }
 }
 
+enum StudioLaneText {
+    static func cutout(_ choice: StudioCameraCutout) -> String {
+        switch choice {
+        case .none: L10n.text("SavedStyleKeep")
+        case .blur: L10n.text("StudioLabelBlur")
+        case .remove: L10n.text("StudioLabelRemove")
+        }
+    }
+
+    static func clickStyle(_ style: StudioClickStyle) -> String {
+        switch style {
+        case .ring: L10n.text("SavedStyleRing")
+        case .ripple: L10n.text("SavedStyleRipple")
+        case .pulse: L10n.text("SavedStylePulse")
+        case .target: L10n.text("SavedStyleTarget")
+        case .burst: L10n.text("SavedStyleBurst")
+        case .confetti: L10n.text("SavedStyleConfetti")
+        }
+    }
+
+    static func bounceStyle(_ style: StudioClickBounceStyle) -> String {
+        switch style {
+        case .pop: L10n.text("SavedStylePop")
+        case .press: L10n.text("SavedStylePress")
+        case .spring: L10n.text("SavedStyleSpring")
+        }
+    }
+
+    static func title(_ lane: StudioTimelineLane) -> String {
+        switch lane {
+        case .scene: L10n.text("LaneUISceneLane")
+        case .zoom: L10n.text("LaneUIZoomLane")
+        case .cut: L10n.text("LaneUICutLane")
+        case .speed: L10n.text("LaneUISpeedLane")
+        case .annotate: L10n.text("LaneUIAnnotationLane")
+        case .silence: L10n.text("LaneUISilenceLane")
+        }
+    }
+
+    static func anchor(_ anchor: StudioAnchor) -> String {
+        switch anchor {
+        case .topLeft: L10n.text("VidPrefTopLeft")
+        case .topRight: L10n.text("VidPrefTopRight")
+        case .bottomLeft: L10n.text("VidPrefBottomLeft")
+        case .bottomRight: L10n.text("VidPrefBottomRight")
+        }
+    }
+
+    static func selection(_ selected: Bool) -> String {
+        selected ? L10n.text("EditorSelected") : L10n.text("EditorNotSelected")
+    }
+
+    static func seconds(_ seconds: Double) -> String {
+        L10n.format("LaneUISeconds", seconds.isFinite ? seconds : 0)
+    }
+
+    static func duration(_ seconds: Double) -> String {
+        L10n.format("LaneUIDuration", seconds.isFinite ? max(0, seconds) : 0)
+    }
+
+    static func range(_ start: Double, _ end: Double) -> String {
+        L10n.format("LaneUIRange", start.isFinite ? start : 0, end.isFinite ? end : 0)
+    }
+
+    static func layout(_ layout: StudioLayout) -> String {
+        switch layout {
+        case .screen: L10n.text("LaneUIScreenOnly")
+        case .bubble: L10n.text("LaneUIWithBubble")
+        case .sideBySide: L10n.text("LaneUISideBySide")
+        case .camera: L10n.text("LaneUICameraOnly")
+        }
+    }
+}
+
 enum StudioTimelineMetrics {
     static let edgeInset: CGFloat = 12
     static let iconColumnWidth: CGFloat = 24
@@ -2272,7 +2387,7 @@ struct StudioLaneBlockHandles: View {
             .frame(width: width, height: height)
             .contentShape(Rectangle())
             .pointerStyle(.columnResize)
-            .help(isStart ? "Drag to change where this starts" : "Drag to change where this ends")
+            .help(isStart ? L10n.text("LaneUIStartHandle") : L10n.text("LaneUIEndHandle"))
     }
 
     private func outsideHandle(width: CGFloat, isStart: Bool) -> some View {
@@ -2283,7 +2398,7 @@ struct StudioLaneBlockHandles: View {
             .padding(isStart ? .trailing : .leading, 1)
             .contentShape(Rectangle())
             .pointerStyle(.columnResize)
-            .help(isStart ? "Drag to change where this starts" : "Drag to change where this ends")
+            .help(isStart ? L10n.text("LaneUIStartHandle") : L10n.text("LaneUIEndHandle"))
     }
 
     private func grip(opacity: Double) -> some View {
@@ -2313,7 +2428,7 @@ private struct StudioTimelineToggle: View {
             viewModel.toggleTimeline()
         } label: {
             HStack(spacing: 6) {
-                if !viewModel.isTimelineExpanded { Text("Timeline") }
+                if !viewModel.isTimelineExpanded { Text(L10n.text("LaneUITimeline")) }
                 Image(systemName: viewModel.isTimelineExpanded ? "chevron.down" : "chevron.up")
                     .frame(width: 12)
             }
@@ -2324,7 +2439,7 @@ private struct StudioTimelineToggle: View {
         }
         .buttonStyle(.borderless)
         .focused($isToggleFocused)
-        .help("\(viewModel.timelineToggleLabel) (Option-Command-T)")
+        .help(L10n.format("LaneUIToggleHelp", viewModel.timelineToggleLabel))
         .accessibilityLabel(viewModel.timelineToggleLabel)
         .accessibilityIdentifier("StudioTimelineToggle")
         .onChange(of: viewModel.isTimelineExpanded) { _, expanded in
@@ -2367,7 +2482,7 @@ struct StudioDragTiming: View {
     var body: some View {
         let handle = min(usable, max(0, CGFloat(window.fraction(part == .end ? range.end : range.start)) * usable))
         let after = handle < usable / 2
-        Text("\(range.start, specifier: "%.1f") – \(range.end, specifier: "%.1f") s")
+        Text(L10n.format("LaneUIDragTime", range.start, range.end))
             .font(.caption.monospacedDigit()).foregroundStyle(.primary)
             .padding(.horizontal, 5).padding(.vertical, 1)
             .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 4))
@@ -2416,7 +2531,7 @@ private struct StudioTimelineView: View {
                     }
                     StudioTrimBar(viewModel: viewModel, viewport: $viewport)
                         .frame(height: StudioTimelineLane.trimHeight)
-                        .studioLaneLabel("Trim selected clip", symbol: "timeline.selection")
+                        .studioLaneLabel(L10n.text("LaneUITrimClip"), symbol: "timeline.selection")
                 }
                 .frame(minHeight: viewModel.minimumTimelineDetailHeight.map { $0 + highlightsLaneHeight }, alignment: .bottom)
                 .background(StudioTimelineGestures(viewModel: viewModel, viewport: $viewport))
@@ -2470,57 +2585,57 @@ private struct StudioTimelineView: View {
                 Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
                     .frame(width: 16)
             }
-            .accessibilityLabel(viewModel.isPlaying ? "Pause" : "Play")
-            .help("Play or pause (Space)")
+            .accessibilityLabel(viewModel.isPlaying ? L10n.text("TrimPause") : L10n.text("LaneUIPlay"))
+            .help(L10n.text("StudioLabelPlayOrPauseSpace"))
 
             Button {
                 viewModel.stepFrame(by: -1)
             } label: {
                 Image(systemName: "backward.frame.fill")
             }
-            .accessibilityLabel("Previous frame")
-            .help("Previous frame (Left Arrow). Shift-Left goes back one second, Home to the start.")
+            .accessibilityLabel(L10n.text("StudioLabelPreviousFrame"))
+            .help(L10n.text("LaneUIPreviousFrame"))
 
             Button {
                 viewModel.stepFrame(by: 1)
             } label: {
                 Image(systemName: "forward.frame.fill")
             }
-            .accessibilityLabel("Next frame")
-            .help("Next frame (Right Arrow). Shift-Right goes forward one second, End to the end.")
+            .accessibilityLabel(L10n.text("StudioLabelNextFrame"))
+            .help(L10n.text("LaneUINextFrame"))
 
             Menu {
-                Button("Annotate This Frame", systemImage: "pencil.tip") {
+                Button(L10n.text("StudioLabelAnnotateThisFrame"), systemImage: "pencil.tip") {
                     viewModel.annotateFrame()
                 }
                 Divider()
-                Button("Copy Frame", systemImage: "doc.on.doc") {
+                Button(L10n.text("StudioLabelCopyFrame"), systemImage: "doc.on.doc") {
                     viewModel.copyFrame()
                 }
-                Button("Save Frame as Image", systemImage: "square.and.arrow.down") {
+                Button(L10n.text("StudioLabelSaveFrameAsImage"), systemImage: "square.and.arrow.down") {
                     viewModel.saveFrame()
                 }
             } label: {
-                Label("Frame", systemImage: "photo")
+                Label(L10n.text("StudioLabelFrame"), systemImage: "photo")
             }
             .menuStyle(.button)
             .menuIndicator(.hidden)
             .buttonStyle(.bordered)
             .fixedSize()
             .disabled(!viewModel.canUseFrame)
-            .accessibilityLabel("Frame actions")
-            .help("Annotate, copy or save the frame at the playhead")
+            .accessibilityLabel(L10n.text("StudioLabelFrameActions"))
+            .help(L10n.text("StudioLabelAnnotateCopyOrSaveTheFrameAt"))
 
             if !viewModel.markedMoments.isEmpty {
                 // A button-style menu without the pop-up arrows, which is the height of the buttons beside it.
                 Menu {
                     ForEach(Array(viewModel.markedMoments.enumerated()), id: \.offset) { index, moment in
-                        Button("Moment \(index + 1) at \(VideoTrimRange.formatTime(moment.projectTime))") {
+                        Button(L10n.format("LaneUIMoment", index + 1, VideoTrimRange.formatTime(moment.projectTime))) {
                             viewModel.jumpToMoment(moment)
                         }
                     }
                     Divider()
-                    Button("Clear All Marks") {
+                    Button(L10n.text("LaneUIClearMarks")) {
                         viewModel.clearMarkedMoments()
                     }
                 } label: {
@@ -2531,16 +2646,16 @@ private struct StudioTimelineView: View {
                 .buttonStyle(.bordered)
                 .fixedSize()
                 .disabled(!viewModel.isEditable || viewModel.isInGesture)
-                .accessibilityLabel("Jump to marked moment")
+                .accessibilityLabel(L10n.text("LaneUIMoments"))
                 .accessibilityValue("\(viewModel.markedMoments.count)")
-                .help("Jump to a moment marked while recording, or clear the marks")
+                .help(L10n.text("LaneUIMomentsHelp"))
             }
 
             Text(viewModel.timeText)
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .fixedSize()
-                .accessibilityLabel("Time")
+                .accessibilityLabel(L10n.text("LaneUITime"))
                 .accessibilityValue(viewModel.timeText)
         }
     }
@@ -2548,43 +2663,43 @@ private struct StudioTimelineView: View {
     private func editActions(spacing: CGFloat) -> some View {
         HStack(spacing: spacing) {
             if viewModel.hasCamera {
-                Button("Split Scene", systemImage: StudioSymbol.splitScene) {
+                Button(L10n.text("StudioLabelSplitScene"), systemImage: StudioSymbol.splitScene) {
                     viewModel.splitSceneAtPlayhead()
                 }
                 .disabled(!viewModel.canSplitSceneAtPlayhead)
-                .help(viewModel.splitSceneExplanation ?? "Change camera layout from the playhead without splitting the clip (S)")
-                .accessibilityLabel("Split scene")
+                .help(viewModel.splitSceneExplanation ?? L10n.text("LaneUISplitHelp"))
+                .accessibilityLabel(L10n.text("StudioLabelSplitSceneAlternate"))
             }
 
-            Button("Zoom", systemImage: StudioSymbol.addZoom) {
+            Button(L10n.text("StudioLabelZoom"), systemImage: StudioSymbol.addZoom) {
                 viewModel.addZoomAtPlayhead()
             }
             .disabled(!viewModel.canAddZoomAtPlayhead)
-            .help("Add a zoom effect to the video at the playhead (Z)")
+            .help(L10n.text("LaneUIZoomHelp"))
 
-            Button("Cut", systemImage: StudioSymbol.addCut) {
+            Button(L10n.text("LaneUICut"), systemImage: StudioSymbol.addCut) {
                 viewModel.addCutAtPlayhead()
             }
             .disabled(!viewModel.canAddCutAtPlayhead)
-            .help("Cut a second out of the video at the playhead (X)")
-            .accessibilityLabel("Add cut")
+            .help(L10n.text("LaneUICutHelp"))
+            .accessibilityLabel(L10n.text("StudioLabelAddCutAlternate"))
 
-            Button("Speed", systemImage: StudioSymbol.addSpeed) {
+            Button(L10n.text("StudioLabelSpeed"), systemImage: StudioSymbol.addSpeed) {
                 viewModel.addSpeedAtPlayhead()
             }
             .disabled(!viewModel.canAddSpeedAtPlayhead)
-            .help("Play two seconds of the video twice as fast from the playhead (R)")
-            .accessibilityLabel("Add speed change")
+            .help(L10n.text("StudioLabelPlayTwoSecondsOfTheVideoTwice"))
+            .accessibilityLabel(L10n.text("StudioLabelAddSpeedChangeAlternate"))
 
-            Button("Start Here", systemImage: StudioSymbol.trimStart) {
+            Button(L10n.text("LaneUIStartHere"), systemImage: StudioSymbol.trimStart) {
                 viewModel.setTrimStartAtPlayhead()
             }
-            .help("Start the video at the playhead (I)")
+            .help(L10n.text("LaneUIStartHelp"))
 
-            Button("End Here", systemImage: StudioSymbol.trimEnd) {
+            Button(L10n.text("LaneUIEndHere"), systemImage: StudioSymbol.trimEnd) {
                 viewModel.setTrimEndAtPlayhead()
             }
-            .help("End the video at the playhead (O)")
+            .help(L10n.text("LaneUIEndHelp"))
         }
     }
 
@@ -2610,9 +2725,9 @@ private struct StudioTimelineView: View {
                                 case .detail(let lane):
                                     detailLane(lane)
                                         .frame(height: lane.height)
-                                        .studioLaneLabel(lane.label.title, symbol: lane.label.symbol)
+                                        .studioLaneLabel(StudioLaneText.title(lane), symbol: lane.label.symbol)
                                         .accessibilityElement(children: .contain)
-                                        .accessibilityLabel(lane.label.title)
+                                        .accessibilityLabel(StudioLaneText.title(lane))
                                 }
                             }
                             .frame(height: StudioTimelineLane.rowHeight)
@@ -2623,8 +2738,8 @@ private struct StudioTimelineView: View {
                 .scrollTargetBehavior(.viewAligned)
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(height: reserved ?? StudioTimelineLane.viewportHeight(rows: rows.count))
-                .accessibilityLabel("Timeline lanes")
-                .accessibilityHint("Scroll vertically for more lanes. Narration and music use project time; other lanes use the selected clip’s source time.")
+                .accessibilityLabel(L10n.text("LaneUILanes"))
+                .accessibilityHint(L10n.text("LaneUILanesHint"))
                 .onChange(of: inspectorRow(in: rows), initial: true) { _, row in
                     if let row { proxy.scrollTo(row) }
                 }
@@ -2727,12 +2842,12 @@ private struct StudioClipStrip: View {
     private var items: [Item] {
         if let clips = viewModel.manifest?.timeline?.clips, let map = viewModel.timelineMap {
             return zip(clips, map.clips).enumerated().map { index, pair in
-                Item(id: pair.0.id, name: pair.0.name.isEmpty ? "Clip \(index + 1)" : pair.0.name,
+                Item(id: pair.0.id, name: pair.0.name.isEmpty ? L10n.format("LaneUIClipNumber", index + 1) : pair.0.name,
                      start: pair.1.projectStart, end: pair.1.projectEnd, transitionIn: pair.0.transitionIn)
             }
         }
         if viewModel.isPlanOnly { return [] }
-        return [Item(id: viewModel.projectID, name: viewModel.clipName, start: 0,
+        return [Item(id: viewModel.projectID, name: viewModel.clipDisplayName, start: 0,
                      end: viewModel.editor?.outputDuration ?? 0)]
     }
 
@@ -2743,30 +2858,30 @@ private struct StudioClipStrip: View {
         let compact = simple && !showSingleClipTrack
         VStack(spacing: 4) {
             HStack(spacing: 8) {
-                Menu("Clip") {
+                Menu(L10n.text("LaneUIClip")) {
                     let id = viewModel.selectedClipID ?? viewModel.projectID
                     StudioClipCommands(viewModel: viewModel, id: id, index: clips.firstIndex { $0.id == id } ?? 0,
                                        count: clips.count)
                 }
                 .fixedSize()
                 .disabled(!viewModel.canAssemble)
-                .help("Split, trim, move or remove the selected clip")
-                .accessibilityLabel("Selected clip actions")
+                .help(L10n.text("LaneUIClipHelp"))
+                .accessibilityLabel(L10n.text("LaneUIClipActions"))
                 Menu {
                     inputButtons(at: nil)
-                    Menu("Insert at Playhead") { inputButtons(at: viewModel.projectPlayhead) }
+                    Menu(L10n.text("LaneUIInsert")) { inputButtons(at: viewModel.projectPlayhead) }
                 } label: {
-                    Label("Add Clip", systemImage: "plus")
+                    Label(L10n.text("LaneUIAddClip"), systemImage: "plus")
                 }
                 .fixedSize()
                 .disabled(!viewModel.canAssemble)
                 track(clips, compact: compact, total: total)
                 if simple {
-                    Button(compact ? "Show Track" : "Hide Track") { showSingleClipTrack.toggle() }
+                    Button(compact ? L10n.text("LaneUIShowTrack") : L10n.text("LaneUIHideTrack")) { showSingleClipTrack.toggle() }
                         .buttonStyle(.borderless)
                         .fixedSize()
-                        .help(compact ? "Show the clip track and project playhead" : "Show only the clip name")
-                        .accessibilityLabel(compact ? "Show clip track" : "Hide clip track")
+                        .help(compact ? L10n.text("LaneUIShowTrackHelp") : L10n.text("LaneUIHideTrackHelp"))
+                        .accessibilityLabel(compact ? L10n.text("LaneUIShowClipTrack") : L10n.text("LaneUIHideClipTrack"))
                 }
                 navigation(compact: compact)
             }
@@ -2774,9 +2889,9 @@ private struct StudioClipStrip: View {
                 Slider(value: Binding(get: { viewModel.projectPlayhead }, set: { viewModel.scrubProject(to: $0) }),
                        in: 0...total)
                     .controlSize(.small)
-                    .accessibilityLabel("Project playhead")
+                    .accessibilityLabel(L10n.text("LaneUIProjectPlayhead"))
                     .accessibilityValue(viewModel.timeText)
-                    .studioLaneLabel("Project playhead", symbol: "stopwatch")
+                    .studioLaneLabel(L10n.text("LaneUIProjectPlayhead"), symbol: "stopwatch")
             }
         }
     }
@@ -2831,10 +2946,10 @@ private struct StudioClipStrip: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("\(clip.name) (\(duration)). Drop videos before or after this clip.")
-        .accessibilityLabel("Clip \(index + 1) of \(clips.count): \(clip.name)")
+        .help(L10n.format("LaneUIClipDrop", clip.name, duration))
+        .accessibilityLabel(L10n.format("LaneUIClipDescription", index + 1, clips.count, clip.name))
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityValue("\(duration) duration")
+        .accessibilityValue(L10n.format("LaneUIClipDuration", duration))
         .contextMenu {
             StudioClipCommands(viewModel: viewModel, id: clip.id, index: index, count: clips.count)
         }
@@ -2865,31 +2980,33 @@ private struct StudioClipStrip: View {
     private func navigation(compact: Bool) -> some View {
         let source = viewport.source
         let narration = viewport.narration
-        let label = StudioEditorModel.formattedTime(source.span) + " visible"
-            + (narration.span > 0 && narration.span != source.span ? ", narration " + StudioEditorModel.formattedTime(narration.span) : "")
+        let span = StudioEditorModel.formattedTime(source.span)
+        let label = narration.span > 0 && narration.span != source.span
+            ? L10n.format("LaneUIVisibleNarration", span, StudioEditorModel.formattedTime(narration.span))
+            : L10n.format("LaneUIVisible", span)
         let layout = compact ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(spacing: 2))
         return layout {
             HStack(spacing: 6) {
-                Text("Timeline zoom").font(.caption).fixedSize().accessibilityHidden(true)
-                Button("Scroll timeline earlier", systemImage: "chevron.left") { viewport.pan(-0.75) }
-                    .disabled(!source.canScrollBack && !narration.canScrollBack).help("Scroll earlier (Shift-scroll)")
-                Button("Scroll timeline later", systemImage: "chevron.right") { viewport.pan(0.75) }
-                    .disabled(!source.canScrollForward && !narration.canScrollForward).help("Scroll later (Shift-scroll)")
-                Button("Fit timeline", systemImage: "arrow.down.right.and.arrow.up.left") { viewport.zoom(0, at: viewModel.timelinePosition) }
-                    .disabled(viewport.level == 0).help("Fit timeline (Command-0)")
+                Text(L10n.text("LaneUITimelineZoom")).font(.caption).fixedSize().accessibilityHidden(true)
+                Button(L10n.text("LaneUIEarlier"), systemImage: "chevron.left") { viewport.pan(-0.75) }
+                    .disabled(!source.canScrollBack && !narration.canScrollBack).help(L10n.text("LaneUIEarlierHelp"))
+                Button(L10n.text("LaneUILater"), systemImage: "chevron.right") { viewport.pan(0.75) }
+                    .disabled(!source.canScrollForward && !narration.canScrollForward).help(L10n.text("LaneUILaterHelp"))
+                Button(L10n.text("LaneUIFit"), systemImage: "arrow.down.right.and.arrow.up.left") { viewport.zoom(0, at: viewModel.timelinePosition) }
+                    .disabled(viewport.level == 0).help(L10n.text("LaneUIFitHelp"))
             }
             HStack(spacing: 4) {
-                Button("Zoom timeline out", systemImage: "minus") { viewport.zoom(viewport.level - 1, at: viewModel.timelinePosition) }
-                    .disabled(viewport.level == 0).help("Zoom timeline out (Command-minus)")
+                Button(L10n.text("LaneUIZoomOut"), systemImage: "minus") { viewport.zoom(viewport.level - 1, at: viewModel.timelinePosition) }
+                    .disabled(viewport.level == 0).help(L10n.text("LaneUIZoomOutHelp"))
                 Slider(value: Binding(get: { viewport.level }, set: { viewport.zoom($0, at: viewModel.timelinePosition) }),
                        in: 0...max(0.001, viewport.maximum))
                     .frame(width: 88)
                     .disabled(viewport.maximum == 0)
-                    .accessibilityLabel("Timeline zoom").accessibilityValue(label)
-                    .accessibilityHint("Magnify the timeline without changing the video.")
-                    .help("Timeline zoom: " + label)
-                Button("Zoom timeline in", systemImage: "plus") { viewport.zoom(viewport.level + 1, at: viewModel.timelinePosition) }
-                    .disabled(viewport.level >= viewport.maximum).help("Zoom timeline in (Command-plus)")
+                    .accessibilityLabel(L10n.text("LaneUITimelineZoom")).accessibilityValue(label)
+                    .accessibilityHint(L10n.text("LaneUIZoomHint"))
+                    .help(L10n.format("LaneUIZoomValue", label))
+                Button(L10n.text("LaneUIZoomIn"), systemImage: "plus") { viewport.zoom(viewport.level + 1, at: viewModel.timelinePosition) }
+                    .disabled(viewport.level >= viewport.maximum).help(L10n.text("LaneUIZoomInHelp"))
             }
         }
         .buttonStyle(.borderless)
@@ -2902,9 +3019,9 @@ private struct StudioClipStrip: View {
 
     private func transitionMenu(from previous: Item, to clip: Item) -> some View {
         Menu {
-            Picker("Transition", selection: Binding(get: { clip.transitionIn }, set: { viewModel.setTransition($0, before: clip.id) })) {
+            Picker(L10n.text("StudioLabelTransition"), selection: Binding(get: { clip.transitionIn }, set: { viewModel.setTransition($0, before: clip.id) })) {
                 ForEach(StudioClipTransition.allCases, id: \.self) { kind in
-                    Text(kind == .crossDissolve ? "Cross-Dissolve (up to 0.5 s overlap)" : kind.title).tag(kind)
+                    Text(kind == .crossDissolve ? L10n.text("LaneUIDissolveHelp") : kind.title).tag(kind)
                 }
             }
             .pickerStyle(.inline)
@@ -2918,15 +3035,15 @@ private struct StudioClipStrip: View {
         .menuIndicator(.hidden)
         .frame(width: Self.joinWidth)
         .disabled(!viewModel.canAssemble)
-        .help("Transition from \(previous.name) to \(clip.name): \(clip.transitionIn.title)")
-        .accessibilityLabel("Transition from \(previous.name) to \(clip.name)")
+        .help(L10n.format("LaneUIJoinDescription", previous.name, clip.name, clip.transitionIn.title))
+        .accessibilityLabel(L10n.format("LaneUIJoin", previous.name, clip.name))
         .accessibilityValue(clip.transitionIn.title)
     }
 
     @ViewBuilder private func inputButtons(at time: Double?) -> some View {
-        Button("Add Video File…", systemImage: "film") { viewModel.addClip(.file, at: time) }
-        Button("Choose from Clips Library…", systemImage: "photo.on.rectangle") { viewModel.addClip(.library, at: time) }
-        Button("Record Another Segment…", systemImage: "record.circle") { viewModel.addClip(.recording, at: time) }
+        Button(L10n.text("LaneUIFile"), systemImage: "film") { viewModel.addClip(.file, at: time) }
+        Button(L10n.text("LaneUILibrary"), systemImage: "photo.on.rectangle") { viewModel.addClip(.library, at: time) }
+        Button(L10n.text("LaneUIRecord"), systemImage: "record.circle") { viewModel.addClip(.recording, at: time) }
     }
 }
 
@@ -2938,27 +3055,27 @@ private struct StudioClipCommands: View {
 
     var body: some View {
         let active = viewModel.selectedClipID == id || viewModel.timelineMap == nil
-        Button("Split Clip at Playhead") { viewModel.splitTimelineClip() }.disabled(!active || !viewModel.canSplitTimelineClip)
-        Button("Trim Clip Start to Playhead") { viewModel.setTrimStartAtPlayhead() }.disabled(!active)
-        Button("Trim Clip End to Playhead") { viewModel.setTrimEndAtPlayhead() }.disabled(!active)
+        Button(L10n.text("LaneUISplitClip")) { viewModel.splitTimelineClip() }.disabled(!active || !viewModel.canSplitTimelineClip)
+        Button(L10n.text("LaneUITrimClipStart")) { viewModel.setTrimStartAtPlayhead() }.disabled(!active)
+        Button(L10n.text("LaneUITrimClipEnd")) { viewModel.setTrimEndAtPlayhead() }.disabled(!active)
         Divider()
-        Button("Move Earlier") { viewModel.moveTimelineClip(id, to: index - 1) }.disabled(index == 0)
-        Button("Move Later") { viewModel.moveTimelineClip(id, to: index + 1) }.disabled(index + 1 >= count)
-        Button("Remove from Timeline") { viewModel.removeTimelineClip(id) }.disabled(count == 1 && !viewModel.isPlanned)
+        Button(L10n.text("LaneUIMoveEarlier")) { viewModel.moveTimelineClip(id, to: index - 1) }.disabled(index == 0)
+        Button(L10n.text("LaneUIMoveLater")) { viewModel.moveTimelineClip(id, to: index + 1) }.disabled(index + 1 >= count)
+        Button(L10n.text("LaneUIRemoveClip")) { viewModel.removeTimelineClip(id) }.disabled(count == 1 && !viewModel.isPlanned)
         let takeID = viewModel.originalTakeID(forClip: id)
-        Button("Show Original Take") { if let takeID { viewModel.showOriginalTake(takeID) } }
+        Button(L10n.text("LaneUIOriginal")) { if let takeID { viewModel.showOriginalTake(takeID) } }
             .disabled(takeID == nil)
-            .help(takeID == nil ? "This clip was not recorded as a take, or its draft was deleted." : "Show the draft this take was recorded as in the Clips Library.")
+            .help(takeID == nil ? L10n.text("LaneUINoOriginal") : L10n.text("LaneUIOriginalHelp"))
     }
 }
 
 private extension StudioClipTransition {
     var title: String {
         switch self {
-        case .cut: "Cut"
-        case .fadeThroughBlack: "Fade Through Black"
-        case .fadeThroughWhite: "Fade Through White"
-        case .crossDissolve: "Cross-Dissolve"
+        case .cut: L10n.text("LaneUICutTransition")
+        case .fadeThroughBlack: L10n.text("LaneUIFadeBlack")
+        case .fadeThroughWhite: L10n.text("LaneUIFadeWhite")
+        case .crossDissolve: L10n.text("LaneUIDissolve")
         }
     }
 
@@ -3015,14 +3132,14 @@ struct StudioClipDrop: DropDelegate {
                             if let data, let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL {
                                 continuation.resume(returning: url)
                             } else {
-                                continuation.resume(throwing: error ?? StudioProjectError.invalidProject("Drop local video files to add them to Studio."))
+                                continuation.resume(throwing: error ?? StudioProjectError.invalidProject(L10n.text("LaneUIDropError")))
                             }
                         }
                     }
                     urls.append(url)
                 }
                 add(urls)
-            } catch { SaveService.shared.showError(error.localizedDescription) }
+            } catch { SaveService.shared.showError(error.studioDisplayMessage) }
         }
         return true
     }
@@ -3102,11 +3219,14 @@ private struct StudioTrimBar: View {
                     .contentShape(Rectangle())
                     .pointerStyle(.columnResize)
                     .gesture(scrubGesture(usable: usable))
-                    .help("Drag to scrub. Hold at either edge to scroll.")
+                    .help(L10n.text("LaneUIScrub"))
                     .accessibilityElement()
-                    .accessibilityLabel("Playhead")
-                    .accessibilityValue(draft.map { StudioEditorModel.secondsText($0.edge) }
-                        ?? viewModel.editor?.playheadText(sourceTime: viewModel.playhead) ?? "")
+                    .accessibilityLabel(L10n.text("StudioLabelPlayhead"))
+                    .accessibilityValue(draft.map { StudioLaneText.seconds($0.edge) }
+                        ?? viewModel.editor.map {
+                            L10n.format("LaneUITimeOf", StudioEditorModel.formattedTime($0.outputTime(forSourceTime: viewModel.playhead)),
+                                        StudioEditorModel.formattedTime($0.outputDuration))
+                        } ?? "")
                     .accessibilityAdjustableAction { direction in
                         switch direction {
                         case .increment:
@@ -3218,10 +3338,10 @@ private struct StudioTrimBar: View {
                     }
                     .onEnded { _ in finishTrim() }
             )
-            .help(isStart ? "Drag to change where the video starts" : "Drag to change where the video ends")
+            .help(isStart ? L10n.text("LaneUITrimStartHelp") : L10n.text("LaneUITrimEndHelp"))
             .accessibilityElement()
-            .accessibilityLabel(isStart ? "Start" : "End")
-            .accessibilityValue(StudioEditorModel.secondsText(time))
+            .accessibilityLabel(isStart ? L10n.text("LaneUIStart") : L10n.text("LaneUIEnd"))
+            .accessibilityValue(StudioLaneText.seconds(time))
             .accessibilityAdjustableAction { direction in
                 // About a hundred steps across the recording, and never finer than one frame.
                 let frame = viewModel.editor?.frameDuration ?? 1.0 / 30.0
@@ -3270,7 +3390,7 @@ private struct StudioBusyOverlay: View {
                     .accessibilityHidden(true)
                 Text(message)
                     .font(.headline)
-                if showsCancel { Button("Cancel", action: cancel) }
+                if showsCancel { Button(L10n.text("StudioCancel"), action: cancel) }
             }
             .padding(24)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
@@ -3294,29 +3414,29 @@ private struct StudioExportOptionsView: View {
 
     private var estimateText: String {
         let bytes = ByteCountFormatter.string(fromByteCount: options.estimatedBytes, countStyle: .file)
-        return "About \(bytes)"
+        return L10n.format("LaneUIAboutSize", bytes)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Export Video")
+            Text(L10n.text("LaneUIExportVideo"))
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
 
-            Picker("Resolution", selection: $options.choice.resolution) {
+            Picker(L10n.text("StudioLabelResolution"), selection: $options.choice.resolution) {
                 ForEach(options.resolutions, id: \.resolution) { option in
-                    Text("\(option.resolution.label) – \(Int(option.width)) × \(Int(option.height))")
+                    Text("\(option.resolution == .source ? L10n.text("PlanUISource") : option.resolution.label) – \(Int(option.width)) × \(Int(option.height))")
                         .tag(option.resolution)
                 }
             }
-            .help("A video keeps the shape of its canvas and is never made larger than it")
+            .help(L10n.text("LaneUIResolutionHelp"))
 
-            Picker("Quality", selection: $options.choice.quality) {
+            Picker(L10n.text("StudioLabelQuality"), selection: $options.choice.quality) {
                 ForEach(StudioExportQuality.allCases, id: \.self) { quality in
-                    Text(quality.label).tag(quality)
+                    Text(StudioPlanText.quality(quality)).tag(quality)
                 }
             }
-            .help("Higher quality keeps text sharper and makes the file larger")
+            .help(L10n.text("LaneUIQualityHelp"))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(estimateText)
@@ -3331,7 +3451,7 @@ private struct StudioExportOptionsView: View {
             .accessibilityElement(children: .combine)
 
             if viewModel.finishedCaptionDraft != nil {
-                Text("The caption draft won’t be exported. Apply it first to use those captions.")
+                Text(L10n.text("LaneUICaptionDraft"))
                     .font(.caption)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -3341,8 +3461,8 @@ private struct StudioExportOptionsView: View {
                         .font(.callout.weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
                     Text(viewModel.usesFinishedCaptions
-                         ? "Review the finished captions or leave all captions out of this movie only. Your project and drawing settings won’t change."
-                         : "Finished captions need review. Clip captions are selected and may include muted words.")
+                         ? L10n.text("LaneUIReviewOrOmit")
+                         : L10n.text("LaneUIReviewMuted"))
                         .font(.caption)
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -3350,20 +3470,20 @@ private struct StudioExportOptionsView: View {
                 .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
             }
             if viewModel.activeCaptionsStale {
-                Button("Export without captions…") {
+                Button(L10n.text("LaneUIExportWithoutCaptions")) {
                     viewModel.confirmExportOptions(options, omittingCaptions: true)
                 }
-                .accessibilityHint("Leaves both caption tracks out of this movie only")
+                .accessibilityHint(L10n.text("LaneUIOmitTracks"))
             }
             HStack {
                 Spacer()
-                Button("Cancel", action: viewModel.cancelExportOptions)
+                Button(L10n.text("StudioCancel"), action: viewModel.cancelExportOptions)
                     .keyboardShortcut(.cancelAction)
                 if viewModel.activeCaptionsStale {
-                    Button("Review Captions", action: viewModel.reviewCaptionsBeforeExport)
+                    Button(L10n.text("LaneUIReviewCaptions"), action: viewModel.reviewCaptionsBeforeExport)
                         .keyboardShortcut(.defaultAction)
                 } else {
-                    Button("Export…") { viewModel.confirmExportOptions(options) }
+                    Button(L10n.text("StudioLabelExport")) { viewModel.confirmExportOptions(options) }
                         .keyboardShortcut(.defaultAction)
                 }
             }
@@ -3390,47 +3510,54 @@ private struct StudioAudioExportOptionsView: View {
 
     private var estimateText: String {
         let size = Self.sizeText(options.estimatedBytes)
-        return options.choice.format.hasQuality ? "About \(size)" : "Lossless · about \(size)"
+        return options.choice.format.hasQuality ? L10n.format("LaneUIAboutSize", size) : L10n.format("LaneUILosslessSize", size)
+    }
+
+    private var formatSummary: String {
+        switch options.choice.format {
+        case .m4a: L10n.text("LaneUIM4ASummary")
+        case .wav: L10n.text("LaneUIWavSummary")
+        }
     }
 
     private var detailsText: String {
         switch options.choice.format {
         case .m4a:
             let bitrate = StudioAudioExportPresets.bitrateText(StudioAudioExportPresets.bitrate(options.choice.quality))
-            return "AAC · \(bitrate) · 48 kHz stereo"
+            return L10n.format("LaneUIAACDetails", bitrate)
         case .wav:
-            return "16-bit PCM · 48 kHz stereo"
+            return L10n.text("LaneUIPCMDetails")
         }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Export Audio")
+            Text(L10n.text("StudioLabelExportAudio"))
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
 
             VStack(alignment: .leading, spacing: 4) {
-                Picker("Format", selection: $options.choice.format) {
+                Picker(L10n.text("StudioLabelFormat"), selection: $options.choice.format) {
                     ForEach(StudioAudioExportFormat.allCases, id: \.self) { format in
                         Text(format.label).tag(format)
                     }
                 }
                 .pickerStyle(.segmented)
-                .accessibilityHint(options.choice.format.summary)
-                Text(options.choice.format.summary)
+                .accessibilityHint(formatSummary)
+                Text(formatSummary)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             }
 
             if options.choice.format.hasQuality {
-                Picker("Quality", selection: $options.choice.quality) {
+                Picker(L10n.text("StudioLabelQuality"), selection: $options.choice.quality) {
                     ForEach(options.qualities, id: \.quality) { option in
-                        Text("\(option.quality.label) – \(StudioAudioExportPresets.bitrateText(option.bitrate)) · \(Self.sizeText(option.estimatedBytes))")
+                        Text("\(StudioPlanText.quality(option.quality)) – \(StudioAudioExportPresets.bitrateText(option.bitrate)) · \(Self.sizeText(option.estimatedBytes))")
                             .tag(option.quality)
                     }
                 }
-                .help("A higher bitrate sounds closer to the recording and makes the file larger")
+                .help(L10n.text("LaneUIBitrateHelp"))
             }
 
             VStack(alignment: .leading, spacing: 2) {
@@ -3445,13 +3572,13 @@ private struct StudioAudioExportOptionsView: View {
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
             .accessibilityElement(children: .combine)
 
-            Text("Includes narration and every edit: volume, mutes, cuts, speed changes and transitions.")
+            Text(L10n.text("LaneUIAudioEdits"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             if options.isTooLarge {
-                Label(StudioExporter.Error.wavTooLarge.errorDescription ?? "", systemImage: "exclamationmark.triangle.fill")
+                Label(StudioExporter.Error.wavTooLarge.studioDisplayMessage, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(8)
@@ -3461,9 +3588,9 @@ private struct StudioAudioExportOptionsView: View {
 
             HStack {
                 Spacer()
-                Button("Cancel", action: viewModel.cancelAudioExportOptions)
+                Button(L10n.text("StudioCancel"), action: viewModel.cancelAudioExportOptions)
                     .keyboardShortcut(.cancelAction)
-                Button("Export…") { viewModel.confirmAudioExportOptions(options) }
+                Button(L10n.text("StudioLabelExport")) { viewModel.confirmAudioExportOptions(options) }
                     .keyboardShortcut(.defaultAction)
                     .disabled(options.isTooLarge)
             }
@@ -3477,7 +3604,7 @@ private struct StudioAudioExportOptionsView: View {
 
 private struct StudioExportOverlay: View {
     let progress: Double
-    var title = "Exporting…"
+    var title = L10n.text("LaneUIExporting")
     let onCancel: () -> Void
 
     var body: some View {
@@ -3490,13 +3617,13 @@ private struct StudioExportOverlay: View {
                     .font(.headline)
                 ProgressView(value: fraction)
                     .frame(width: 240)
-                    .accessibilityLabel("Export progress")
+                    .accessibilityLabel(L10n.text("LaneUIExportProgress"))
                 Text(StudioEditorModel.percentText(fraction))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
                 // Esc also cancels: the window handles it, so the button takes no key equivalent.
-                Button("Cancel") {
+                Button(L10n.text("StudioCancel")) {
                     onCancel()
                 }
             }

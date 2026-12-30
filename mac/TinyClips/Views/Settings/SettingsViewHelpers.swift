@@ -7,17 +7,20 @@ import AppKit
 /// not add a background or stack their settings into a single row.
 struct SettingsFormSection<Content: View>: View {
     let title: String?
+    let searchID: String?
     let icon: String?
     let footer: String?
     @ViewBuilder let content: () -> Content
 
     init(
         _ title: String? = nil,
+        searchID: String? = nil,
         icon: String? = nil,
         footer: String? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.title = title
+        self.searchID = searchID
         self.icon = icon
         self.footer = footer
         self.content = content
@@ -28,11 +31,11 @@ struct SettingsFormSection<Content: View>: View {
             Group {
                 content()
             }
-            .environment(\.settingsSearchGroup, title)
+            .environment(\.settingsSearchGroup, searchID ?? title)
         } header: {
             if let title {
                 SettingsSectionHeader(title: title, icon: icon)
-                    .id(SettingsSearchAnchor.group(title))
+                    .id(SettingsSearchAnchor.group(searchID ?? title))
             }
         } footer: {
             if let footer {
@@ -66,18 +69,21 @@ struct SettingsSectionHeader: View {
 /// is already changed from the default, so a setting in effect is never hidden.
 struct SettingsAdvancedSection<Content: View>: View {
     let title: String
+    let searchID: String
     let icon: String
     @ViewBuilder let content: () -> Content
     @State private var isExpanded: Bool
     @Environment(\.settingsSearchRevealGroup) private var revealGroup
 
     init(
-        _ title: String = "Advanced",
+        _ title: String = L10n.text("SettingsAdvanced"),
+        searchID: String = "SettingsAdvanced",
         icon: String = "gearshape.2",
         startsExpanded: Bool = false,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.title = title
+        self.searchID = searchID
         self.icon = icon
         self.content = content
         _isExpanded = State(initialValue: startsExpanded)
@@ -89,7 +95,7 @@ struct SettingsAdvancedSection<Content: View>: View {
                 Group {
                     content()
                 }
-                .environment(\.settingsSearchGroup, title)
+                .environment(\.settingsSearchGroup, searchID)
             }
         } header: {
             Button {
@@ -108,12 +114,12 @@ struct SettingsAdvancedSection<Content: View>: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(title)
-            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
-            .accessibilityHint(isExpanded ? "Hides these settings." : "Shows these settings.")
-            .id(SettingsSearchAnchor.group(title))
+            .accessibilityValue(isExpanded ? L10n.text("SettingsExpanded") : L10n.text("SettingsCollapsed"))
+            .accessibilityHint(isExpanded ? L10n.text("SettingsHide") : L10n.text("SettingsShow"))
+            .id(SettingsSearchAnchor.group(searchID))
             // Settings search opens the group when a result in it is chosen.
             .onChange(of: revealGroup, initial: true) { _, group in
-                if group == title {
+                if group == searchID {
                     isExpanded = true
                 }
             }
@@ -144,6 +150,7 @@ extension View {
 /// title does not say what the setting does.
 struct SettingsToggleRow: View {
     let title: String
+    var searchID: String?
     var description: String? = nil
     @Binding var isOn: Bool
     var help: String?
@@ -160,7 +167,7 @@ struct SettingsToggleRow: View {
         .settingsHelp(help)
         .accessibilityHint(accessibilityHint ?? help ?? "")
         .disabled(disabled)
-        .settingsSearchAnchor(title)
+        .settingsSearchAnchor(searchID ?? title)
     }
 }
 
@@ -168,6 +175,7 @@ struct SettingsToggleRow: View {
 /// value column has the same width, so sliders line up down a page.
 struct SettingsSliderRow: View {
     let title: String
+    var searchID: String?
     @Binding var value: Double
     let range: ClosedRange<Double>
     let step: Double
@@ -191,13 +199,14 @@ struct SettingsSliderRow: View {
             }
         }
         .settingsHelp(help)
-        .settingsSearchAnchor(title)
+        .settingsSearchAnchor(searchID ?? title)
     }
 }
 
 /// A row for something you do rather than set: what it is on the left, its buttons on the right.
 struct SettingsActionRow<Actions: View>: View {
     let title: String
+    var searchID: String?
     var description: String? = nil
     @ViewBuilder let actions: () -> Actions
 
@@ -212,7 +221,7 @@ struct SettingsActionRow<Actions: View>: View {
                 Text(description)
             }
         }
-        .settingsSearchAnchor(title)
+        .settingsSearchAnchor(searchID ?? title)
     }
 }
 
@@ -323,21 +332,21 @@ struct QuickBugReportFormView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(feedbackType == .bug ? "File a Bug" : "Request a Feature")
+            Text(feedbackType == .bug ? L10n.text("ExtraPrefBugCaption") : L10n.text("ExtraPrefFeatureCaption"))
                 .font(.title3)
                 .bold()
 
-            Picker("Feedback type", selection: $feedbackType) {
+            Picker(L10n.text("ExtraPrefFeedbackType"), selection: $feedbackType) {
                 ForEach(QuickFeedbackType.allCases, id: \.self) { type in
-                    Text(type.rawValue).tag(type)
+                    Text(type == .bug ? L10n.text("ExtraPrefBugChoice") : L10n.text("ExtraPrefFeatureChoice")).tag(type)
                 }
             }
             .pickerStyle(.segmented)
 
-            TextField(feedbackType == .bug ? "Bug title" : "Feature title", text: titleBinding)
+            TextField(feedbackType == .bug ? L10n.text("ExtraPrefBugTitle") : L10n.text("ExtraPrefFeatureTitle"), text: titleBinding)
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(feedbackType == .bug ? "What happened?" : "What feature would you like to see?")
+                Text(feedbackType == .bug ? L10n.text("ExtraPrefBugPrompt") : L10n.text("ExtraPrefFeaturePrompt"))
                     .font(.subheadline)
                 TextEditor(text: descriptionBinding)
                     .frame(minHeight: 140)
@@ -347,16 +356,16 @@ struct QuickBugReportFormView: View {
                     )
             }
 
-            Text("App info will be auto-filled: \(context.platform), v\(context.version) (build \(context.build)), \(context.distribution), \(context.osVersion)")
+            Text(L10n.format("FeedbackContext", context.platform, context.version, context.build, context.distribution, context.osVersion))
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
             HStack {
                 Spacer()
-                Button("Cancel", role: .cancel) {
+                Button(L10n.text("GeneralCancel"), role: .cancel) {
                     dismiss()
                 }
-                Button("File on GitHub…") {
+                Button(L10n.text("FeedbackFile")) {
                     onSubmit(
                         feedbackType,
                         titleBinding.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines),

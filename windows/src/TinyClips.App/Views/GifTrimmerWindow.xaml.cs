@@ -81,15 +81,18 @@ public sealed partial class GifTrimmerWindow : Window
         _filePath = path;
         _selection = selection;
         InitializeComponent();
+        Title = AppText.Get("TrimGifWindow.Title");
         WindowCaptureVisibility.Register(this);
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
-        AppTitleBar.Subtitle = path is null ? IsFromStudio ? "Studio selection" : "Video selection" : Path.GetFileName(path);
+        AppTitleBar.Subtitle = path is null
+            ? IsFromStudio ? AppText.Get("TrimStudioSelection") : AppText.Get("TrimVideoSelection")
+            : Path.GetFileName(path);
         AutomationProperties.SetHelpText(AppTitleBar, AppTitleBar.Subtitle);
         if (IsFromStudio)
         {
-            AutomationProperties.SetName(CancelButton, "Cancel and return to Studio");
-            ToolTipService.SetToolTip(CancelButton, "Return to Studio without saving a GIF");
+            AutomationProperties.SetName(CancelButton, AppText.Get("TrimCancelStudio"));
+            ToolTipService.SetToolTip(CancelButton, AppText.Get("TrimReturnStudio"));
         }
         AppWindowPlacement.CenterInCurrentWorkAreaAtDipSize(
             AppWindow, WinRT.Interop.WindowNative.GetWindowHandle(this), 960, 760);
@@ -120,7 +123,7 @@ public sealed partial class GifTrimmerWindow : Window
     private async Task LoadAsync()
     {
         ClearFailure();
-        SetStatus("Opening GIF…");
+        SetStatus(AppText.Get("TrimOpeningLabel.Text"));
         RefreshActions();
         var token = _closing.Token;
         try
@@ -133,14 +136,14 @@ public sealed partial class GifTrimmerWindow : Window
             }
             _session = new GifEditorSession(source);
             TrimBar.KeyboardStep = source.Count > 1 ? 1.0 / (source.Count - 1) : 1;
-            TrimBar.ValueFormatter = fraction => $"frame {FromFraction(fraction) + 1}";
+            TrimBar.ValueFormatter = fraction => AppText.Format("TrimFrameNumber", FromFraction(fraction) + 1);
             _session.Changed += OnSessionChanged;
             ReadLimit();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            Fail($"Could not open the GIF: {ex.Message}", () => _ = LoadAsync());
+            Fail(AppText.Format("TrimOpenFailed", ex.Message), () => _ = LoadAsync());
         }
     }
 
@@ -152,7 +155,7 @@ public sealed partial class GifTrimmerWindow : Window
         PriorityCombo.IsEnabled = LimitCombo.SelectedIndex > 0;
         _invalidLimit = null;
         GifFitLimit? limit = null;
-        var label = "Off";
+        var label = AppText.Get("TrimOffItem.Content");
         if (LimitCombo.SelectedIndex > 0)
         {
             var mb = !custom || Units.SelectedIndex == 1;
@@ -161,17 +164,17 @@ public sealed partial class GifTrimmerWindow : Window
             try
             {
                 limit = new(GifFitLimit.Parse(amount, mb, CultureInfo.CurrentCulture), priority);
-                label = $"Under {amount} {(mb ? "MB" : "KB")}";
+                label = AppText.Format("TrimUnderAmount", amount, mb ? "MB" : "KB");
             }
             catch (FormatException ex)
             {
                 _invalidLimit = ex.Message;
                 limit = new(0, priority);
-                label = "Custom";
+                label = AppText.Get("TrimCustomItem.Content");
             }
         }
-        LimitHint.Text = _invalidLimit ?? "1 KB = 1,000 bytes. 1 MB = 1,000,000 bytes.";
-        var description = $"File size limit: {label}";
+        LimitHint.Text = _invalidLimit ?? AppText.Get("TrimUnits");
+        var description = AppText.Format("TrimLimitValue", label);
         LimitLabel.Text = limit is { Bytes: > 0 } ? label : description;
         ToolTipService.SetToolTip(LimitButton, description);
         AutomationProperties.SetName(LimitButton, description);
@@ -201,8 +204,8 @@ public sealed partial class GifTrimmerWindow : Window
         var edit = session.Edit;
         TrimBar.StartFraction = Fraction(edit.First);
         TrimBar.EndFraction = edit.Source.Count == 1 ? 1 : Fraction(edit.Last);
-        StartLabel.Text = $"In  {edit.First + 1}";
-        EndLabel.Text = $"Out  {edit.Last + 1}";
+        StartLabel.Text = $"{AppText.Get("TrimIn")}  {edit.First + 1}";
+        EndLabel.Text = $"{AppText.Get("TrimOut")}  {edit.Last + 1}";
         CountLabel.Text = session.SelectionSummary;
         if (_cropping)
         {
@@ -235,7 +238,7 @@ public sealed partial class GifTrimmerWindow : Window
         LimitButton.IsEnabled = editable;
         CancelButton.Visibility = ShowIf(IsVideoSelection && !_cropping);
         CancelButton.IsEnabled = available;
-        SaveLabel.Text = fitting ? "Save fitted copy" : IsVideoSelection ? "Save GIF" : "Save a copy";
+        SaveLabel.Text = fitting ? AppText.Get("TrimSaveFitted") : IsVideoSelection ? AppText.Get("TrimSaveGif") : AppText.Get("TrimSaveCopy");
         AutomationProperties.SetName(SaveTrimmedButton, SaveLabel.Text);
         ToolTipService.SetToolTip(SaveTrimmedButton, $"{SaveLabel.Text} (Ctrl+S)");
         SaveTrimmedButton.IsEnabled = editable && session!.CanSave;
@@ -245,25 +248,25 @@ public sealed partial class GifTrimmerWindow : Window
         FittedButton.IsEnabled = editable && winner is not null;
         BusyRing.IsActive = !_cropping && (_committing || session?.IsMeasuring == true);
         BusyRing.Visibility = ShowIf(BusyRing.IsActive);
-        AutomationProperties.SetName(BusyRing, _committing ? "Saving" : "Measuring GIF");
+        AutomationProperties.SetName(BusyRing, _committing ? AppText.Get("TrimSaving") : AppText.Get("TrimMeasuringGif"));
         Recovery.Visibility = ShowIf(measured && _error is null && editable);
-        MeasureAction.Content = session?.IsMeasuring == true && _error is null ? "Cancel fit" : "Retry";
+        MeasureAction.Content = session?.IsMeasuring == true && _error is null ? AppText.Get("TrimCancelFit") : AppText.Get("TrimRetryButton.Content");
         MeasureAction.Visibility = ShowIf(available && (_retry is not null ||
             (fitting && _invalidLimit is null && session?.Result is null)));
         if (_cropping) return;
         ResultSummary.Text = session is { Edited.Count: > 0 } ? session.OutputSummary : "GIF";
-        if (_committing) SetStatus("Saving…");
-        else if (_frameCopy is { IsCancellationRequested: false }) SetStatus("Copying frame…");
+        if (_committing) SetStatus(AppText.Get("TrimSavingProgress"));
+        else if (_frameCopy is { IsCancellationRequested: false }) SetStatus(AppText.Get("TrimCopying"));
         else if (_error is not null) SetStatus(_error);
         else if (_invalidLimit is not null) SetStatus(_invalidLimit);
         else if (session?.Error is { } error) SetStatus(error);
-        else if (session?.IsMeasuring == true) SetStatus("Measuring…");
+        else if (session?.IsMeasuring == true) SetStatus(AppText.Get("TrimMeasuring"));
         else if (session?.Result is not null)
-            SetStatus(winner is not null && !session.CanSave && !session.ShowingFit ? "Preview Fitted to save." : string.Empty);
-        else if (fitting) SetStatus("Measurement canceled.");
+            SetStatus(winner is not null && !session.CanSave && !session.ShowingFit ? AppText.Get("TrimCheckFitted") : string.Empty);
+        else if (fitting) SetStatus(AppText.Get("TrimCanceled"));
         else if (session is not null) SetStatus(IsVideoSelection
-            ? IsFromStudio ? "Saves a GIF and returns to Studio." : "Saves a GIF and returns to the video."
-            : "Saves a new GIF. The original is kept.");
+            ? IsFromStudio ? AppText.Get("TrimSaveReturnStudio") : AppText.Get("TrimSaveReturnVideo")
+            : AppText.Get("TrimSaveNewGif"));
     }
 
     private void OnPlaybackSizeChanged(object sender, SizeChangedEventArgs e)
@@ -427,8 +430,8 @@ public sealed partial class GifTrimmerWindow : Window
         PlayToggle.IsChecked = false;
         SetJoinPreview(JoinPreview.None);
         PlayIcon.Glyph = "\uE768";
-        AutomationProperties.SetName(PlayToggle, "Play loop");
-        ToolTipService.SetToolTip(PlayToggle, "Play loop");
+        AutomationProperties.SetName(PlayToggle, AppText.Get("TrimPlayLoop"));
+        ToolTipService.SetToolTip(PlayToggle, AppText.Get("TrimPlayLoop"));
     }
 
     private void SetJoinPreview(JoinPreview phase)
@@ -436,7 +439,7 @@ public sealed partial class GifTrimmerWindow : Window
         var active = phase != JoinPreview.None;
         _joinPreview = phase;
         JoinPreviewButton.IsChecked = active;
-        JoinPreviewButton.Content = active ? "Stop loop preview" : "Preview loop join";
+        JoinPreviewButton.Content = active ? AppText.Get("TrimStopJoin") : AppText.Get("TrimJoinButton.Content");
     }
 
     private void Show(long time, bool play = false, JoinPreview join = JoinPreview.None)
@@ -449,8 +452,8 @@ public sealed partial class GifTrimmerWindow : Window
         {
             PlayToggle.IsChecked = true;
             PlayIcon.Glyph = "\uE769";
-            AutomationProperties.SetName(PlayToggle, "Pause loop");
-            ToolTipService.SetToolTip(PlayToggle, "Pause loop");
+            AutomationProperties.SetName(PlayToggle, AppText.Get("TrimPauseLoop"));
+            ToolTipService.SetToolTip(PlayToggle, AppText.Get("TrimPauseLoop"));
         }
         _frame = null;
         RefreshFrameActions();
@@ -488,7 +491,7 @@ public sealed partial class GifTrimmerWindow : Window
                     _time = time;
                     TrimBar.PlayheadFraction = Fraction(session.Edited[GifEdit.AtTime(session.Edited, time)].SourceIndex);
                     CurrentLabel.Text = $"{time / 100d:0.00} / {session.Duration / 100d:0.00} s";
-                    FrameLabel.Text = $"Frame {index + 1} of {samples.Count}";
+                    FrameLabel.Text = AppText.Format("TrimFrameCount", index + 1, samples.Count);
                     PrevFrameButton.IsEnabled = index > 0;
                     NextFrameButton.IsEnabled = index + 1 < samples.Count;
                     if (firstPaint)
@@ -528,7 +531,7 @@ public sealed partial class GifTrimmerWindow : Window
             {
                 if (request != _preview) return;
                 StopPlayback();
-                var message = $"Could not preview the frame: {ex.Message}";
+                var message = AppText.Format("TrimPreviewFailure", ex.Message);
                 if (_cropping)
                 {
                     CropError.Text = message;
@@ -600,7 +603,7 @@ public sealed partial class GifTrimmerWindow : Window
         if (active)
         {
             DrawCrop();
-            AutomationProperties.SetHelpText(PreviewSurface, "Drag to crop. Arrows move; Shift plus arrows resize. Enter applies. Esc cancels.");
+            AutomationProperties.SetHelpText(PreviewSurface, AppText.Get("TrimCropHint"));
             PreviewSurface.Focus(FocusState.Keyboard);
         }
         else
@@ -645,8 +648,8 @@ public sealed partial class GifTrimmerWindow : Window
     {
         if (!_cropping || _session is not { Edit.Source: var source }) return;
         var pixels = _draft ?? new PixelRect(0, 0, source.Width, source.Height);
-        CropReadout.Text = $"{pixels.Width} × {pixels.Height} px at {pixels.X}, {pixels.Y}";
-        AutomationProperties.SetName(PreviewSurface, $"Crop selection: {CropReadout.Text}");
+        CropReadout.Text = AppText.Format("TrimCropSize", pixels.Width, pixels.Height, pixels.X, pixels.Y);
+        AutomationProperties.SetName(PreviewSurface, AppText.Format("TrimCropSelection", CropReadout.Text));
         CropLayer.Children.Clear();
         if (_frame is null) return;
         var layout = CropLayout;
@@ -764,7 +767,7 @@ public sealed partial class GifTrimmerWindow : Window
         ClearFailure();
         _annotating = true;
         RefreshActions();
-        SetStatus("Preparing frame…");
+        SetStatus(AppText.Get("TrimPrepare"));
         var opened = false;
         string? error = null;
         try
@@ -779,13 +782,13 @@ public sealed partial class GifTrimmerWindow : Window
                 _annotating = false;
                 RefreshActions();
             });
-            if (!await shown) error = "Couldn't load the frame. Try Annotate this frame again.";
+            if (!await shown) error = AppText.Get("TrimHandoffLoad");
         }
         catch (OperationCanceledException) when (_closing.IsCancellationRequested) { }
         catch (Exception ex)
         {
             CrashDiagnostics.Log("GifFrameAnnotation", ex, handled: true);
-            error = "Couldn't open the frame in the screenshot editor. Try again.";
+            error = AppText.Get("TrimHandoffOpen");
         }
         finally
         {
@@ -799,7 +802,7 @@ public sealed partial class GifTrimmerWindow : Window
                     FrameMenuButton.Focus(FocusState.Programmatic);
                 }
                 if (error is not null) SetStatus(error);
-                else if (opened) SetStatus("Back to the GIF.");
+                else if (opened) SetStatus(AppText.Get("TrimBackGif"));
             }
         }
     }
@@ -831,17 +834,17 @@ public sealed partial class GifTrimmerWindow : Window
             await ClipboardService.SetBitmapContentAsync(stream, copy.Token, request: request);
             copy.Token.ThrowIfCancellationRequested();
             HasCopiedFrame = true;
-            SetStatus("Frame copied to clipboard.");
+            SetStatus(AppText.Get("TrimFrameCopied"));
             // The status line is announced already.
-            CopyToast.Show("Frame copied", announce: false);
+            CopyToast.Show(AppText.Get("TrimCopiedFrame"), announce: false);
         }
         catch (OperationCanceledException) when (copy.IsCancellationRequested) { return; }
         catch (Exception ex)
         {
             if (!copy.IsCancellationRequested)
                 SetStatus(ex.HResult == ClipboardPublisher.ClipboardBusy
-                    ? "The clipboard is busy. Try Copy frame again."
-                    : "Could not copy the frame to the clipboard. Try Copy frame again.");
+                    ? AppText.Get("HandoffClipBusy")
+                    : AppText.Get("TrimHandoffCopy"));
             return;
         }
         finally
@@ -877,7 +880,7 @@ public sealed partial class GifTrimmerWindow : Window
         catch (OperationCanceledException) when (_closing.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            Fail($"Could not export the frame: {ex.Message}", () => OnExportFrame(sender, e));
+            Fail(AppText.Format("TrimFrameExportError", ex.Message), () => OnExportFrame(sender, e));
         }
         finally
         {
@@ -918,7 +921,7 @@ public sealed partial class GifTrimmerWindow : Window
                 Finish(null);
                 return;
             }
-            Fail($"Could not save the GIF: {ex.Message}", () => _ = SaveAsync());
+            Fail(AppText.Format("TrimGifSaveError", ex.Message), () => _ = SaveAsync());
             return;
         }
         _committing = false;
@@ -1024,7 +1027,7 @@ public sealed partial class GifTrimmerWindow : Window
         {
             CrashDiagnostics.Log("GifEditorCleanup", ex, handled: true);
             if (IsVideoSelection) _inputReleased.TrySetException(ex);
-            else App.ShowMessageNotification("Could not release the GIF editor input: " + ex.Message);
+            else App.ShowMessageNotification(AppText.Format("TrimReleaseFailure", ex.Message));
         }
         finally
         {

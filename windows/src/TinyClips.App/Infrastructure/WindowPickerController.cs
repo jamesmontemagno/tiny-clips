@@ -151,7 +151,7 @@ internal sealed class WindowPickerController
     public static string Describe(WindowPickerCandidate candidate)
     {
         var app = string.IsNullOrEmpty(candidate.AppName) ? string.Empty : $" – {candidate.AppName}";
-        return $"{candidate.Title}{app}, {WindowPickerGeometry.FormatSize(candidate.Bounds)}";
+        return AppText.Format("PickerAccessibleDetails", candidate.Title + app, WindowPickerGeometry.FormatSize(candidate.Bounds));
     }
 
     private void Select(int index)
@@ -167,7 +167,7 @@ internal sealed class WindowPickerController
             {
                 CaptureFlowTrace.Mark("window area: selected window changed before commitment");
                 Complete(null);
-                App.ShowMessageNotification("That window changed while the picker was open. Please select it again.");
+                App.ShowMessageNotification(AppText.Get("PickerWindowChanged"));
                 return;
             }
         }
@@ -190,7 +190,7 @@ internal sealed class WindowPickerController
 
         CaptureFlowTrace.Mark($"window: backdrop failed for {monitorName}");
         Complete(null);
-        App.ShowMessageNotification("Tiny Clips couldn't capture the screen to show the window picker. Please try again.");
+        App.ShowMessageNotification(AppText.Get("PickerWindowBackdropFailed"));
     }
 
     private void SetHovered(int index, bool announce)
@@ -222,7 +222,7 @@ internal sealed class WindowPickerController
         var detail = candidate is null
             ? null
             : area is { } selected
-                ? $"{WindowPickerGeometry.FormatSize(selected.ClippedBounds)} · Display {selected.MonitorIndex + 1}{(selected.WasClipped ? " · clipped to display" : string.Empty)}"
+                ? FormatAreaDetails(selected)
                 : WindowPickerGeometry.FormatSize(candidate.Bounds);
         for (var i = 0; i < _windows.Count; i++)
         {
@@ -233,6 +233,14 @@ internal sealed class WindowPickerController
         {
             AnnounceCandidate(candidate);
         }
+    }
+
+    private static string FormatAreaDetails(WindowAreaSelection area)
+    {
+        var size = WindowPickerGeometry.FormatSize(area.ClippedBounds);
+        return area.WasClipped
+            ? AppText.Format("PickerClippedDisplayArea", size, area.MonitorIndex + 1)
+            : AppText.Format("PickerDisplayArea", size, area.MonitorIndex + 1);
     }
 
     private void AnnounceCandidate(WindowPickerCandidate candidate)

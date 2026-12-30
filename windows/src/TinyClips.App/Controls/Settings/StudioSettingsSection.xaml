@@ -21,17 +21,17 @@
                 Margin="4,8,0,4"
                 AutomationProperties.HeadingLevel="Level1"
                 Style="{StaticResource SubtitleTextBlockStyle}"
-                Text="Studio" />
+                x:Uid="ExtraPrefStudio" />
 
             <TextBlock
                 Margin="4,4,0,0"
                 AutomationProperties.HeadingLevel="Level2"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Tiny Clips Studio" />
+                x:Uid="ExtraPrefStudioHeading" />
 
             <controls:SettingsCard
-                Description="A Studio recording keeps the screen, camera, and clicks apart, so you can arrange them over a background, zoom, cut, and change the layout before you export."
-                Header="Tiny Clips Studio"
+                x:Name="ExtraPrefStudioIntro"
+                x:Uid="ExtraPrefStudioIntro"
                 HeaderIcon="{ui:FontIcon Glyph=&#xE714;}" />
 
             <StackPanel Spacing="4">
@@ -39,23 +39,23 @@
                     Margin="4,16,0,0"
                     AutomationProperties.HeadingLevel="Level2"
                     Style="{StaticResource BodyStrongTextBlockStyle}"
-                    Text="Recording" />
+                    x:Uid="ExtraPrefRecording" />
 
                 <!--  It says how a Studio recording is started: the tray command, or its hotkey, which can first ask how to start.  -->
                 <controls:SettingsCard
                     AutomationProperties.AutomationId="StudioRecordingHowToCard"
-                    Description="Studio recording keeps the screen and camera as separate layers and opens the editor when the recording ends. Studio can first ask whether to record now, plan a video, start from a template, or continue a planned project. Record video, from the tray menu or with its hotkey, is always an ordinary recording."
-                    Header="Choose Studio in the tray menu"
+                    x:Name="ExtraPrefTrayStudio"
+                    x:Uid="ExtraPrefTrayStudio"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE81E;}" />
 
                 <controls:SettingsCard
                     AutomationProperties.AutomationId="StudioAskHowToStartCard"
-                    Description="When this is off, Studio starts recording straight away. Planned projects are still in the Clips Library, under Studio Projects."
-                    Header="Ask how to start Studio"
+                    x:Name="ExtraPrefAskStudio"
+                    x:Uid="ExtraPrefAskStudio"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE8FD;}">
                     <ToggleSwitch
                         AutomationProperties.AutomationId="StudioAskHowToStartToggle"
-                        AutomationProperties.Name="Ask how to start Studio"
+                        x:Uid="ExtraPrefAskStudioToggle"
                         IsOn="{x:Bind ViewModel.StudioAskHowToStart, Mode=TwoWay}" />
                 </controls:SettingsCard>
 
@@ -64,12 +64,12 @@
                     Margin="4,16,0,0"
                     AutomationProperties.HeadingLevel="Level2"
                     Style="{StaticResource BodyStrongTextBlockStyle}"
-                    Text="Projects" />
+                    x:Uid="ExtraPrefProjects" />
 
                 <controls:SettingsCard
                     AutomationProperties.AutomationId="StudioOpenProjectCard"
-                    Description="Opens a project saved with Save project in the editor, from its .tinyclips file. The project is copied into Studio as a new draft, and the folder is only read. Recordings you kept as drafts are listed below, and exported videos reopen their project from the Clips Library."
-                    Header="Open a saved project">
+                    x:Name="ExtraPrefOpenProject"
+                    x:Uid="ExtraPrefOpenProject">
                     <!--  The picture of Open project in the editor's Project menu, here and on the button.  -->
                     <controls:SettingsCard.HeaderIcon>
                         <FontIcon Glyph="{x:Bind editing:StudioGlyphs.OpenProject}" />
@@ -78,19 +78,19 @@
                     <Button
                         x:Name="StudioOpenProjectButton"
                         AutomationProperties.AutomationId="StudioOpenProjectButton"
-                        AutomationProperties.Name="Open project&#x2026;"
-                        Click="OnOpenStudioProject"
-                        ToolTipService.ToolTip="Open a project that was saved as a folder, from its .tinyclips file">
-                        <editor:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.OpenProject}" Text="Open project&#x2026;" />
+                        x:Uid="ExtraPrefOpenProjectButton"
+                        Click="OnOpenStudioProject">
+                        <editor:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.OpenProject}" x:Uid="StudioOpenProject" />
                     </Button>
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Header="Show project in File Explorer after first save"
+                    x:Name="ExtraPrefShowProject"
+                    x:Uid="ExtraPrefShowProject"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE838;}">
                     <ToggleSwitch
                         AutomationProperties.AutomationId="StudioRevealAfterFirstSaveToggle"
-                        AutomationProperties.Name="Show project in File Explorer after first save"
+                        x:Uid="ExtraPrefShowProjectToggle"
                         IsOn="{x:Bind ViewModel.StudioRevealAfterFirstSave, Mode=TwoWay}" />
                 </controls:SettingsCard>
 
@@ -98,11 +98,12 @@
                     Margin="4,16,0,0"
                     AutomationProperties.HeadingLevel="Level2"
                     Style="{StaticResource BodyStrongTextBlockStyle}"
-                    Text="Storage" />
+                    x:Uid="ExtraPrefStorage" />
 
                 <StackPanel Spacing="2">
                     <controls:SettingsCard
-                        Header="Project storage"
+                        x:Name="ExtraPrefStorageUsed"
+                        x:Uid="ExtraPrefStorageUsed"
                         HeaderIcon="{ui:FontIcon Glyph=&#xEDA2;}">
                         <controls:SettingsCard.Description>
                             <StackPanel>
@@ -111,12 +112,12 @@
                                     Text="{x:Bind ViewModel.StudioStorageDisplay, Mode=OneWay}"
                                     TextWrapping="Wrap" />
                                 <TextBlock
-                                    Text="Cleanup removes project sources, never exported videos. Drafts, pinned projects and projects without an available export don’t count toward the storage limit and are never removed automatically."
+                                    x:Uid="ExtraPrefStorageDetail"
                                     TextWrapping="Wrap" />
                                 <!--  The projects are in the package's own folder, which goes with the package.  -->
                                 <TextBlock
                                     AutomationProperties.AutomationId="StudioUninstallNoteText"
-                                    Text="Projects are stored with the app. Uninstalling Tiny Clips, or resetting it in Windows Settings, deletes all of them, drafts included. To keep one past that, save it as a folder with Save project in the editor."
+                                    x:Uid="ExtraPrefStorageWarning"
                                     TextWrapping="Wrap" />
                                 <TextBlock
                                     x:Name="StudioCleanupStatusText"
@@ -130,19 +131,18 @@
                         <Button
                             x:Name="StudioCleanUpNowButton"
                             AutomationProperties.AutomationId="StudioCleanUpNowButton"
-                            AutomationProperties.Name="Clean up now: Studio projects"
-                            Click="OnCleanUpStudioProjects"
-                            Content="Clean up now" />
+                            x:Uid="ExtraPrefCleanNow"
+                            Click="OnCleanUpStudioProjects" />
                     </controls:SettingsCard>
 
                     <controls:SettingsCard
-                        Description="Days since an exported project was last opened. 0 turns off this rule."
-                        Header="Delete sources after"
+                        x:Name="ExtraPrefRetention"
+                        x:Uid="ExtraPrefRetention"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE823;}">
                         <NumberBox
                             Width="120"
                             AutomationProperties.AutomationId="StudioSourceRetentionDaysNumberBox"
-                            AutomationProperties.Name="Delete Studio sources after, in days"
+                            x:Uid="ExtraPrefRetentionBox"
                             Maximum="365"
                             Minimum="0"
                             SpinButtonPlacementMode="Inline"
@@ -150,13 +150,13 @@
                     </controls:SettingsCard>
 
                     <controls:SettingsCard
-                        Description="This limit in gigabytes guides cleanup, not what you can save. Above it, cleanup removes the least recently opened projects first, keeping open projects and the most recently opened project. 0 means no limit."
-                        Header="Storage limit"
+                        x:Name="ExtraPrefLimit"
+                        x:Uid="ExtraPrefLimit"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE7B8;}">
                         <NumberBox
                             Width="120"
                             AutomationProperties.AutomationId="StudioStorageCapNumberBox"
-                            AutomationProperties.Name="Studio storage limit in gigabytes"
+                            x:Uid="ExtraPrefLimitBox"
                             Maximum="500"
                             Minimum="0"
                             SpinButtonPlacementMode="Inline"
@@ -166,23 +166,21 @@
                     <controls:SettingsCard
                         AutomationProperties.AutomationId="StudioCaptionModelsCard"
                         Description="{x:Bind ViewModel.StudioCaptionModelsDisplay, Mode=OneWay}"
-                        Header="Speech models for captions"
+                        x:Name="ExtraPrefModels"
+                        x:Uid="ExtraPrefModels"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE7F0;}">
                         <Button
                             AutomationProperties.AutomationId="StudioDeleteCaptionModelsButton"
-                            AutomationProperties.Name="Delete speech models"
-                            Content="Delete"
-                            IsEnabled="{x:Bind ViewModel.CanDeleteStudioCaptionModels, Mode=OneWay}"
-                            ToolTipService.ToolTip="Free the room the downloaded speech models use">
+                            x:Uid="ExtraPrefDeleteModels"
+                            IsEnabled="{x:Bind ViewModel.CanDeleteStudioCaptionModels, Mode=OneWay}">
                             <Button.Flyout>
                                 <Flyout x:Name="DeleteCaptionModelsFlyout">
                                     <StackPanel Width="260" Spacing="12">
-                                        <TextBlock Text="Delete the downloaded speech models? Captions you made stay. A model is downloaded again the next time it is used." TextWrapping="Wrap" />
+                                        <TextBlock x:Uid="ExtraPrefDeleteModelsPrompt" TextWrapping="Wrap" />
                                         <Button
                                             AutomationProperties.AutomationId="StudioDeleteCaptionModelsConfirmButton"
-                                            AutomationProperties.Name="Delete the downloaded speech models"
+                                            x:Uid="ExtraPrefConfirmModels"
                                             Click="OnDeleteCaptionModels"
-                                            Content="Delete models"
                                             Style="{StaticResource AccentButtonStyle}" />
                                     </StackPanel>
                                 </Flyout>
@@ -202,7 +200,7 @@
                         AutomationProperties.AutomationId="StudioDraftsHeading"
                         AutomationProperties.HeadingLevel="Level2"
                         Style="{StaticResource BodyStrongTextBlockStyle}"
-                        Text="Drafts" />
+                        x:Uid="ExtraPrefDrafts" />
                     <ItemsRepeater
                         x:Name="StudioDraftsRepeater"
                         AutomationProperties.AutomationId="StudioDraftsList"
@@ -212,7 +210,7 @@
                         </ItemsRepeater.Layout>
                         <ItemsRepeater.ItemTemplate>
                             <DataTemplate x:DataType="studio:StudioDraftItem">
-                                <controls:SettingsCard Header="{x:Bind Name, Mode=OneTime}">
+                                <controls:SettingsCard x:Name="ExtraPrefDraftCard" Header="{x:Bind Name, Mode=OneTime}">
                                     <controls:SettingsCard.Description>
                                         <StackPanel>
                                             <TextBlock Text="{x:Bind Details, Mode=OneWay}" TextWrapping="Wrap" />
@@ -223,7 +221,7 @@
                                                 Visibility="{x:Bind HasNote, Mode=OneTime}" />
                                             <!--  A disabled button shows no tooltip, so the reason is written out.  -->
                                             <TextBlock
-                                                Text="{x:Bind studio:StudioDraftItem.OpenInStudioNote, Mode=OneTime}"
+                                                x:Uid="ExtraPrefCloseDraft"
                                                 TextWrapping="Wrap"
                                                 Visibility="{x:Bind IsOpen, Mode=OneWay}" />
                                         </StackPanel>
@@ -233,9 +231,8 @@
                                             AutomationProperties.AutomationId="{x:Bind OpenButtonId, Mode=OneTime}"
                                             AutomationProperties.Name="{x:Bind OpenButtonName, Mode=OneTime}"
                                             Click="OnOpenStudioDraft"
-                                            Content="Open"
+                                            x:Uid="ExtraPrefDraftOpenButton"
                                             Tag="{x:Bind Mode=OneTime}"
-                                            ToolTipService.ToolTip="Open this draft in Studio"
                                             Visibility="{x:Bind CanOpen, Mode=OneTime}" />
                                         <!--
                                             The way out for a recording Studio cannot show: the screen recording as an ordinary video.
@@ -253,13 +250,13 @@
                                             AutomationProperties.Name="{x:Bind SaveRecordingButtonName, Mode=OneTime}"
                                             Click="OnSaveStudioDraftRecording"
                                             Tag="{x:Bind Mode=OneTime}"
-                                            ToolTipService.ToolTip="Save the screen recording to your videos folder as an ordinary video"
+                                            x:Uid="ExtraPrefDraftSaveButton"
                                             Visibility="{x:Bind CanSaveRecording, Mode=OneTime}">
                                             <Grid>
                                                 <TextBlock
                                                     AutomationProperties.AccessibilityView="Raw"
                                                     Opacity="0"
-                                                    Text="{x:Bind studio:StudioDraftItem.SaveRecordingText, Mode=OneTime}" />
+                                                    x:Uid="ExtraPrefSaveRecording" />
                                                 <TextBlock
                                                     HorizontalAlignment="Center"
                                                     AutomationProperties.AccessibilityView="Raw"
@@ -271,10 +268,9 @@
                                             AutomationProperties.HelpText="{x:Bind DeleteHelpText, Mode=OneWay}"
                                             AutomationProperties.Name="{x:Bind DeleteButtonName, Mode=OneTime}"
                                             Click="OnDeleteStudioDraft"
-                                            Content="Delete&#x2026;"
+                                            x:Uid="ExtraPrefDraftDeleteButton"
                                             IsEnabled="{x:Bind CanDelete, Mode=OneWay}"
-                                            Tag="{x:Bind Mode=OneTime}"
-                                            ToolTipService.ToolTip="Delete this draft and its recordings" />
+                                            Tag="{x:Bind Mode=OneTime}" />
                                     </StackPanel>
                                 </controls:SettingsCard>
                             </DataTemplate>

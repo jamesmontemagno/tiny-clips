@@ -131,17 +131,19 @@ public sealed partial class StudioViewModel
         }
     }
 
-    public string CaptionCountText => StudioCaptionText.GetCountText(_session.Model?.EditingCaptions.Cues.Length ?? 0);
+    public string CaptionCountText => _session.Model?.EditingCaptions.Cues.Length is int count && count > 0
+        ? AppText.Count("SoundVMCaptions", count)
+        : AppText.Get("SoundVMNoCaptions");
 
     public bool IsCaptionEmptyHintVisible => IsReady && !HasCaptions && !HasFinishedCaptionDraft;
 
     public string CaptionEmptyHint => UsesFinishedCaptions
-        ? "Caption the finished video or import finished subtitles."
-        : "Generate captions for one recording or the finished video, or import an SRT or WebVTT file.";
+        ? AppText.Get("SoundVMFinishedHint")
+        : AppText.Get("SoundVMCaptionHint");
 
     public string CaptionExportNote => UsesFinishedCaptions
-        ? "SRT and WebVTT use the whole edited video."
-        : StudioCaptionText.ExportNote;
+        ? AppText.Get("SoundVMWholeVideo")
+        : AppText.Get("SoundVMExportNote");
 
     // What to listen to is separate from which captions are in the video. On a new project the
     // flyout still offers the selected recording. Once finished captions own the output, replacing
@@ -158,15 +160,15 @@ public sealed partial class StudioViewModel
 
     public bool IsCaptionReviewRequired => UsesFinishedCaptions && FinishedCaptionsStale;
 
-    public string CaptionScope => UsesFinishedCaptions ? "Finished video" : "Selected clip";
+    public string CaptionScope => UsesFinishedCaptions ? AppText.Get("InspectorCaptionsFinishedVideo.Content") : AppText.Get("SoundVMSelectedClip");
 
     public string CaptionOutputText => UsesFinishedCaptions
-        ? "Clip captions stay hidden throughout the video."
-        : "Each clip uses its own captions and look.";
+        ? AppText.Get("SoundVMClipHidden")
+        : AppText.Get("SoundVMClipLook");
 
     public string CaptionReviewAdvice => UsesFinishedCaptions
-        ? "Check the text and timing, then mark reviewed, or replace the finished captions. They won’t be drawn or exported until reviewed."
-        : "Switch to finished captions to check their text and timing.";
+        ? AppText.Get("SoundVMReviewFinished")
+        : AppText.Get("SoundVMSwitchToReview");
 
     public int CaptionInputIndex
     {
@@ -189,9 +191,8 @@ public sealed partial class StudioViewModel
     private bool IsFinishedInput => CaptionInputIndex == (int)StudioCaptionInput.FinishedVideo;
 
     public string CaptionInputNote => !IsFinishedInput
-        ? "Listen to the selected recording before cuts and mutes, without narration."
-        : "Listen to all audible clips and narration after edits. Review a draft before applying it."
-            + (UsesFinishedCaptions ? " To caption a single recording, switch to clip captions first." : string.Empty);
+        ? AppText.Get("SoundVMListenRecording")
+        : UsesFinishedCaptions ? AppText.Get("SoundVMListenFinished") : AppText.Get("SoundVMListenMix");
 
     public void UseClipCaptions() => SwitchCaptionOutput(false);
 
@@ -203,7 +204,7 @@ public sealed partial class StudioViewModel
         CommitCaptionText();
         _captionInput = StudioCaptionInput.SelectedRecording;
         _session.SetFinishedCaptionsActive(finished);
-        Announce($"{CaptionScope}. {CaptionOutputText}", CaptionActivityId, StudioAnnouncementKind.Information);
+        Announce(AppText.Format("StudioSpeechWarning", CaptionScope, CaptionOutputText), CaptionActivityId, StudioAnnouncementKind.Information);
     }
 
     public void MarkFinishedCaptionsReviewed()
@@ -213,7 +214,7 @@ public sealed partial class StudioViewModel
         _session.MarkFinishedCaptionsReviewed();
         if (!IsCaptionReviewRequired)
         {
-            ShowCaptionNotice(new(StudioCaptionNoticeKind.Done, "Finished captions marked reviewed."));
+            ShowCaptionNotice(new(StudioCaptionNoticeKind.Done, AppText.Get("SoundVMReviewed")));
         }
     }
 
@@ -222,7 +223,7 @@ public sealed partial class StudioViewModel
         var required = IsCaptionReviewRequired;
         if (required && !_wasCaptionReviewRequired)
         {
-            Announce("Audio changed — review captions.", CaptionActivityId, StudioAnnouncementKind.Information);
+            Announce(AppText.Get("SoundVMAudioChanged"), CaptionActivityId, StudioAnnouncementKind.Information);
         }
 
         _wasCaptionReviewRequired = required;
@@ -328,7 +329,10 @@ public sealed partial class StudioViewModel
 
     /// <summary>When the selected cue starts and ends, as a screen reader says it.</summary>
     public string SelectedCaptionTimeText =>
-        _session.SelectedCaption is { } cue ? StudioCaptionText.GetRangeText(cue) : string.Empty;
+        _session.SelectedCaption is { } cue ? CaptionRange(cue) : string.Empty;
+
+    private static string CaptionRange(StudioCaptionCue cue) => AppText.Format("SoundVMRange",
+        double.IsFinite(cue.Start) ? cue.Start : 0, double.IsFinite(cue.End) ? cue.End : 0);
 
     public string SelectedCaptionStartText =>
         _session.SelectedCaption is { } cue ? StudioCaptionPanelText.GetClockText(cue.Start) : string.Empty;
@@ -363,7 +367,7 @@ public sealed partial class StudioViewModel
 
     /// <summary>The words on the Generate button: an invitation until there are captions.</summary>
     public string CaptionGenerateButtonText => UsesFinishedCaptions
-        ? "Caption finished video…"
+        ? AppText.Get("SoundVMFinishedButton")
         : StudioCaptionPanelText.GetGenerateButtonText(HasCaptions);
 
     public bool CanImportCaptions => _session.CanImportCaptions && !_isChoosingCaptionFile;
@@ -411,16 +415,16 @@ public sealed partial class StudioViewModel
     }
 
     /// <summary>The warning button's tip: what the checks find, and what it does.</summary>
-    public string CaptionProblemsToolTip => $"{CaptionCheckText}. Open the next caption with a problem.";
+    public string CaptionProblemsToolTip => AppText.Format("SoundVMNextProblem", CaptionCheckText);
 
     /// <summary>Auto fix's tip: what it does, and what it leaves to be fixed by hand.</summary>
     public string CaptionFixToolTip
     {
         get
         {
-            const string Does = "Tidy text, wrap long lines, and give fast captions more time, from the gaps around them or by joining them to a neighbor. Undo takes it back.";
+            var help = AppText.Get("SoundVMAutoFixHelp");
             var note = CaptionManualFixNote;
-            return note.Length == 0 ? Does : $"{Does}\n\n{note}";
+            return note.Length == 0 ? help : $"{help}\n\n{note}";
         }
     }
 
@@ -430,7 +434,19 @@ public sealed partial class StudioViewModel
         get
         {
             RefreshCaptionState();
-            return _captionFindings.Length == 0 ? StudioCaptionText.NoProblems : StudioCaptionQuality.GetSummary(_captionFindings);
+            if (_captionFindings.Length == 0) return AppText.Get("SoundVMNoProblems");
+            var counts = _captionFindings.CountBy(static finding => finding.Kind).OrderBy(static pair => pair.Key);
+            return string.Join(", ", counts.Select(static pair => pair.Key switch
+            {
+                StudioCaptionFindingKind.InvalidTiming => AppText.Count("SoundVMInvalidTimes", pair.Value),
+                StudioCaptionFindingKind.Overlap => AppText.Count("SoundVMOverlaps", pair.Value),
+                StudioCaptionFindingKind.Empty => AppText.Count("SoundVMEmptyCaptions", pair.Value),
+                StudioCaptionFindingKind.Whitespace => AppText.Format("SoundVMExtraSpace", pair.Value),
+                StudioCaptionFindingKind.LongLine => AppText.Count("SoundVMLongLines", pair.Value),
+                StudioCaptionFindingKind.TooManyLines => AppText.Format("SoundVMTooManyLines", pair.Value),
+                StudioCaptionFindingKind.ShortDuration => AppText.Format("SoundVMTooShort", pair.Value),
+                _ => AppText.Format("SoundVMTooFast", pair.Value),
+            }));
         }
     }
 
@@ -531,7 +547,14 @@ public sealed partial class StudioViewModel
         CommitCaptionText();
         var applied = _session.FixCaptions();
         RefreshCaptionState();
-        ShowCaptionNotice(new StudioCaptionNotice(StudioCaptionNoticeKind.Done, StudioCaptionText.GetFixedMessage(applied, _captionFindings.Length)));
+        var remaining = _captionFindings.Length;
+        var message = applied > 0 ? AppText.Count("SoundVMFixed", applied)
+            : remaining > 0 ? AppText.Get("SoundVMCannotFix") : AppText.Get("SoundVMNothingToFix");
+        if (remaining > 0)
+        {
+            message = AppText.Format("SoundVMCaptionMessages", message, AppText.Count("SoundVMManual", remaining));
+        }
+        ShowCaptionNotice(new StudioCaptionNotice(StudioCaptionNoticeKind.Done, message));
     }
 
     /// <summary>Whether the checks found a problem that Next problem can go to.</summary>
@@ -544,7 +567,11 @@ public sealed partial class StudioViewModel
         {
             RefreshCaptionState();
             var fixable = _captionFindings.Count(static finding => finding.CanFix);
-            return StudioCaptionText.GetManualFixNote(fixable, _captionFindings.Length) ?? string.Empty;
+            var total = _captionFindings.Length;
+            if (fixable == total) return string.Empty;
+            if (fixable == 0) return total == 1 ? AppText.Get("SoundVMManualOnly") : AppText.Get("SoundVMManualAll");
+            return total - fixable == 1 ? AppText.Format("SoundVMManualLast", fixable, total)
+                : AppText.Format("SoundVMManualRest", fixable, total);
         }
     }
 
@@ -594,13 +621,17 @@ public sealed partial class StudioViewModel
 
             if (result.Count == 0)
             {
-                ShowCaptionProblem(StudioCaptionText.NothingToImport);
+                ShowCaptionProblem(AppText.Get("SoundVMUnreadable"));
                 return;
             }
 
-            var message = StudioCaptionText.GetImportedMessage(result.Count, result.Skipped);
+            var message = AppText.Count("SoundVMImported", result.Count);
+            if (result.Skipped > 0)
+            {
+                message = AppText.Format("SoundVMCaptionMessages", message, AppText.Count("SoundVMSkipped", result.Skipped));
+            }
             ShowCaptionNotice(new(StudioCaptionNoticeKind.Done, input == StudioCaptionInput.FinishedVideo
-                ? $"{message} Review the draft before applying it."
+                ? AppText.Format("SoundVMReviewDraft", message)
                 : message));
         }
         catch (OperationCanceledException) when (_session.IsClosed)
@@ -608,7 +639,7 @@ public sealed partial class StudioViewModel
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            if (!_session.IsClosed) ShowCaptionProblem($"The captions could not be read: {ex.Message}");
+            if (!_session.IsClosed) ShowCaptionProblem(AppText.Format("SoundVMReadFailed", ex.Message));
         }
         finally
         {
@@ -651,18 +682,18 @@ public sealed partial class StudioViewModel
                 || _session.GetResolvedCaptions() is not { Length: > 0 } resolved)
             {
                 ShowCaptionProblem(IsCaptionReviewRequired
-                    ? "Audio changed — review captions before exporting subtitles."
-                    : "The captions changed. Choose Export again.");
+                    ? AppText.Get("SoundVMReviewBeforeExport")
+                    : AppText.Get("SoundVMCaptionsChanged"));
                 return;
             }
 
             var text = StudioCaptionFiles.Write(StudioCaptionFiles.GetFormat(path) ?? format, resolved);
             await Task.Run(() => StudioCaptionFiles.ReplaceFile(path, text));
-            ShowCaptionNotice(new StudioCaptionNotice(StudioCaptionNoticeKind.Done, StudioCaptionText.ExportedMessage));
+            ShowCaptionNotice(new StudioCaptionNotice(StudioCaptionNoticeKind.Done, AppText.Get("SoundVMExported")));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            ShowCaptionProblem($"The captions could not be written: {ex.Message}");
+            ShowCaptionProblem(AppText.Format("SoundVMWriteFailed", ex.Message));
         }
         finally
         {
@@ -729,8 +760,8 @@ public sealed partial class StudioViewModel
     }
 
     public string CaptionDrawnNote => IsCaptionReviewRequired
-        ? "Hidden until you review the audio change."
-        : AreCaptionsDrawn ? StudioCaptionText.DrawnNote : "Hidden in preview and video export. Subtitle files are separate.";
+        ? AppText.Get("SoundVMHiddenStale")
+        : AreCaptionsDrawn ? AppText.Get("SoundVMDrawn") : AppText.Get("SoundVMHidden");
 
     // Generating
 
@@ -783,16 +814,39 @@ public sealed partial class StudioViewModel
         }
     }
 
-    public string CaptionModelNote => (SelectedCaptionModel.IsEnglishOnly ? "English only. " : string.Empty)
-        + StudioCaptionText.GetModelNote(SelectedCaptionModel, _session.IsCaptionModelInstalled(SelectedCaptionModel));
+    public string CaptionModelNote
+    {
+        get
+        {
+            var model = SelectedCaptionModel;
+            var guidance = model.Id switch
+            {
+                "Tiny" => AppText.Get("SoundVMTiny"),
+                "TinyEn" => AppText.Get("SoundVMTinyEn"),
+                "Base" => AppText.Get("SoundVMBase"),
+                "BaseEn" => AppText.Get("SoundVMBaseEn"),
+                "Small" => AppText.Get("SoundVMSmall"),
+                "SmallEn" => AppText.Get("SoundVMSmallEn"),
+                "Medium" => AppText.Get("SoundVMMedium"),
+                "MediumEn" => AppText.Get("SoundVMMediumEn"),
+                "LargeV3Turbo" => AppText.Get("SoundVMLargeTurbo"),
+                "LargeV3" => AppText.Get("SoundVMLarge"),
+                _ => model.Guidance,
+            };
+            var note = _session.IsCaptionModelInstalled(model)
+                ? AppText.Format("SoundVMInstalled", guidance)
+                : AppText.Format("SoundVMDownload", guidance, model.SizeText);
+            return model.IsEnglishOnly ? AppText.Format("SoundVMEnglishOnly", note) : note;
+        }
+    }
 
-    public string CaptionGenerateActionText => IsFinishedInput && _session.IsCaptionModelInstalled(SelectedCaptionModel)
-        ? "Caption finished video"
-        : StudioCaptionText.GetGenerateActionText(SelectedCaptionModel, _session.IsCaptionModelInstalled(SelectedCaptionModel));
+    public string CaptionGenerateActionText => !_session.IsCaptionModelInstalled(SelectedCaptionModel)
+        ? AppText.Format("SoundVMDownloadGenerate", SelectedCaptionModel.SizeText)
+        : IsFinishedInput ? AppText.Get("SoundVMFinishedAction") : AppText.Get("SoundVMGenerate");
 
-    public string CaptionPrivacyNote => StudioCaptionText.PrivacyNote;
+    public string CaptionPrivacyNote => AppText.Get("SoundVMPrivacy");
 
-    public string CaptionReplaceNote => StudioCaptionText.ReplaceNote;
+    public string CaptionReplaceNote => AppText.Get("SoundVMReplaceCurrent");
 
     public bool IsCaptionReplaceNoteVisible => !IsFinishedInput && HasCaptions;
 
@@ -804,9 +858,21 @@ public sealed partial class StudioViewModel
 
     public double CaptionProgressPercent => _session.CaptionGenerationProgress.Fraction * 100;
 
-    public string CaptionProgressText => IsStoppingCaptionGeneration
-        ? StudioCaptionText.StoppingMessage
-        : StudioCaptionText.GetProgressText(_session.CaptionGenerationProgress);
+    public string CaptionProgressText
+    {
+        get
+        {
+            if (IsStoppingCaptionGeneration) return AppText.Get("SoundVMStopping");
+            var progress = _session.CaptionGenerationProgress;
+            var percent = (int)Math.Round(Math.Clamp(progress.Fraction, 0, 1) * 100);
+            return progress.Stage switch
+            {
+                StudioCaptionStage.DownloadingModel => AppText.Format("SoundVMDownloading", percent),
+                StudioCaptionStage.ReadingSound => AppText.Format("SoundVMReading", percent),
+                _ => AppText.Format("SoundVMRecognizing", percent),
+            };
+        }
+    }
 
     public bool IsStoppingCaptionGeneration => _session.IsStoppingCaptionGeneration;
 
@@ -817,7 +883,7 @@ public sealed partial class StudioViewModel
         if (CanCancelCaptionGeneration)
         {
             _session.CancelCaptionGeneration();
-            Announce(StudioCaptionText.StoppingMessage, CaptionActivityId, StudioAnnouncementKind.Information);
+            Announce(AppText.Get("SoundVMStopping"), CaptionActivityId, StudioAnnouncementKind.Information);
         }
     }
 
@@ -834,7 +900,7 @@ public sealed partial class StudioViewModel
         var model = SelectedCaptionModel;
         var input = (StudioCaptionInput)CaptionInputIndex;
         var generation = _session.GenerateCaptionsAsync(model, input);
-        Announce(StudioCaptionText.GeneratingMessage, CaptionActivityId, StudioAnnouncementKind.Information);
+        Announce(AppText.Get("SoundVMGenerating"), CaptionActivityId, StudioAnnouncementKind.Information);
         var result = await generation;
 
         // A model it downloaded is on this computer now, whatever came of the rest.
@@ -849,13 +915,13 @@ public sealed partial class StudioViewModel
         {
             StudioCaptionGenerationOutcome.Generated => new StudioCaptionNotice(
                 StudioCaptionNoticeKind.Done,
-                StudioCaptionText.GetGeneratedMessage(result.Count)),
+                AppText.Count("SoundVMGenerated", result.Count)),
             StudioCaptionGenerationOutcome.ReadyForReview => new StudioCaptionNotice(
                 StudioCaptionNoticeKind.Done,
-                $"{StudioCaptionText.GetGeneratedMessage(result.Count)} Review the draft before applying it."),
+                AppText.Format("SoundVMReviewDraft", AppText.Count("SoundVMGenerated", result.Count))),
             StudioCaptionGenerationOutcome.NoSpeech when input == StudioCaptionInput.FinishedVideo => new StudioCaptionNotice(
                 StudioCaptionNoticeKind.NoSpeech,
-                "No speech was found in the finished video. Check the sound, try another model or import finished subtitles. Your captions haven’t changed.",
+                AppText.Get("SoundVMNoFinishedSpeech"),
                 StudioCaptionPanelText.NoSpeechTitle),
             StudioCaptionGenerationOutcome.NoSpeech => new StudioCaptionNotice(
                 StudioCaptionNoticeKind.NoSpeech,
@@ -864,7 +930,7 @@ public sealed partial class StudioViewModel
             StudioCaptionGenerationOutcome.Failed => new StudioCaptionNotice(
                 StudioCaptionNoticeKind.Problem,
                 result.Message ?? StudioCaptionPanelText.NotGeneratedMessage),
-            _ => new StudioCaptionNotice(StudioCaptionNoticeKind.Info, StudioCaptionText.CancelledMessage),
+            _ => new StudioCaptionNotice(StudioCaptionNoticeKind.Info, AppText.Get("SoundVMStopped")),
         };
         ShowCaptionNotice(notice, notifyWhenBehind: true);
     }
@@ -893,7 +959,7 @@ public sealed partial class StudioViewModel
     public bool HasFinishedCaptionDraft => _session.FinishedCaptionDraft is not null;
 
     public string CaptionDraftPosition => _session.FinishedCaptionDraft is { } draft
-        ? $"{draft.Index + 1} of {draft.Count} · {StudioCaptionText.GetRangeText(draft.SelectedCue)}"
+        ? AppText.Format("SoundVMDraftPosition", draft.Index + 1, draft.Count, CaptionRange(draft.SelectedCue))
         : string.Empty;
 
     public string CaptionDraftCurrentText
@@ -901,7 +967,7 @@ public sealed partial class StudioViewModel
         get
         {
             var text = _session.GetCurrentTextForDraft();
-            return string.IsNullOrWhiteSpace(text) ? "No caption at this time" : text;
+            return string.IsNullOrWhiteSpace(text) ? AppText.Get("SoundVMNoCaptionHere") : text;
         }
     }
 
@@ -912,12 +978,12 @@ public sealed partial class StudioViewModel
             && !IsSameCaptionText(text, draft.SelectedCue.Text) ? text : null;
 
     public string CaptionDraftApplyText => _session.FinishedCaptionDraft?.ReplacesFinishedCaptions == true
-        ? "Replace finished captions"
-        : "Apply";
+        ? AppText.Get("SoundVMReplaceFinished")
+        : AppText.Get("StudioCanvasApply.Content");
 
     public string CaptionDraftApplyNote => _session.FinishedCaptionDraft?.ReplacesFinishedCaptions == true
-        ? "Replace all finished captions, including manual corrections. Their style and Show in video setting stay the same. Undo restores the previous track."
-        : "Apply selects these captions for the entire video. Clip captions stay in the project. Show in video starts off.";
+        ? AppText.Get("SoundVMReplaceNote")
+        : AppText.Get("SoundVMApplyNote");
 
     public bool CanSelectPreviousDraftCaption => _session.FinishedCaptionDraft is { Index: > 0 };
 
@@ -934,7 +1000,7 @@ public sealed partial class StudioViewModel
         if (_session.FinishedCaptionDraft is not { } draft) return;
         CommitCaptionText();
         _session.SelectDraftCaption(draft.Index + delta);
-        Announce($"{CaptionDraftPosition}. Current: {CaptionDraftCurrentText}. Proposed: {CaptionDraftText}.",
+        Announce(AppText.Format("SoundVMDraftComparison", CaptionDraftPosition, CaptionDraftCurrentText, CaptionDraftText),
             CaptionActivityId, StudioAnnouncementKind.Information);
     }
 
@@ -950,7 +1016,7 @@ public sealed partial class StudioViewModel
         _pendingDraftCaptionText = null;
         CommitCaptionText();
         _session.KeepCurrentCaptions();
-        ShowCaptionNotice(new(StudioCaptionNoticeKind.Info, "Draft discarded. Current captions kept."));
+        ShowCaptionNotice(new(StudioCaptionNoticeKind.Info, AppText.Get("SoundVMDraftDiscarded")));
     }
 
     public bool IsApplyingFinishedCaptions => _isApplyingFinishedCaptions;
@@ -971,7 +1037,7 @@ public sealed partial class StudioViewModel
             {
                 if (ConfirmFinishedCaptionUpgrade is not { } confirm)
                 {
-                    ShowCaptionProblem("Confirm the project upgrade before applying finished captions.");
+                    ShowCaptionProblem(AppText.Get("SoundVMConfirmUpgrade"));
                     return;
                 }
 
@@ -983,7 +1049,7 @@ public sealed partial class StudioViewModel
             if (_session.IsClosed) return;
             if (outcome.Succeeded)
             {
-                ShowCaptionNotice(new(StudioCaptionNoticeKind.Done, "Finished captions applied. Undo restores the previous captions."));
+                ShowCaptionNotice(new(StudioCaptionNoticeKind.Done, AppText.Get("SoundVMFinishedApplied")));
             }
             else
             {
@@ -992,7 +1058,7 @@ public sealed partial class StudioViewModel
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            if (!_session.IsClosed) ShowCaptionProblem($"Studio could not apply the captions: {ex.Message}");
+            if (!_session.IsClosed) ShowCaptionProblem(AppText.Format("SoundVMApplyFailed", ex.Message));
         }
         finally
         {
@@ -1059,7 +1125,7 @@ public sealed partial class StudioViewModel
         CommitCaptionText();
         if (_session.RetimeSelectedCaption(edge, time) && _session.SelectedCaption is { } cue)
         {
-            Announce(StudioCaptionText.GetRangeText(cue), CaptionActivityId, StudioAnnouncementKind.Information);
+            Announce(CaptionRange(cue), CaptionActivityId, StudioAnnouncementKind.Information);
         }
     }
 

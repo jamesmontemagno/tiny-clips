@@ -6,10 +6,11 @@
 
     <StackPanel Width="296" Spacing="12">
         <TextBlock
+            x:Uid="StudioSpeechExportVideo"
             AutomationProperties.AutomationId="StudioExportOptionsHeading"
             AutomationProperties.HeadingLevel="Level1"
             Style="{StaticResource BodyStrongTextBlockStyle}"
-            Text="Export video" />
+            TextWrapping="Wrap" />
 
         <Border
             x:Name="CaptionWarning"
@@ -19,31 +20,30 @@
             Visibility="Collapsed">
             <StackPanel Spacing="4">
                 <TextBlock
+                    x:Name="CaptionWarningHeading"
+                    x:Uid="InspectorCaptionsAudioChanged"
                     AutomationProperties.AutomationId="StudioExportCaptionsReviewWarning"
                     Style="{StaticResource BodyStrongTextBlockStyle}"
-                    Text="Audio changed — review captions"
                     TextWrapping="Wrap" />
                 <TextBlock
                     x:Name="CaptionWarningDetails"
-                    Text="Check the finished captions in Captions or leave all captions out of this movie only. Your project won’t change."
+                    x:Uid="StudioSpeechCaptionWarning"
                     TextWrapping="Wrap" />
             </StackPanel>
         </Border>
 
         <ComboBox
             x:Name="ResolutionChoice"
+            x:Uid="StudioSpeechResolution"
             HorizontalAlignment="Stretch"
             AutomationProperties.AutomationId="StudioExportResolutionComboBox"
-            AutomationProperties.Name="Resolution"
-            Header="Resolution"
             SelectionChanged="OnResolutionChanged" />
 
         <ComboBox
             x:Name="QualityChoice"
+            x:Uid="StudioSpeechVideoQuality"
             HorizontalAlignment="Stretch"
             AutomationProperties.AutomationId="StudioExportQualityComboBox"
-            AutomationProperties.Name="Quality"
-            Header="Quality"
             SelectionChanged="OnQualityChanged" />
 
         <!--  What the two choices come to. It reads itself out when a choice changes it.  -->
@@ -58,30 +58,34 @@
                     x:Name="EstimateText"
                     AutomationProperties.AutomationId="StudioExportEstimateText"
                     AutomationProperties.LiveSetting="Polite"
+                    TextWrapping="Wrap"
                     Style="{StaticResource BodyStrongTextBlockStyle}" />
                 <TextBlock
                     x:Name="DetailsText"
                     AutomationProperties.AutomationId="StudioExportDetailsText"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextWrapping="Wrap"
                     Style="{StaticResource CaptionTextBlockStyle}" />
             </StackPanel>
         </Border>
 
-        <StackPanel
-            HorizontalAlignment="Right"
-            Orientation="Horizontal"
-            Spacing="8">
+        <Grid HorizontalAlignment="Right" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
             <Button
                 x:Name="CancelButton"
+                x:Uid="StudioCancel"
                 AutomationProperties.AutomationId="StudioExportOptionsCancelButton"
-                Click="OnCancelClick"
-                Content="Cancel" />
+                Click="OnCancelClick" />
             <Button
                 x:Name="ConfirmButton"
+                x:Uid="StudioSpeechExport"
+                Grid.Column="1"
                 AutomationProperties.AutomationId="StudioExportOptionsConfirmButton"
                 Click="OnConfirmClick"
-                Content="Export&#x2026;"
                 Style="{StaticResource AccentButtonStyle}" />
-        </StackPanel>
+        </Grid>
     </StackPanel>
 </UserControl>

@@ -77,7 +77,7 @@ public sealed partial class SettingsWindow
 
         if (kind == SettingsSectionKind.Styles && !entry.IsSection)
         {
-            NavigateTo(kind, focusStyles: true, studioStyles: entry.Title == SettingsSearchCatalog.StudioStylesTitle);
+            NavigateTo(kind, focusStyles: true, studioStyles: entry.TargetName == SettingsSearchCatalog.StudioStylesKey);
             return;
         }
 
@@ -111,22 +111,22 @@ public sealed partial class SettingsWindow
             return;
         }
 
-        if (entry.ParentTitle is { } parentTitle && FindSetting(section, parentTitle) is SettingsExpander parent)
+        if (entry.ParentTitle is { } parentTitle && FindSetting(section, entry.ParentName, parentTitle) is SettingsExpander parent)
         {
             if (!parent.IsExpanded)
             {
                 parent.IsExpanded = true;
                 // The items are realized on the next layout pass.
                 DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
-                    BringSettingIntoView(FindSetting(parent, entry.Title) ?? parent));
+                    BringSettingIntoView(FindSetting(parent, entry.TargetName, entry.Title) ?? parent));
                 return;
             }
 
-            BringSettingIntoView(FindSetting(parent, entry.Title) ?? parent);
+            BringSettingIntoView(FindSetting(parent, entry.TargetName, entry.Title) ?? parent);
             return;
         }
 
-        if (FindSetting(section, entry.Title) is { } target)
+        if (FindSetting(section, entry.TargetName, entry.Title) is { } target)
         {
             BringSettingIntoView(target);
         }
@@ -152,23 +152,23 @@ public sealed partial class SettingsWindow
         }
     }
 
-    private static FrameworkElement? FindSetting(DependencyObject root, string title)
+    private static FrameworkElement? FindSetting(DependencyObject root, string? name, string title)
     {
         var count = VisualTreeHelper.GetChildrenCount(root);
         for (var index = 0; index < count; index++)
         {
             var child = VisualTreeHelper.GetChild(root, index);
-            if (child is SettingsCard { Header: string cardHeader } card && cardHeader == title)
+            if (child is SettingsCard card && (name is null ? Equals(card.Header, title) : card.Name == name))
             {
                 return card;
             }
 
-            if (child is SettingsExpander { Header: string expanderHeader } expander && expanderHeader == title)
+            if (child is SettingsExpander expander && (name is null ? Equals(expander.Header, title) : expander.Name == name))
             {
                 return expander;
             }
 
-            if (FindSetting(child, title) is { } found)
+            if (FindSetting(child, name, title) is { } found)
             {
                 return found;
             }

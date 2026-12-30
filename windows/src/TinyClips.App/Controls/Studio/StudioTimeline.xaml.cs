@@ -29,8 +29,8 @@ public sealed partial class StudioTimeline : UserControl
         AddLane(AnnotationLaneHost, new StudioAnnotationLane(viewModel), StudioInspectorPanels.GetGlyph(StudioInspectorPanel.Annotate));
         AddLane(SilenceLaneHost, new StudioSoundLane(viewModel), StudioGlyphs.AddSilence);
         PastEndNarration.Height = StudioTimelineLayout.RowHeight;
-        AddTrackIcon(PastEndNarration, StudioGlyphs.AddNarration, "Narration and music");
-        AddTrackIcon(TrimRow, "\uE78A", "Trim selected clip");
+        AddTrackIcon(PastEndNarration, StudioGlyphs.AddNarration, AppText.Get("LaneUINarrationMusic"));
+        AddTrackIcon(TrimRow, "\uE78A", AppText.Get("LaneUITrimClip"));
         InitializeHighlights();
         ClipStrip = new StudioClipStripView(viewModel, CreateNavigation());
         LanesStack.PointerWheelChanged += OnTrackWheel;
@@ -52,6 +52,16 @@ public sealed partial class StudioTimeline : UserControl
     }
 
     public StudioViewModel ViewModel { get; }
+
+    public static string PlaybackName(bool playing) => playing ? AppText.Get("TrimPause") : AppText.Get("LaneUIPlayVideo");
+
+    public static string FrameHelp(bool planOnly) =>
+        planOnly ? AppText.Get("LaneUIFrameNeedsVideo") : AppText.Get("LaneUIFrameActions");
+
+    public static string TimeName(string time) => AppText.Format("LaneUITimeName", time);
+
+    public static string ToggleName(bool expanded) =>
+        expanded ? AppText.Get("LaneUIHideTimeline") : AppText.Get("LaneUIShowTimeline");
 
     /// <summary>The clips of the project, which the window brings videos into.</summary>
     internal StudioClipStripView ClipStrip { get; }
@@ -98,13 +108,13 @@ public sealed partial class StudioTimeline : UserControl
         var zoom = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center };
         var title = new TextBlock
         {
-            Text = "Timeline zoom",
+            Text = AppText.Get("LaneUITimelineZoom"),
             Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
             Margin = new Thickness(0, 0, 4, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
         AutomationProperties.SetAccessibilityView(title, AccessibilityView.Raw);
-        AutomationProperties.SetHelpText(_scale, "Magnify the timeline without changing the video.");
+        AutomationProperties.SetHelpText(_scale, AppText.Get("LaneUIZoomHint"));
         pan.Children.Add(title);
         navigation.Children.Add(pan);
         navigation.Children.Add(zoom);
@@ -122,16 +132,16 @@ public sealed partial class StudioTimeline : UserControl
             button.Click += (_, _) => click();
             row.Children.Add(button);
         }
-        Add(pan, _earlier, "StudioTimelineEarlierButton", "Scroll timeline earlier", "\uE76B", "Scroll earlier (Shift + wheel)", () => Pan(-0.75));
-        Add(pan, _later, "StudioTimelineLaterButton", "Scroll timeline later", "\uE76C", "Scroll later (Shift + wheel)", () => Pan(0.75));
-        Add(pan, _fit, "StudioTimelineFitButton", "Fit timeline", "\uE740", "Fit timeline (Ctrl+0)", () => Zoom(0));
-        Add(zoom, _zoomOut, "StudioTimelineZoomOutButton", "Zoom timeline out", "\uE738", "Zoom timeline out (Ctrl+-)", () => Zoom(_viewport.Level - 1));
+        Add(pan, _earlier, "StudioTimelineEarlierButton", AppText.Get("LaneUIEarlier"), "\uE76B", AppText.Get("LaneUIEarlierHelp"), () => Pan(-0.75));
+        Add(pan, _later, "StudioTimelineLaterButton", AppText.Get("LaneUILater"), "\uE76C", AppText.Get("LaneUILaterHelp"), () => Pan(0.75));
+        Add(pan, _fit, "StudioTimelineFitButton", AppText.Get("LaneUIFit"), "\uE740", AppText.Get("LaneUIFitHelp"), () => Zoom(0));
+        Add(zoom, _zoomOut, "StudioTimelineZoomOutButton", AppText.Get("LaneUIZoomOut"), "\uE738", AppText.Get("LaneUIZoomOutHelp"), () => Zoom(_viewport.Level - 1));
         AutomationProperties.SetAutomationId(_scale, "StudioTimelineZoom");
-        AutomationProperties.SetName(_scale, "Timeline zoom");
+        AutomationProperties.SetName(_scale, AppText.Get("LaneUITimelineZoom"));
         _scale.ValueChanged += (_, args) => { if (!_updatingScale) Zoom(args.NewValue); };
         // Preserve the native 32-DIP slider template and its thumb inside the compact row.
         zoom.Children.Add(new Viewbox { Width = 88, Height = 24, Child = _scale });
-        Add(zoom, _zoomIn, "StudioTimelineZoomInButton", "Zoom timeline in", "\uE710", "Zoom timeline in (Ctrl++)", () => Zoom(_viewport.Level + 1));
+        Add(zoom, _zoomIn, "StudioTimelineZoomInButton", AppText.Get("LaneUIZoomIn"), "\uE710", AppText.Get("LaneUIZoomInHelp"), () => Zoom(_viewport.Level + 1));
         return navigation;
     }
 
@@ -221,11 +231,12 @@ public sealed partial class StudioTimeline : UserControl
         _zoomIn.IsEnabled = _viewport.Level < _viewport.Maximum;
         _earlier.IsEnabled = _viewport.Source.CanScrollBack || _viewport.Narration.CanScrollBack;
         _later.IsEnabled = _viewport.Source.CanScrollForward || _viewport.Narration.CanScrollForward;
-        var visible = $"{StudioEditorModel.FormatTime(_viewport.Source.Span)} visible";
-        if (_viewport.Narration.Span > 0 && _viewport.Narration.Span != _viewport.Source.Span)
-            visible += $", narration {StudioEditorModel.FormatTime(_viewport.Narration.Span)}";
+        var source = StudioEditorModel.FormatTime(_viewport.Source.Span);
+        var visible = _viewport.Narration.Span > 0 && _viewport.Narration.Span != _viewport.Source.Span
+            ? AppText.Format("LaneUIVisibleNarration", source, StudioEditorModel.FormatTime(_viewport.Narration.Span))
+            : AppText.Format("LaneUIVisible", source);
         _scale.ValueText = visible;
-        ToolTipService.SetToolTip(_scale, $"Timeline zoom: {visible}");
+        ToolTipService.SetToolTip(_scale, AppText.Format("LaneUIZoomValue", visible));
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -267,7 +278,7 @@ public sealed partial class StudioTimeline : UserControl
         var menu = new MenuFlyout();
         foreach (var (index, moment) in ViewModel.MarkedMoments.Index())
         {
-            var item = new MenuFlyoutItem { Text = $"Moment {index + 1} at {VideoTrimRange.FormatTime(moment.ProjectTime)}" };
+            var item = new MenuFlyoutItem { Text = AppText.Format("LaneUIMoment", index + 1, VideoTrimRange.FormatTime(moment.ProjectTime)) };
             item.Click += (_, _) => ViewModel.JumpToMoment(index, moment);
             menu.Items.Add(item);
         }
@@ -276,7 +287,7 @@ public sealed partial class StudioTimeline : UserControl
         menu.Items.Add(new MenuFlyoutSeparator());
         var clear = new MenuFlyoutItem
         {
-            Text = "Clear all marks",
+            Text = AppText.Get("LaneUIClearMarks"),
             Icon = new FontIcon { Glyph = StudioGlyphs.Delete },
         };
         AutomationProperties.SetAutomationId(clear, "StudioClearMarksMenuItem");
@@ -302,7 +313,7 @@ public sealed partial class StudioTimeline : UserControl
             MomentsButton.Visibility = moments.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             MomentsButton.IsEnabled = ViewModel.IsEditable;
             MomentCount.Text = moments.Count.ToString(System.Globalization.CultureInfo.CurrentCulture);
-            AutomationProperties.SetItemStatus(MomentsButton, moments.Count == 1 ? "1 marked moment" : $"{MomentCount.Text} marked moments");
+            AutomationProperties.SetItemStatus(MomentsButton, AppText.Count("LaneUIMarks", moments.Count));
             var selected = ViewModel.SelectedClipId ?? StudioTimelineMap.SingleRecordingClipId;
             TrimBar.SetMoments(moments.Where(moment => moment.ClipId == selected).Select(moment => moment.SourceTime).ToArray());
         }
@@ -314,10 +325,10 @@ public sealed partial class StudioTimeline : UserControl
             draft?.Edge ?? ViewModel.Playhead,
             ViewModel.FrameDuration,
             ViewModel.TrimStep,
-            ViewModel.TrimStartText,
-            ViewModel.TrimEndText,
+            AppText.Format("LaneUISeconds", ViewModel.TrimStart),
+            AppText.Format("LaneUISeconds", ViewModel.TrimEnd),
             draft is null ? ViewModel.PlayheadText
-                : $"{StudioEditorModel.FormatTime(draft.Map.SourceToOutput(draft.Edge))} of {StudioEditorModel.FormatTime(draft.Map.OutputDuration)}");
+                : AppText.Format("LaneUITimeOf", StudioEditorModel.FormatTime(draft.Map.SourceToOutput(draft.Edge)), StudioEditorModel.FormatTime(draft.Map.OutputDuration)));
     }
 
     // Keep the label outside the track: drags, handles and playheads share the same origin and width.

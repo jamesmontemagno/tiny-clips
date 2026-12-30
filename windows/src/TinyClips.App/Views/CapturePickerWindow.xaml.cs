@@ -51,7 +51,7 @@ public sealed partial class CapturePickerWindow : Window
     private readonly MenuFlyoutSeparator _freezeBeforeSelectingSeparator = new();
     private readonly ToggleMenuFlyoutItem _freezeBeforeSelectingItem = new()
     {
-        Text = "Freeze before selecting",
+        Text = AppText.Get("PickerFreeze"),
     };
 
     private readonly FloatingWindowDragger _dragger;
@@ -59,6 +59,7 @@ public sealed partial class CapturePickerWindow : Window
     private CapturePickerWindow()
     {
         InitializeComponent();
+        Title = AppText.Get("PickerCaptureWindow.Title");
         WindowCaptureVisibility.Register(this);
 
         BuildTimerFlyout();
@@ -100,8 +101,15 @@ public sealed partial class CapturePickerWindow : Window
             CapturePickerIntent.Gif => "\uE8B9",
             _ => "\uE722",
         };
-        ModeLabel.Text = isReplacement ? "Replacement" : intent.GetLabel();
-        AutomationProperties.SetName(ModeLabel, $"{ModeLabel.Text} mode");
+        ModeLabel.Text = isReplacement ? AppText.Get("PickerReplacement") : intent switch
+        {
+            CapturePickerIntent.Screenshot => AppText.Get("PickerScreenshot"),
+            CapturePickerIntent.Video => AppText.Get("PickerVideo"),
+            CapturePickerIntent.Gif => AppText.Get("PickerGIF"),
+            CapturePickerIntent.Studio => AppText.Get("PickerStudio"),
+            _ => throw new ArgumentOutOfRangeException(nameof(intent), intent, null),
+        };
+        AutomationProperties.SetName(ModeLabel, AppText.Format("PickerModeName", ModeLabel.Text));
 
         UpdateTimerLabel();
         LimitButton.Visibility = captureType == CaptureType.Video ? Visibility.Visible : Visibility.Collapsed;
@@ -275,7 +283,7 @@ public sealed partial class CapturePickerWindow : Window
 
     private void BuildTimerFlyout()
     {
-        var off = new MenuFlyoutItem { Text = "Off" };
+        var off = new MenuFlyoutItem { Text = AppText.Get("PickerOff") };
         off.Click += (_, _) =>
         {
             _countdownEnabled = false;
@@ -286,7 +294,7 @@ public sealed partial class CapturePickerWindow : Window
 
         foreach (var seconds in CountdownOptions)
         {
-            var item = new MenuFlyoutItem { Text = $"{seconds}s" };
+            var item = new MenuFlyoutItem { Text = AppText.Format("PickerCountdownShort", seconds) };
             item.Click += (_, _) =>
             {
                 _countdownEnabled = true;
@@ -307,15 +315,20 @@ public sealed partial class CapturePickerWindow : Window
 
     private void UpdateTimerLabel()
     {
-        TimerLabel.Text = _countdownEnabled ? $"{_countdownDuration}s" : "Off";
-        AutomationProperties.SetName(TimerButton, $"Countdown timer, {(_countdownEnabled ? _countdownDuration + " seconds" : "off")}");
+        TimerLabel.Text = _countdownEnabled
+            ? AppText.Format("PickerCountdownShort", _countdownDuration)
+            : AppText.Get("PickerOff");
+        AutomationProperties.SetName(TimerButton, !_countdownEnabled
+            ? AppText.Get("PickerCountdownOff")
+            : AppText.Count("PickerCountdownSeconds", _countdownDuration));
+        if (_isShowing) ResizeForScale(_windowScale);
     }
 
     private void BuildLimitFlyout()
     {
         foreach (var minutes in LimitOptions)
         {
-            var item = new MenuFlyoutItem { Text = minutes == 0 ? "No limit" : $"{minutes} min" };
+            var item = new MenuFlyoutItem { Text = FormatTimeLimit(minutes) };
             item.Click += (_, _) =>
             {
                 _videoTimeLimitMinutes = minutes;
@@ -325,14 +338,19 @@ public sealed partial class CapturePickerWindow : Window
         }
     }
 
+    private static string FormatTimeLimit(double minutes) => minutes <= 0
+        ? AppText.Get("PickerNoLimit")
+        : AppText.Format("PickerLimitShort", minutes);
+
     private void UpdateLimitLabel()
     {
-        LimitLabel.Text = _videoTimeLimitMinutes <= 0
-            ? "No limit"
-            : $"{_videoTimeLimitMinutes:0.##} min";
-        AutomationProperties.SetName(
-            LimitButton,
-            $"Recording time limit, {(_videoTimeLimitMinutes <= 0 ? "no limit" : _videoTimeLimitMinutes + " minutes")}");
+        LimitLabel.Text = FormatTimeLimit(_videoTimeLimitMinutes);
+        AutomationProperties.SetName(LimitButton, _videoTimeLimitMinutes switch
+        {
+            <= 0 => AppText.Get("PickerLimitNone"),
+            _ => AppText.Count("PickerLimitMinutes", _videoTimeLimitMinutes),
+        });
+        if (_isShowing) ResizeForScale(_windowScale);
     }
 
     private void ConfigurePresenter()

@@ -271,5 +271,5 @@ public sealed class ScreenshotEditorTextMarkupTests
     }
 
     private static string? Attribute(XElement element, string name) =>
-        element.Attributes().FirstOrDefault(attribute => attribute.Name.LocalName == name)?.Value;
+        element.Attr(name);
 }

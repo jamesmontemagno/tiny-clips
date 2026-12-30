@@ -53,13 +53,10 @@
                 <AutoSuggestBox
                     x:Name="SettingsSearchBox"
                     AutomationProperties.AutomationId="SettingsSearchBox"
-                    AutomationProperties.HelpText="Type a word to find a setting, then choose a result to go to it. Ctrl+F also moves here."
-                    AutomationProperties.Name="Search settings"
-                    PlaceholderText="Find a setting"
+                    x:Uid="SearchSettings"
                     QueryIcon="Find"
                     QuerySubmitted="OnSettingsSearchQuerySubmitted"
                     TextChanged="OnSettingsSearchTextChanged"
-                    ToolTipService.ToolTip="Find a setting (Ctrl+F)"
                     UpdateTextOnSelect="False">
                     <AutoSuggestBox.ItemTemplate>
                         <DataTemplate x:DataType="settings:SettingsSearchSuggestion">
@@ -84,21 +81,21 @@
                 <NavigationViewItem
                     x:Name="GeneralNavigationItem"
                     AutomationProperties.AutomationId="GeneralNavigationItem"
-                    Content="General"
+                    x:Uid="NavGeneral"
                     Icon="Setting"
                     Tag="General" />
                 <NavigationViewItem
                     AutomationProperties.AutomationId="HotkeysNavigationItem"
-                    Content="Keyboard Shortcuts"
+                    x:Uid="NavShortcuts"
                     Icon="Keyboard"
                     Tag="Hotkeys" />
                 <NavigationViewItemHeader
                     AutomationProperties.AccessibilityView="Content"
                     AutomationProperties.HeadingLevel="Level2"
-                    Content="Capture" />
+                    x:Uid="NavCapture" />
                 <NavigationViewItem
                     AutomationProperties.AutomationId="CaptureBehaviorNavigationItem"
-                    Content="Capture Behavior"
+                    x:Uid="NavBehavior"
                     Tag="CaptureBehavior">
                     <NavigationViewItem.Icon>
                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE7F5;" />
@@ -106,12 +103,12 @@
                 </NavigationViewItem>
                 <NavigationViewItem
                     AutomationProperties.AutomationId="ScreenshotNavigationItem"
-                    Content="Screenshot"
+                    x:Uid="NavScreenshot"
                     Icon="Camera"
                     Tag="Screenshot" />
                 <NavigationViewItem
                     AutomationProperties.AutomationId="VideoNavigationItem"
-                    Content="Video"
+                    x:Uid="NavVideo"
                     Icon="Video"
                     Tag="Video" />
                 <NavigationViewItem
@@ -122,7 +119,7 @@
                 <NavigationViewItemHeader
                     AutomationProperties.AccessibilityView="Content"
                     AutomationProperties.HeadingLevel="Level2"
-                    Content="Recording &amp; Editing" />
+                    x:Uid="NavEditing" />
                 <NavigationViewItem
                     AutomationProperties.AutomationId="StudioNavigationItem"
                     Content="Studio"
@@ -133,7 +130,7 @@
                 </NavigationViewItem>
                 <NavigationViewItem
                     AutomationProperties.AutomationId="StylesNavigationItem"
-                    Content="Styles"
+                    x:Uid="NavStyles"
                     Tag="Styles">
                     <NavigationViewItem.Icon>
                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE790;" />
@@ -141,26 +138,26 @@
                 </NavigationViewItem>
                 <NavigationViewItem
                     AutomationProperties.AutomationId="TeleprompterNavigationItem"
-                    Content="Teleprompter"
+                    x:Uid="NavTeleprompter"
                     Icon="ShowResults"
                     Tag="Teleprompter" />
                 <NavigationViewItem
                     AutomationProperties.AutomationId="MouseClicksNavigationItem"
-                    Content="Mouse Clicks"
+                    x:Uid="NavMouse"
                     Icon="TouchPointer"
                     Tag="MouseClicks" />
                 <NavigationViewItemHeader
                     AutomationProperties.AccessibilityView="Content"
                     AutomationProperties.HeadingLevel="Level2"
-                    Content="Files &amp; Activity" />
+                    x:Uid="NavActivity" />
                 <NavigationViewItem
                     AutomationProperties.AutomationId="FilesAndSavingNavigationItem"
-                    Content="Files &amp; Saving"
+                    x:Uid="NavSaving"
                     Icon="Save"
                     Tag="FilesAndSaving" />
                 <NavigationViewItem
                     AutomationProperties.AutomationId="ClipsLibraryNavigationItem"
-                    Content="Clips Library"
+                    x:Uid="NavLibrary"
                     Tag="ClipsLibrary">
                     <NavigationViewItem.Icon>
                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8B7;" />
@@ -168,14 +165,14 @@
                 </NavigationViewItem>
                 <NavigationViewItem
                     AutomationProperties.AutomationId="AnalyticsNavigationItem"
-                    Content="Capture Stats"
+                    x:Uid="NavStats"
                     Icon="CalendarWeek"
                     Tag="Analytics" />
             </NavigationView.MenuItems>
             <NavigationView.FooterMenuItems>
                 <NavigationViewItem
                     AutomationProperties.AutomationId="AgentControlNavigationItem"
-                    Content="Agent Control"
+                    x:Uid="NavAgent"
                     Tag="AgentControl">
                     <NavigationViewItem.Icon>
                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE99A;" />
@@ -185,7 +182,7 @@
                 <NavigationViewItem
                     x:Name="SupportNavigationItem"
                     AutomationProperties.AutomationId="SupportNavigationItem"
-                    Content="Support"
+                    x:Uid="NavSupport"
                     Tag="Support"
                     Visibility="Collapsed">
                     <NavigationViewItem.Icon>
@@ -194,7 +191,7 @@
                 </NavigationViewItem>
                 <NavigationViewItem
                     AutomationProperties.AutomationId="AboutNavigationItem"
-                    Content="About"
+                    x:Uid="NavAbout"
                     Icon="Help"
                     Tag="About" />
             </NavigationView.FooterMenuItems>

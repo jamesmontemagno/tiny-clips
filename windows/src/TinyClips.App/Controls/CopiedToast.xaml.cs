@@ -22,8 +22,9 @@ public sealed partial class CopiedToast : UserControl
         InitializeComponent();
     }
 
-    public async void Show(string message = CopyFeedback.CopiedText, bool announce = true)
+    public async void Show(string? message = null, bool announce = true)
     {
+        message ??= CopyFeedback.CopiedText;
         var mine = ++_generation;
         try
         {

@@ -13,9 +13,6 @@ namespace TinyClips.App;
 
 internal static class HotKeyRecorder
 {
-    private const string SnippingToolHint =
-        "If Print Screen opens Snipping Tool, turn off \"Use the Print screen key to open screen capture\" in Settings > Accessibility > Keyboard.";
-
     public static void Show(
         FrameworkElement anchor,
         IHotKeyService hotKeys,
@@ -23,44 +20,44 @@ internal static class HotKeyRecorder
         HotKeyAction action,
         Action<string, InfoBarSeverity> report)
     {
-        var title = $"New {HotKeyEditOperation.ActionName(action)} shortcut";
+        var title = AppText.Format("WelcomeNewShortcut", HotKeyEditOperation.ActionName(action));
         var recorder = new TextBox
         {
             Header = title,
             IsReadOnly = true,
             MinWidth = 240,
-            Text = "Press a shortcut",
+            Text = AppText.Get("WelcomeWindowsPressShortcut"),
         };
         AutomationProperties.SetAutomationId(recorder, "HotKeyRecorderTextBox");
         AutomationProperties.SetName(recorder, title);
-        AutomationProperties.SetHelpText(recorder, "Press Ctrl, Alt, Shift, or Win together with one non-modifier key, or press Print Screen on its own.");
+        AutomationProperties.SetHelpText(recorder, AppText.Get("WelcomeWindowsShortcutHelp"));
         var status = new InfoBar
         {
             IsClosable = false,
             IsOpen = true,
-            Message = "Focus the recorder and press a shortcut. Esc cancels.",
+            Message = AppText.Get("WelcomeFocus"),
             Severity = InfoBarSeverity.Informational,
             MaxWidth = 360,
         };
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         var snippingSettings = new HyperlinkButton
         {
-            Content = "Open keyboard settings",
+            Content = AppText.Get("WelcomeKeyboardSettings"),
             Visibility = Visibility.Collapsed,
         };
-        AutomationProperties.SetName(snippingSettings, "Open Windows keyboard settings to stop Print Screen opening Snipping Tool");
+        AutomationProperties.SetName(snippingSettings, AppText.Get("WelcomeKeyboardSettingsName"));
         status.ActionButton = snippingSettings;
-        var usePrintScreen = new Button { Content = "Use Print Screen" };
-        AutomationProperties.SetHelpText(usePrintScreen, "Sets the shortcut to the Print Screen key without a modifier.");
-        var save = new Button { Content = "Save", IsEnabled = false };
-        var cancel = new Button { Content = "Cancel" };
+        var usePrintScreen = new Button { Content = AppText.Get("WelcomePrintScreen") };
+        AutomationProperties.SetHelpText(usePrintScreen, AppText.Get("WelcomePrintScreenHelp"));
+        var save = new Button { Content = AppText.Get("WelcomeSaveShortcut"), IsEnabled = false };
+        var cancel = new Button { Content = AppText.Get("WelcomeCancel") };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        buttons.Children.Add(usePrintScreen);
         buttons.Children.Add(save);
         buttons.Children.Add(cancel);
         var content = new StackPanel { Spacing = 12 };
         content.Children.Add(recorder);
         content.Children.Add(status);
+        content.Children.Add(usePrintScreen);
         content.Children.Add(buttons);
         var flyout = new Flyout { Content = content };
         HotKeyDefinition? candidate = null;
@@ -105,7 +102,7 @@ internal static class HotKeyRecorder
             save.IsEnabled = false;
             if (IsModifierKey(key))
             {
-                SetStatus("Now press a non-modifier key while holding the modifier.", InfoBarSeverity.Informational);
+                SetStatus(AppText.Get("WelcomeHoldModifier"), InfoBarSeverity.Informational);
                 return;
             }
 
@@ -120,11 +117,11 @@ internal static class HotKeyRecorder
 
             candidate = proposed;
             save.IsEnabled = true;
-            var readyMessage = $"{proposed.DisplayString} is ready. Choose Save to apply it.";
+            var readyMessage = AppText.Format("WelcomeShortcutReady", proposed.DisplayString);
             if (proposed.UsesPrintScreen && SnippingToolPrintScreenSetting.ReadEnabled() is not false)
             {
                 SetStatus(
-                    $"{readyMessage} {SnippingToolHint}",
+                    $"{readyMessage} {AppText.Get("WelcomeSnippingToolHint")}",
                     InfoBarSeverity.Informational,
                     showSnippingSettings: true);
                 return;
@@ -139,7 +136,7 @@ internal static class HotKeyRecorder
         {
             if (!await Launcher.LaunchUriAsync(new Uri(SnippingToolPrintScreenSetting.SettingsUri)))
             {
-                SetStatus("Open Settings > Accessibility > Keyboard and turn off Print Screen for screen capture.", InfoBarSeverity.Warning);
+                SetStatus(AppText.Get("WelcomeSnippingToolWarning"), InfoBarSeverity.Warning);
             }
         }
 
@@ -147,7 +144,7 @@ internal static class HotKeyRecorder
         {
             if (candidate is not HotKeyDefinition proposed)
             {
-                SetStatus("Press a valid shortcut before saving.", InfoBarSeverity.Error);
+                SetStatus(AppText.Get("WelcomeShortcutInvalid"), InfoBarSeverity.Error);
                 return;
             }
 
@@ -158,10 +155,10 @@ internal static class HotKeyRecorder
                 return;
             }
 
-            var message = $"{HotKeyEditOperation.ActionName(action)} shortcut changed to {proposed.DisplayString}.";
+            var message = AppText.Format("WelcomeShortcutChanged", HotKeyEditOperation.ActionName(action), proposed.DisplayString);
             if (proposed.UsesPrintScreen && SnippingToolPrintScreenSetting.ReadEnabled() is not false)
             {
-                message += $" {SnippingToolHint}";
+                message += $" {AppText.Get("WelcomeSnippingToolHint")}";
             }
 
             report(message, InfoBarSeverity.Success);

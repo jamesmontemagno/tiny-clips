@@ -19,21 +19,22 @@
                 Margin="4,8,0,4"
                 AutomationProperties.HeadingLevel="Level1"
                 Style="{StaticResource SubtitleTextBlockStyle}"
-                Text="Screenshot" />
+                x:Uid="ShotPrefHeading" />
 
             <TextBlock
                 Margin="4,4,0,0"
                 AutomationProperties.HeadingLevel="Level2"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Image &amp; quality" />
+                x:Uid="ShotPrefImage" />
 
             <StackPanel Spacing="2">
                 <controls:SettingsCard
-                    Header="Image format"
+                    x:Name="ShotPrefFormat"
+                    x:Uid="ShotPrefFormat"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE8B9;}">
                     <ComboBox
                         AutomationProperties.AutomationId="ScreenshotFormatComboBox"
-                        AutomationProperties.Name="Screenshot image format"
+                        x:Uid="ShotPrefFormatPicker"
                         SelectedIndex="{x:Bind ViewModel.ScreenshotFormatIndex, Mode=TwoWay}">
                         <ComboBoxItem Content="PNG" />
                         <ComboBoxItem Content="JPEG" />
@@ -41,24 +42,24 @@
                     </ComboBox>
                 </controls:SettingsCard>
                 <controls:SettingsCard
-                    Description="Used when the image format is JPEG or WebP."
-                    Header="JPEG / WebP quality">
+                    x:Name="ShotPrefQuality"
+                    x:Uid="ShotPrefQuality">
                     <Slider
                         Width="220"
                         AutomationProperties.AutomationId="JpegQualitySlider"
-                        AutomationProperties.Name="JPEG or WebP quality"
+                        x:Uid="ShotPrefQualitySlider"
                         Maximum="1.0"
                         Minimum="0.1"
                         StepFrequency="0.05"
                         Value="{x:Bind ViewModel.JpegQuality, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <controls:SettingsCard
-                    Description="Resize saved screenshots as a percentage of full resolution."
-                    Header="Scale">
+                    x:Name="ShotPrefScale"
+                    x:Uid="ShotPrefScale">
                     <Slider
                         Width="220"
                         AutomationProperties.AutomationId="ScreenshotScaleSlider"
-                        AutomationProperties.Name="Screenshot scale percentage"
+                        x:Uid="ShotPrefScaleSlider"
                         Maximum="100"
                         Minimum="25"
                         StepFrequency="5"
@@ -71,21 +72,22 @@
                 Margin="4,16,0,0"
                 AutomationProperties.HeadingLevel="Level2"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Before capture" />
+                x:Uid="ShotPrefBefore" />
 
             <StackPanel Spacing="2">
                 <controls:SettingsCard
-                    Description="Choose Region, Screen, or Window before capturing."
-                    Header="Show capture picker before screenshot"
+                    x:Name="ShotPrefPickerBefore"
+                    x:Uid="ShotPrefPickerBefore"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE722;}">
                     <ToggleSwitch
                         AutomationProperties.AutomationId="ShowScreenshotCapturePickerToggle"
-                        AutomationProperties.Name="Show capture picker before screenshot"
+                        x:Uid="ShotPrefPickerBeforeToggle"
                         IsOn="{x:Bind ViewModel.ShowScreenshotCapturePicker, Mode=TwoWay}" />
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Header="Countdown before capture"
+                    x:Name="ShotPrefCountdown"
+                    x:Uid="ShotPrefCountdown"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE823;}">
                     <StackPanel
                         Orientation="Horizontal"
@@ -93,7 +95,7 @@
                         <NumberBox
                             Width="120"
                             AutomationProperties.AutomationId="ScreenshotCountdownDurationNumberBox"
-                            AutomationProperties.Name="Screenshot countdown seconds"
+                            x:Uid="ShotPrefCountdownDuration"
                             IsEnabled="{x:Bind ViewModel.ScreenshotCountdownEnabled, Mode=OneWay}"
                             Maximum="10"
                             Minimum="1"
@@ -101,18 +103,18 @@
                             Value="{x:Bind ViewModel.ScreenshotCountdownDuration, Mode=TwoWay}" />
                         <ToggleSwitch
                             AutomationProperties.AutomationId="ScreenshotCountdownToggle"
-                            AutomationProperties.Name="Enable screenshot countdown"
+                            x:Uid="ShotPrefCountdownToggle"
                             IsOn="{x:Bind ViewModel.ScreenshotCountdownEnabled, Mode=TwoWay}" />
                     </StackPanel>
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Description="After the countdown, freeze the displays before choosing Region, Screen, or Window area. Requires the countdown to be enabled."
-                    Header="Freeze before selecting"
+                    x:Name="ShotPrefFreeze"
+                    x:Uid="ShotPrefFreeze"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE890;}">
                     <ToggleSwitch
                         AutomationProperties.AutomationId="ScreenshotFreezeBeforeSelectingToggle"
-                        AutomationProperties.Name="Freeze before selecting"
+                        x:Uid="ShotPrefFreezeToggle"
                         IsOn="{x:Bind ViewModel.ScreenshotFreezeBeforeSelecting, Mode=TwoWay}" />
                 </controls:SettingsCard>
             </StackPanel>
@@ -121,81 +123,79 @@
                 Margin="4,16,0,0"
                 AutomationProperties.HeadingLevel="Level2"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="After capture" />
+                x:Uid="ShotPrefAfter" />
 
             <StackPanel Spacing="2">
                 <controls:SettingsCard
-                    Description="Start another screenshot with the same picker after capture."
-                    Header="Show capture picker after screenshot"
+                    x:Name="ShotPrefPickerAfter"
+                    x:Uid="ShotPrefPickerAfter"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE81C;}">
                     <ToggleSwitch
                         AutomationProperties.AutomationId="ShowScreenshotCapturePickerAfterCaptureToggle"
-                        AutomationProperties.Name="Show capture picker after screenshot"
+                        x:Uid="ShotPrefPickerAfterToggle"
                         IsEnabled="{x:Bind ViewModel.ScreenshotCapturePickerAfterCaptureEnabled, Mode=OneWay}"
                         IsOn="{x:Bind ViewModel.ShowScreenshotCapturePickerAfterCapture, Mode=TwoWay}" />
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Description="Save screenshots to your screenshot folder."
-                    Header="Save file to disk"
+                    x:Name="ShotPrefSave"
+                    x:Uid="ShotPrefSave"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE74E;}">
                     <ToggleSwitch
                         x:Name="SaveScreenshotToDiskToggle"
                         AutomationProperties.AutomationId="SaveScreenshotToDiskToggle"
-                        AutomationProperties.HelpText="At least one screenshot option must stay on."
-                        AutomationProperties.Name="Save screenshots to disk"
+                        x:Uid="ShotPrefSaveToggle"
                         IsOn="{x:Bind ViewModel.SaveScreenshotToDisk, Mode=OneWay}"
                         Toggled="OnScreenshotOutputToggled" />
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Header="Copy screenshots to the clipboard"
+                    x:Name="ShotPrefCopy"
+                    x:Uid="ShotPrefCopy"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE8C8;}">
                     <ToggleSwitch
                         x:Name="CopyScreenshotToggle"
                         AutomationProperties.AutomationId="CopyScreenshotToggle"
-                        AutomationProperties.HelpText="At least one screenshot option must stay on."
-                        AutomationProperties.Name="Copy screenshots to the clipboard"
+                        x:Uid="ShotPrefCopyToggle"
                         IsOn="{x:Bind ViewModel.CopyScreenshotToClipboard, Mode=OneWay}"
                         Toggled="OnScreenshotOutputToggled" />
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Description="Review, crop, and annotate each screenshot after capture."
-                    Header="Open editor after capture"
+                    x:Name="ShotPrefOpenEditor"
+                    x:Uid="ShotPrefOpenEditor"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE70F;}">
                     <ToggleSwitch
                         x:Name="ShowScreenshotEditorToggle"
                         AutomationProperties.AutomationId="ShowScreenshotEditorToggle"
-                        AutomationProperties.HelpText="At least one screenshot option must stay on."
-                        AutomationProperties.Name="Open editor after capture"
+                        x:Uid="ShotPrefOpenEditorToggle"
                         IsOn="{x:Bind ViewModel.ShowScreenshotEditor, Mode=OneWay}"
                         Toggled="OnScreenshotOutputToggled" />
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Description="Choose the tool selected when a new screenshot editor opens."
-                    Header="Default editor tool"
+                    x:Name="ShotPrefDefaultTool"
+                    x:Uid="ShotPrefDefaultTool"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE76E;}">
                     <ComboBox
                         AutomationProperties.AutomationId="ScreenshotEditorDefaultToolComboBox"
-                        AutomationProperties.Name="Default screenshot editor tool"
+                        x:Uid="ShotPrefDefaultToolPicker"
                         SelectedIndex="{x:Bind ViewModel.ScreenshotEditorDefaultToolIndex, Mode=TwoWay}">
-                        <ComboBoxItem Content="Move / select" />
-                        <ComboBoxItem Content="Background" />
-                        <ComboBoxItem Content="Crop" />
-                        <ComboBoxItem Content="Rectangle" />
-                        <ComboBoxItem Content="Ellipse" />
-                        <ComboBoxItem Content="Last shape used" />
-                        <ComboBoxItem Content="Arrow" />
-                        <ComboBoxItem Content="Line" />
-                        <ComboBoxItem Content="Pen" />
-                        <ComboBoxItem Content="Text" />
-                        <ComboBoxItem Content="Counter" />
-                        <ComboBoxItem Content="Emoji" />
-                        <ComboBoxItem Content="Pointer" />
-                        <ComboBoxItem Content="Magnify" />
-                        <ComboBoxItem Content="Redact" />
+                        <ComboBoxItem x:Uid="ShotPrefToolMove" />
+                        <ComboBoxItem x:Uid="ShotPrefToolBackground" />
+                        <ComboBoxItem x:Uid="ShotPrefToolCrop" />
+                        <ComboBoxItem x:Uid="ShotPrefToolRectangle" />
+                        <ComboBoxItem x:Uid="ShotPrefToolEllipse" />
+                        <ComboBoxItem x:Uid="ShotPrefToolLastShape" />
+                        <ComboBoxItem x:Uid="ShotPrefToolArrow" />
+                        <ComboBoxItem x:Uid="ShotPrefToolLine" />
+                        <ComboBoxItem x:Uid="ShotPrefToolPen" />
+                        <ComboBoxItem x:Uid="ShotPrefToolText" />
+                        <ComboBoxItem x:Uid="ShotPrefToolCounter" />
+                        <ComboBoxItem x:Uid="ShotPrefToolEmoji" />
+                        <ComboBoxItem x:Uid="ShotPrefToolPointer" />
+                        <ComboBoxItem x:Uid="ShotPrefToolMagnify" />
+                        <ComboBoxItem x:Uid="ShotPrefToolRedact" />
                     </ComboBox>
                 </controls:SettingsCard>
 
@@ -208,36 +208,36 @@
                     IsOpen="{x:Bind ViewModel.HasScreenshotOutputWarning, Mode=OneWay}"
                     Message="{x:Bind ViewModel.ScreenshotOutputExplanation, Mode=OneWay}"
                     Severity="Warning"
-                    Title="Keep at least one screenshot option on" />
+                    x:Uid="ShotPrefOutputStatus" />
             </StackPanel>
 
             <TextBlock
                 Margin="4,16,0,0"
                 AutomationProperties.HeadingLevel="Level2"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Floating preview" />
+                x:Uid="ShotPrefPreview" />
             <StackPanel Spacing="2">
                 <controls:SettingsCard
-                    Description="Drag the thumbnail to share it. Pin keeps it visible until you close or unpin it."
-                    Header="Show floating preview"
+                    x:Name="ShotPrefShowPreview"
+                    x:Uid="ShotPrefShowPreview"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE91B;}">
                     <ComboBox
                         AutomationProperties.AutomationId="ScreenshotPreviewModeComboBox"
-                        AutomationProperties.Name="Show floating preview"
+                        x:Uid="ShotPrefPreviewPicker"
                         SelectedIndex="{x:Bind ViewModel.ScreenshotPreviewModeIndex, Mode=TwoWay}">
-                        <ComboBoxItem Content="When no editor opens" />
-                        <ComboBoxItem Content="Always" />
-                        <ComboBoxItem Content="Never" />
+                        <ComboBoxItem x:Uid="ShotPrefWhenNoEditor" />
+                        <ComboBoxItem x:Uid="ShotPrefAlways" />
+                        <ComboBoxItem x:Uid="ShotPrefNever" />
                     </ComboBox>
                 </controls:SettingsCard>
                 <controls:SettingsCard
-                    Description="The timer pauses while you use the preview."
-                    Header="Dismiss after (seconds)"
+                    x:Name="ShotPrefDismiss"
+                    x:Uid="ShotPrefDismiss"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE121;}"
                     IsEnabled="{x:Bind ViewModel.ScreenshotPreviewTimeoutEnabled, Mode=OneWay}">
                     <NumberBox
                         AutomationProperties.AutomationId="ScreenshotPreviewTimeoutNumberBox"
-                        AutomationProperties.Name="Dismiss after (seconds)"
+                        x:Uid="ShotPrefDismissDuration"
                         Minimum="5"
                         Maximum="60"
                         SmallChange="1"
@@ -250,18 +250,17 @@
                 Margin="4,16,0,0"
                 AutomationProperties.HeadingLevel="Level2"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Styles" />
+                x:Uid="ShotPrefStyles" />
             <StackPanel Spacing="2">
-            <controls:SettingsCard
-                Description="Screenshot styles and Studio styles are managed on the Styles page."
-                Header="Manage styles"
-                HeaderIcon="{ui:FontIcon Glyph=&#xE790;}">
-                <Button
-                    AutomationProperties.AutomationId="ManageScreenshotStylesButton"
-                    AutomationProperties.Name="Manage screenshot styles"
-                    Click="OnManageStyles"
-                    Content="Manage styles" />
-            </controls:SettingsCard>
+                <controls:SettingsCard
+                    x:Name="ShotPrefManageStyles"
+                    x:Uid="ShotPrefManageStyles"
+                    HeaderIcon="{ui:FontIcon Glyph=&#xE790;}">
+                    <Button
+                        AutomationProperties.AutomationId="ManageScreenshotStylesButton"
+                        x:Uid="ShotPrefManageStylesButton"
+                        Click="OnManageStyles" />
+                </controls:SettingsCard>
             </StackPanel>
         </StackPanel>
     </Border>

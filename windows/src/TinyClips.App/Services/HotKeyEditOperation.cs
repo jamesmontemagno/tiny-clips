@@ -39,26 +39,26 @@ internal sealed class HotKeyEditOperation(
 
     public static string ValidationMessage(HotKeyValidationResult result) => result.Error switch
     {
-        HotKeyValidationError.ModifierRequired => "Include at least one modifier: Ctrl, Alt, Shift, or Win. Only Print Screen works on its own.",
+        HotKeyValidationError.ModifierRequired => AppText.Get("WelcomeWindowsModifier"),
         HotKeyValidationError.KeyRequired or HotKeyValidationError.ModifierKeyNotAllowed =>
-            "Include one non-modifier key with the modifier.",
+            AppText.Get("WelcomeNonModifier"),
         HotKeyValidationError.DuplicateBinding =>
-            $"That shortcut is already assigned to {ActionName(result.ConflictingAction!.Value)}.",
+            AppText.Format("WelcomeWindowsDuplicate", ActionName(result.ConflictingAction!.Value)),
         _ => string.Empty,
     };
 
     public static string ActionName(HotKeyAction action) => action switch
     {
-        HotKeyAction.Screenshot => "Screenshot",
-        HotKeyAction.RecordVideo => "Record video",
-        HotKeyAction.StudioRecording => "Studio recording",
-        HotKeyAction.RecordGif => "Record GIF",
-        HotKeyAction.RecognizeText => "Recognize text",
-        HotKeyAction.PickScreenColor => "Pick screen color",
-        HotKeyAction.ScreenshotRegion => "Screenshot region",
-        HotKeyAction.ScreenshotWindow => "Screenshot window",
-        HotKeyAction.ScreenshotScreen => "Screenshot screen",
-        HotKeyAction.StopRecording => "Stop recording",
+        HotKeyAction.Screenshot => AppText.Get("WelcomeScreenshot.Text"),
+        HotKeyAction.RecordVideo => AppText.Get("WelcomeVideo.Text"),
+        HotKeyAction.StudioRecording => AppText.Get("WelcomeStudio.Text"),
+        HotKeyAction.RecordGif => AppText.Get("WelcomeGif.Text"),
+        HotKeyAction.RecognizeText => AppText.Get("WelcomeRecognizeText"),
+        HotKeyAction.PickScreenColor => AppText.Get("WelcomeWindowsColor"),
+        HotKeyAction.ScreenshotRegion => AppText.Get("WelcomeWindowsRegion"),
+        HotKeyAction.ScreenshotWindow => AppText.Get("WelcomeWindowsWindow"),
+        HotKeyAction.ScreenshotScreen => AppText.Get("WelcomeWindowsDisplay"),
+        HotKeyAction.StopRecording => AppText.Get("WelcomeWindowsStop"),
         _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
     };
 }

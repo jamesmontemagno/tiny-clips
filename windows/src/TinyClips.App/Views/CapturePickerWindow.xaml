@@ -2,8 +2,7 @@
 <Window
     x:Class="TinyClips.App.CapturePickerWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="Tiny Clips capture picker">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <Window.SystemBackdrop>
         <DesktopAcrylicBackdrop />
@@ -35,8 +34,7 @@
                     x:Name="ModeLabel"
                     VerticalAlignment="Center"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Style="{StaticResource BodyStrongTextBlockStyle}"
-                    Text="Screenshot" />
+                    Style="{StaticResource BodyStrongTextBlockStyle}" />
 
                 <Rectangle
                     Width="1"
@@ -46,65 +44,58 @@
 
                 <Button
                     x:Name="RegionButton"
+                    x:Uid="PickerRegionButton"
                     AutomationProperties.AutomationId="CaptureRegionButton"
-                    AutomationProperties.Name="Capture region"
                     Click="OnRegion"
-                    Style="{StaticResource AccentButtonStyle}"
-                    ToolTipService.ToolTip="Select a region (R)">
+                    Style="{StaticResource AccentButtonStyle}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <FontIcon FontFamily="Segoe Fluent Icons" FontSize="14" Glyph="&#xE7A8;" />
-                        <TextBlock Text="Region" />
+                        <TextBlock x:Uid="PickerRegion" />
                     </StackPanel>
                 </Button>
 
                 <Button
                     x:Name="ScreenButton"
+                    x:Uid="PickerScreenButton"
                     AutomationProperties.AutomationId="CaptureScreenButton"
-                    AutomationProperties.Name="Capture screen"
-                    Click="OnScreen"
-                    ToolTipService.ToolTip="Full screen (S)">
+                    Click="OnScreen">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <FontIcon FontFamily="Segoe Fluent Icons" FontSize="14" Glyph="&#xE7F4;" />
-                        <TextBlock Text="Screen" />
+                        <TextBlock x:Uid="PickerScreen" />
                     </StackPanel>
                 </Button>
 
                 <SplitButton
                     x:Name="WindowButton"
+                    x:Uid="PickerWindowButton"
                     AutomationProperties.AutomationId="CaptureWindowButton"
-                    AutomationProperties.Name="Capture window"
-                    AutomationProperties.HelpText="Capture the selected window only. Open the menu for Window area, which includes visible overlays inside the window bounds."
-                    Click="OnWindow"
-                    ToolTipService.ToolTip="Select a window (W). Open the menu for Window area.">
+                    Click="OnWindow">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <FontIcon FontFamily="Segoe Fluent Icons" FontSize="14" Glyph="&#xE737;" />
-                        <TextBlock Text="Window" />
+                        <TextBlock x:Uid="PickerWindow" />
                     </StackPanel>
                     <SplitButton.Flyout>
                         <MenuFlyout>
                             <MenuFlyoutItem
+                                x:Uid="PickerWindowOnly"
                                 AutomationProperties.AutomationId="CaptureWindowOnlyMenuItem"
-                                AutomationProperties.HelpText="Captures only this window. Separate dialogs and menus may be omitted."
-                                Click="OnWindowOnly"
-                                Text="Window only" />
+                                Click="OnWindowOnly" />
                             <MenuFlyoutItem
+                                x:Uid="PickerWindowArea"
                                 AutomationProperties.AutomationId="CaptureWindowAreaMenuItem"
-                                AutomationProperties.HelpText="Captures visible content inside this window's fixed, display-clipped bounds, including unrelated overlays. The area does not follow the window."
-                                Click="OnWindowArea"
-                                Text="Window area" />
+                                Click="OnWindowArea" />
                         </MenuFlyout>
                     </SplitButton.Flyout>
                 </SplitButton>
 
                 <Button
                     x:Name="ScrollButton"
+                    x:Uid="PickerScrollButton"
                     AutomationProperties.AutomationId="CaptureScrollButton"
-                    AutomationProperties.Name="Scrolling capture"
-                    Click="OnScrolling"
-                    ToolTipService.ToolTip="Scrolling capture: stitch a scrolled region into one tall image (P)">
+                    Click="OnScrolling">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <FontIcon FontFamily="Segoe Fluent Icons" FontSize="14" Glyph="&#xE8A1;" />
-                        <TextBlock Text="Scroll" />
+                        <TextBlock x:Uid="PickerScroll" />
                     </StackPanel>
                 </Button>
 
@@ -116,12 +107,11 @@
 
                 <DropDownButton
                     x:Name="TimerButton"
-                    AutomationProperties.AutomationId="CaptureTimerButton"
-                    AutomationProperties.Name="Countdown timer"
-                    ToolTipService.ToolTip="Countdown before capture">
+                    x:Uid="PickerTimerButton"
+                    AutomationProperties.AutomationId="CaptureTimerButton">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <FontIcon FontFamily="Segoe Fluent Icons" FontSize="13" Glyph="&#xE916;" />
-                        <TextBlock x:Name="TimerLabel" Text="Off" />
+                        <TextBlock x:Name="TimerLabel" />
                     </StackPanel>
                     <DropDownButton.Flyout>
                         <MenuFlyout x:Name="TimerFlyout" />
@@ -130,13 +120,12 @@
 
                 <DropDownButton
                     x:Name="LimitButton"
+                    x:Uid="PickerLimitButton"
                     AutomationProperties.AutomationId="CaptureLimitButton"
-                    AutomationProperties.Name="Recording time limit"
-                    ToolTipService.ToolTip="Stop recording automatically after this long"
                     Visibility="Collapsed">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <FontIcon FontFamily="Segoe Fluent Icons" FontSize="13" Glyph="&#xE823;" />
-                        <TextBlock x:Name="LimitLabel" Text="No limit" />
+                        <TextBlock x:Name="LimitLabel" />
                     </StackPanel>
                     <DropDownButton.Flyout>
                         <MenuFlyout x:Name="LimitFlyout" />
@@ -145,10 +134,9 @@
 
                 <Button
                     x:Name="CancelButton"
+                    x:Uid="PickerCancelButton"
                     AutomationProperties.AutomationId="CaptureCancelButton"
-                    AutomationProperties.Name="Cancel capture"
-                    Click="OnCancel"
-                    ToolTipService.ToolTip="Cancel (Esc)">
+                    Click="OnCancel">
                     <FontIcon FontFamily="Segoe Fluent Icons" FontSize="12" Glyph="&#xE711;" />
                 </Button>
             </StackPanel>

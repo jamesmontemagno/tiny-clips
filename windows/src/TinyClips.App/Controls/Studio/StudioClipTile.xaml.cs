@@ -44,7 +44,7 @@ public sealed partial class StudioClipTile : UserControl
     internal bool IsSelected => _isSelected;
 
     /// <summary>What a screen reader says for the clip, such as "Clip 2 of 3: Intro, 4.5 seconds".</summary>
-    internal string Description => _item?.AccessibleName ?? string.Empty;
+    internal string Description { get; private set; } = string.Empty;
 
     /// <summary>Shows a clip and tells screen readers what changed.</summary>
     internal void Update(StudioClipStripItem item)
@@ -52,9 +52,11 @@ public sealed partial class StudioClipTile : UserControl
         var old = Description;
         var indexChanged = _item is null || _item.Index != item.Index;
         _item = item;
-        NameText.Text = item.Name;
+        var name = _track.DisplayName(item);
+        NameText.Text = name;
         DurationText.Text = item.DurationText;
-        ToolTipService.SetToolTip(this, $"{item.Name} ({item.DurationText}). Drop videos before or after this clip.");
+        Description = AppText.Format("LaneUIClipDescription", item.Index + 1, item.Count, name, double.IsFinite(item.Duration) ? item.Duration : 0);
+        ToolTipService.SetToolTip(this, AppText.Format("LaneUIClipDrop", name, item.DurationText));
 
         if (indexChanged)
         {

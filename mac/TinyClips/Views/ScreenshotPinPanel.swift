@@ -38,16 +38,16 @@ final class ScreenshotPins: ObservableObject {
     func pin(url: URL) {
         guard let image = ImagePixelDensity.loadImage(contentsOf: url),
               let pixels = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-            SaveService.shared.showError("Could not load the screenshot to pin it.")
+            SaveService.shared.showError(L10n.text("PinLoadError"))
             return
         }
         pin(image: pixels, title: url.lastPathComponent)
     }
 
-    func pin(image: CGImage, title: String = String(localized: "Edited Screenshot")) {
+    func pin(image: CGImage, title: String = L10n.text("PinEdited")) {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
                 ?? NSScreen.main else {
-            SaveService.shared.showError("Could not find a display for the pinned screenshot.")
+            SaveService.shared.showError(L10n.text("PinDisplayError"))
             return
         }
         let panel = ScreenshotPinPanel(image: image, title: title, screen: screen)
@@ -102,14 +102,14 @@ final class ScreenshotPinPanel: NSPanel, NSWindowDelegate {
         picture.image = displayImage
         picture.imageScaling = .scaleAxesIndependently
         picture.setAccessibilityLabel(title)
-        picture.setAccessibilityHelp(String(localized: "Space opens pin actions. Escape closes the pin. Arrow keys move it; Shift and arrow keys resize it."))
+        picture.setAccessibilityHelp(L10n.text("PinHelp"))
         viewport.drawsBackground = false
         viewport.borderType = .noBorder
         viewport.scrollerStyle = .overlay
         viewport.documentView = picture
         contentView = viewport
         setFrameOrigin(NSPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2))
-        setAccessibilityLabel(String(localized: "Pinned Screenshot: \(title)"))
+        setAccessibilityLabel(L10n.format("PinLabel", title))
         layoutPicture()
     }
 
@@ -192,10 +192,10 @@ final class ScreenshotPinPanel: NSPanel, NSWindowDelegate {
             let alert = NSAlert()
             alert.alertStyle = .informational
             alert.window.level = .modalPanel
-            alert.messageText = String(localized: "Enable Click-Through?")
-            alert.informativeText = String(localized: "Clicks will go to the window behind this screenshot.\n\nTo use the pin again, open Tiny Clips in the menu bar, choose Pinned Screenshots, then select your screenshot and choose Focus and Enable Interaction.")
-            alert.addButton(withTitle: String(localized: "Enable Click-Through"))
-            alert.addButton(withTitle: String(localized: "Cancel"))
+            alert.messageText = L10n.text("PinQuestion")
+            alert.informativeText = L10n.format("PinRecovery", L10n.text("MenuPinned"), L10n.text("MenuFocusPin"))
+            alert.addButton(withTitle: L10n.text("PinEnable"))
+            alert.addButton(withTitle: L10n.text("MenuCancel"))
             guard alert.runModal() == .alertFirstButtonReturn else { return }
             UserDefaults.standard.set(true, forKey: guidanceKey)
         }
@@ -213,7 +213,7 @@ final class ScreenshotPinPanel: NSPanel, NSWindowDelegate {
         let image = NSImage(size: rep.size)
         image.addRepresentation(rep)
         guard SaveService.shared.copyImageToClipboard(image) else {
-            SaveService.shared.showError("Could not copy the pinned screenshot.")
+            SaveService.shared.showError(L10n.text("PinCopyError"))
             return
         }
         showCopiedToast()
@@ -246,13 +246,13 @@ final class ScreenshotPinPanel: NSPanel, NSWindowDelegate {
                 onSaved: { url in SaveService.shared.handleSavedFile(url: url, type: .screenshot) },
                 onPresentationFailure: {
                     lease.discard()
-                    SaveService.shared.showError("Could not open the pinned screenshot in the editor.")
+                    SaveService.shared.showError(L10n.text("PinEditError"))
                 },
                 onUnexpectedClose: { lease.discard() },
                 onComplete: { _ in lease.discard() }
             )
         } catch {
-            SaveService.shared.showError("Could not open the pinned screenshot in the editor: \(error.localizedDescription)")
+            SaveService.shared.showError(L10n.format("PinEditFailure", error.localizedDescription))
         }
     }
 
@@ -290,23 +290,22 @@ final class ScreenshotPinPanel: NSPanel, NSWindowDelegate {
             item.target = self
             return item
         }
-        _ = add(String(localized: "Zoom 1:1"), #selector(showNativePixels), to: menu)
-        _ = add(String(localized: "Make Larger"), #selector(makeLarger), to: menu)
-        _ = add(String(localized: "Make Smaller"), #selector(makeSmaller), to: menu)
+        _ = add(L10n.text("PinZoom"), #selector(showNativePixels), to: menu)
+        _ = add(L10n.text("PinLarger"), #selector(makeLarger), to: menu)
+        _ = add(L10n.text("PinSmaller"), #selector(makeSmaller), to: menu)
         let opacity = NSMenu()
         for percent in [100, 80, 60, 40, 20] {
             let item = add("\(percent)%", #selector(changeOpacity(_:)), to: opacity)
             item.tag = percent
             item.state = abs(alphaValue * 100 - CGFloat(percent)) < 1 ? .on : .off
         }
-        menu.addItem(withTitle: String(localized: "Opacity"), action: nil, keyEquivalent: "").submenu = opacity
-        let clickThroughTitle = ignoresMouseEvents ? String(localized: "Disable Click-Through")
-                                                  : String(localized: "Enable Click-Through")
+        menu.addItem(withTitle: L10n.text("PinOpacity"), action: nil, keyEquivalent: "").submenu = opacity
+        let clickThroughTitle = ignoresMouseEvents ? L10n.text("PinDisable") : L10n.text("PinEnable")
         _ = add(clickThroughTitle, #selector(toggleClickThrough), to: menu)
         menu.addItem(.separator())
-        _ = add(String(localized: "Copy"), #selector(copyPin), to: menu)
-        _ = add(String(localized: "Open in Editor"), #selector(openPinInEditor), to: menu)
-        _ = add(String(localized: "Close Pin"), #selector(close), to: menu)
+        _ = add(L10n.text("MenuCopy"), #selector(copyPin), to: menu)
+        _ = add(L10n.text("PinEditor"), #selector(openPinInEditor), to: menu)
+        _ = add(L10n.text("MenuClosePin"), #selector(close), to: menu)
         return menu
     }
 }

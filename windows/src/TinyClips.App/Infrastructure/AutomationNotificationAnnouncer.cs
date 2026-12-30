@@ -12,13 +12,11 @@ namespace TinyClips.App;
 /// </summary>
 internal sealed class AutomationNotificationAnnouncer : Window
 {
-    private const string AnchorName = "Tiny Clips capture status";
-
     private readonly TextBlock _anchor;
 
     public AutomationNotificationAnnouncer()
     {
-        Title = "Tiny Clips capture status";
+        Title = AppText.Get("CaptureStatusWindow");
         _anchor = new TextBlock
         {
             Width = 1,
@@ -26,7 +24,7 @@ internal sealed class AutomationNotificationAnnouncer : Window
             Opacity = 0,
             IsHitTestVisible = false,
         };
-        AutomationProperties.SetName(_anchor, AnchorName);
+        AutomationProperties.SetName(_anchor, Title);
         AutomationProperties.SetAutomationId(_anchor, "TinyClipsCaptureStatus");
         Content = _anchor;
 

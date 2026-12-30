@@ -23,7 +23,7 @@ public sealed partial class StudioWindow
     {
         public bool IsTooLong => ProjectRange is { } range && range.Duration > StudioProjectHighlights.MaxGifSeconds + 1e-6;
 
-        public override string ToString() => Stale ? $"{Label} — Needs review" : Label;
+        public override string ToString() => Stale ? AppText.Format("PlanUIReviewName", Label) : Label;
     }
 
     private sealed class KitDraft(StudioDemoKitPreset preset, double position)
@@ -42,11 +42,11 @@ public sealed partial class StudioWindow
 
     private static readonly (StudioDemoKitOutputs Output, string Title)[] KitOutputs =
     [
-        (StudioDemoKitOutputs.Video, "Finished video · MP4"),
-        (StudioDemoKitOutputs.Subtitles, "Reviewed subtitles"),
-        (StudioDemoKitOutputs.Loop, "Step or highlight · GIF"),
-        (StudioDemoKitOutputs.Still, "Finished frame · PNG"),
-        (StudioDemoKitOutputs.Chapters, "Public chapters · TXT"),
+        (StudioDemoKitOutputs.Video, AppText.Get("PlanUIMovie")),
+        (StudioDemoKitOutputs.Subtitles, AppText.Get("PlanUISubtitles")),
+        (StudioDemoKitOutputs.Loop, AppText.Get("PlanUILoop")),
+        (StudioDemoKitOutputs.Still, AppText.Get("PlanUIStill")),
+        (StudioDemoKitOutputs.Chapters, AppText.Get("PlanUIMarkers")),
     ];
 
     private async void OnDemoKitClick(object sender, RoutedEventArgs e)
@@ -94,7 +94,7 @@ public sealed partial class StudioWindow
                     await new ContentDialog
                     {
                         XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.RequestedTheme,
-                        Title = "Demo Kit couldn't open", Content = KitText(ex.Message), CloseButtonText = "Close",
+                        Title = AppText.Get("PlanUIOpenError"), Content = KitText(KitError(ex.Message)), CloseButtonText = AppText.Get("PlanUIClose"),
                     }.ShowAsync();
                 }
                 finally { OnPromptClosed(); }
@@ -115,6 +115,18 @@ public sealed partial class StudioWindow
     };
 
     private static TextBlock KitText(string text = "") => new() { Text = text, TextWrapping = TextWrapping.Wrap };
+
+    private static string KitError(string message) => message switch
+    {
+        StudioFinishedCaptionTrack.ReviewMessage => AppText.Get("PlanUIAudioChanged"),
+        "Cancelled before saving." => AppText.Get("PlanUICancelled"),
+        "The Demo Kit folder no longer exists." => AppText.Get("PlanUIFolderMissing"),
+        "Choose a Demo Kit folder outside the working and saved project folders." => AppText.Get("PlanUIOutside"),
+        "Create and review captions for the finished video on the Captions tab." => AppText.Get("PlanUIAddCaptions"),
+        "There are no reviewed subtitles to save." => AppText.Get("PlanUINoSubtitles"),
+        _ => message,
+    };
+
     private static TextBlock KitHeading(string text) => new()
     {
         Text = text, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0),
@@ -134,11 +146,11 @@ public sealed partial class StudioWindow
         try
         {
             var content = new StackPanel { Spacing = 8, MinWidth = 290 };
-            var dialog = KitDialog("Export Demo Kit", content);
-            dialog.CloseButtonText = "Cancel";
-            dialog.PrimaryButtonText = "Export files";
+            var dialog = KitDialog(AppText.Get("PlanUIExportKit"), content);
+            dialog.CloseButtonText = AppText.Get("GeneralCancel");
+            dialog.PrimaryButtonText = AppText.Get("PlanUIExportFiles");
             var action = KitAction.Close;
-            content.Children.Add(KitText("Choose the files to save. The Studio project and its source recordings stay private."));
+            content.Children.Add(KitText(AppText.Get("PlanUIKitIntro")));
             var stale = !ViewModel.IsCurrentDemoKit(snapshot);
             var validDestination = false;
             string? destinationError = null;
@@ -152,8 +164,8 @@ public sealed partial class StudioWindow
             if (stale)
                 content.Children.Add(new InfoBar
                 {
-                    IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Warning, Title = "Needs review",
-                    Message = "The project changed. Close and reopen Demo Kit to choose from the current edit.",
+                    IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Warning, Title = AppText.Get("PlanUINeedsReview"),
+                    Message = AppText.Get("PlanUIChanged"),
                 });
 
             var boxes = KitOutputs.ToDictionary(entry => entry.Output, entry => new CheckBox
@@ -169,17 +181,17 @@ public sealed partial class StudioWindow
 
             if (StudioFinishedCaptionTrack.WouldDrawStale(snapshot.Project))
             {
-                var without = new CheckBox { Content = "Save MP4 without captions", IsChecked = draft.OmitVideoCaptions, MinWidth = 0 };
+                var without = new CheckBox { Content = AppText.Get("PlanUIMp4NoCaptions"), IsChecked = draft.OmitVideoCaptions, MinWidth = 0 };
                 without.Checked += (_, _) => draft.OmitVideoCaptions = true;
                 without.Unchecked += (_, _) => draft.OmitVideoCaptions = false;
-                panels[StudioDemoKitOutputs.Video].Children.Add(KitText(StudioFinishedCaptionTrack.ReviewMessage));
+                panels[StudioDemoKitOutputs.Video].Children.Add(KitText(AppText.Get("PlanUIAudioChanged")));
                 panels[StudioDemoKitOutputs.Video].Children.Add(without);
             }
             if (snapshot.Project.Timeline?.FinishedCaptions is not { Active: true })
-                panels[StudioDemoKitOutputs.Subtitles].Children.Add(KitText("Create and review captions for the finished video on the Captions tab."));
+                panels[StudioDemoKitOutputs.Subtitles].Children.Add(KitText(AppText.Get("PlanUIAddCaptions")));
             else if (StudioFinishedCaptionTrack.IsStale(snapshot.Project))
-                panels[StudioDemoKitOutputs.Subtitles].Children.Add(KitText("Review finished captions on the Captions tab before saving subtitles."));
-            var format = new ComboBox { Header = "Subtitle format", ItemsSource = new[] { "SRT", "WebVTT" }, SelectedIndex = (int)draft.Preset.CaptionFormat };
+                panels[StudioDemoKitOutputs.Subtitles].Children.Add(KitText(AppText.Get("PlanUIReviewCaptions")));
+            var format = new ComboBox { Header = AppText.Get("PlanUISubtitleFormat"), ItemsSource = new[] { "SRT", "WebVTT" }, SelectedIndex = (int)draft.Preset.CaptionFormat };
             format.SelectionChanged += (_, _) =>
             {
                 if (format.SelectedIndex >= 0) draft.Preset = draft.Preset with { CaptionFormat = (StudioCaptionFormat)format.SelectedIndex };
@@ -189,20 +201,20 @@ public sealed partial class StudioWindow
             var loopPanel = panels[StudioDemoKitOutputs.Loop];
             var choices = new List<KitLoopChoice>();
             foreach (var item in snapshot.ProjectHighlights)
-                choices.Add(new(null, null, $"Highlight {item.Tag}: {item.Name}", item.NeedsReview, item.Id, item.Range));
+                choices.Add(new(null, null, AppText.Format("PlanUIHighlightName", item.Tag, item.Name), item.NeedsReview, item.Id, item.Range));
             foreach (var segment in snapshot.Project.Plan?.Segments ?? [])
             {
-                var title = string.IsNullOrWhiteSpace(segment.Title) ? "Untitled step" : segment.Title;
+                var title = string.IsNullOrWhiteSpace(segment.Title) ? AppText.Get("PlanUIUntitledStep") : segment.Title;
                 if (StudioSegmentExport.CanExport(snapshot.Project, segment.Id)) choices.Add(new(segment.Id, null, title, false));
                 foreach (var highlight in segment.Highlights ?? [])
                     choices.Add(new(segment.Id, highlight, $"{title}: {highlight.Name}",
                         StudioStepHighlights.Resolve(snapshot.Project, segment.Id, highlight) is null));
             }
-            var loop = new ComboBox { Header = "Step or highlight", ItemsSource = choices, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var loop = new ComboBox { Header = AppText.Get("PlanUIStepOrHighlight"), ItemsSource = choices, HorizontalAlignment = HorizontalAlignment.Stretch };
             if (draft.LoopChoice is { } chosen)
                 loop.SelectedItem = choices.FirstOrDefault(item => item.SegmentId == chosen.SegmentId &&
                     item.Highlight?.Id == chosen.Highlight?.Id && item.ProjectHighlightId == chosen.ProjectHighlightId);
-            var review = new Button { Content = "Review loop…" };
+            var review = new Button { Content = AppText.Get("PlanUIReviewLoop") };
             var loopStatus = KitText();
             loopPanel.Children.Add(loop);
             loopPanel.Children.Add(review);
@@ -215,13 +227,14 @@ public sealed partial class StudioWindow
                 review.IsEnabled = draft.LoopChoice is { Stale: false, SegmentId: not null } && !stale;
                 loopStatus.Text = draft.LoopChoice switch
                 {
-                    { Stale: true } => "Needs review. Select it on the timeline's Highlights lane and choose Fix.",
-                    { IsTooLong: true } => "GIF loops can be up to 30 seconds. Shorten this highlight on the timeline.",
-                    _ when choices.Count == 0 => "Mark a highlight on the timeline, or record an included step, before choosing a loop.",
-                    { ProjectRange: not null } when draft.Loop is { } ready => $"Ready · {StudioPlanChapters.FormatTime(ready.Range.Duration)} · no audio"
-                        + (StudioFinishedCaptionTrack.WouldDrawStale(snapshot.Project) ? " · without captions" : ""),
-                    _ when draft.Loop is { } reviewed => $"Reviewed · {StudioPlanChapters.FormatTime(reviewed.Range.Duration)} · no audio",
-                    _ => "Choose and preview the current take before saving a loop.",
+                    { Stale: true } => AppText.Get("PlanUIFixHighlight"),
+                    { IsTooLong: true } => AppText.Get("PlanUIShortenHighlight"),
+                    _ when choices.Count == 0 => AppText.Get("PlanUIRecordForLoop"),
+                    { ProjectRange: not null } when draft.Loop is { } ready => StudioFinishedCaptionTrack.WouldDrawStale(snapshot.Project)
+                        ? AppText.Format("PlanUILoopReadyNoCaptions", StudioPlanChapters.FormatTime(ready.Range.Duration))
+                        : AppText.Format("PlanUILoopReady", StudioPlanChapters.FormatTime(ready.Range.Duration)),
+                    _ when draft.Loop is { } reviewed => AppText.Format("PlanUILoopReviewed", StudioPlanChapters.FormatTime(reviewed.Range.Duration)),
+                    _ => AppText.Get("PlanUIPreviewTake"),
                 };
             }
             loop.SelectionChanged += (_, _) =>
@@ -237,13 +250,13 @@ public sealed partial class StudioWindow
             ShowLoopStatus();
 
             var stillPanel = panels[StudioDemoKitOutputs.Still];
-            var stillTime = new Slider { Header = "Finished video position", Maximum = snapshot.Duration, Value = draft.StillTime,
+            var stillTime = new Slider { Header = AppText.Get("PlanUIFrameTime"), Maximum = snapshot.Duration, Value = draft.StillTime,
                 StepFrequency = 0.001, SmallChange = 0.1, LargeChange = 1 };
             var stillStatus = KitText();
             AutomationProperties.SetLiveSetting(stillStatus, AutomationLiveSetting.Polite);
             var frame = new Image { MaxHeight = 180, Visibility = Visibility.Collapsed };
-            AutomationProperties.SetName(frame, "Finished frame preview");
-            var preview = new Button { Content = "Preview frame", IsEnabled = !stale };
+            AutomationProperties.SetName(frame, AppText.Get("PlanUIStillPreview"));
+            var preview = new Button { Content = AppText.Get("PlanUIPreviewFrame"), IsEnabled = !stale };
             using var stillLifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
             async Task ShowImageAsync(byte[] png)
             {
@@ -254,7 +267,8 @@ public sealed partial class StudioWindow
                 frame.Visibility = Visibility.Visible;
             }
             void ShowStillStatus() => KitStatus(stillStatus,
-                $"{StudioPlanChapters.FormatTime(draft.StillTime)} · {(draft.Still is null ? "Not previewed" : "Previewed")}");
+                draft.Still is null ? AppText.Format("PlanUINotPreviewed", StudioPlanChapters.FormatTime(draft.StillTime))
+                    : AppText.Format("PlanUIPreviewed", StudioPlanChapters.FormatTime(draft.StillTime)));
             stillTime.ValueChanged += (_, _) =>
             {
                 draft.StillTime = stillTime.Value;
@@ -268,7 +282,7 @@ public sealed partial class StudioWindow
                 if (stillBusy) return;
                 stillBusy = true;
                 stillTime.IsEnabled = preview.IsEnabled = dialog.IsPrimaryButtonEnabled = false;
-                KitStatus(stillStatus, "Rendering the finished frame…");
+                KitStatus(stillStatus, AppText.Get("PlanUIRendering"));
                 try
                 {
                     var png = await snapshot.RenderStillAsync(draft.StillTime, stillLifetime.Token);
@@ -279,7 +293,7 @@ public sealed partial class StudioWindow
                     ShowStillStatus();
                 }
                 catch (OperationCanceledException) when (stillLifetime.IsCancellationRequested) { }
-                catch (Exception ex) { KitStatus(stillStatus, ex.Message); }
+                catch (Exception ex) { KitStatus(stillStatus, KitError(ex.Message)); }
                 finally
                 {
                     stillBusy = false;
@@ -300,17 +314,17 @@ public sealed partial class StudioWindow
             var chapterPreview = KitText();
             if (draft.Chapters.Length == 0)
             {
-                chapters.Children.Add(KitText("No public chapter times are available for this project."));
+                chapters.Children.Add(KitText(AppText.Get("PlanUINoPublicTimes")));
             }
             else
             {
-                chapters.Children.Add(KitText("Choose the public titles to include. This does not rename your steps."));
+                chapters.Children.Add(KitText(AppText.Get("PlanUIChooseTitles")));
                 for (var i = 0; i < draft.Chapters.Length; i++)
                 {
                     var index = i;
                     var row = draft.Chapters[index];
-                    var include = new CheckBox { Content = $"Include {row.Chapter.TimeText}", MinWidth = 0, IsChecked = row.Included };
-                    var title = new TextBox { Header = $"Public title at {row.Chapter.TimeText}", Text = row.Title, MaxLength = 160 };
+                    var include = new CheckBox { Content = AppText.Format("PlanUIIncludeAt", row.Chapter.TimeText), MinWidth = 0, IsChecked = row.Included };
+                    var title = new TextBox { Header = AppText.Format("PlanUITitleAt", row.Chapter.TimeText), Text = row.Title, MaxLength = 160 };
                     include.Checked += (_, _) => ChangeChapter();
                     include.Unchecked += (_, _) => ChangeChapter();
                     title.TextChanged += (_, _) => ChangeChapter();
@@ -322,7 +336,7 @@ public sealed partial class StudioWindow
                         ShowChapterPreview();
                     }
                 }
-                chapters.Children.Add(KitHeading("Public chapter preview"));
+                chapters.Children.Add(KitHeading(AppText.Get("PlanUIChapterPreview")));
                 chapters.Children.Add(chapterPreview);
                 ShowChapterPreview();
             }
@@ -330,25 +344,25 @@ public sealed partial class StudioWindow
             {
                 var (text, message) = StudioPlanChapters.Preview(draft.Chapters);
                 draft.ChapterText = message is null ? text : null;
-                chapterPreview.Text = message ?? text;
+                chapterPreview.Text = message is null ? text : StudioPlanPane.ChapterMessage(message, exporting: true);
                 Refresh();
             }
 
-            content.Children.Add(KitHeading("Destination"));
-            content.Children.Add(KitText(draft.Folder ?? "Choose a local folder. Existing files will not be replaced."));
-            var chooseFolder = new Button { Content = "Choose folder…" };
+            content.Children.Add(KitHeading(AppText.Get("PlanUIDestination")));
+            content.Children.Add(KitText(draft.Folder ?? AppText.Get("PlanUIChooseLocal")));
+            var chooseFolder = new Button { Content = AppText.Get("PlanUIChooseFolder") };
             chooseFolder.Click += (_, _) => { action = KitAction.ChooseFolder; dialog.Hide(); };
             content.Children.Add(chooseFolder);
             if (destinationError is not null)
-                content.Children.Add(KitText(destinationError));
+                content.Children.Add(KitText(KitError(destinationError)));
 
-            var remember = new Button { Content = "Save choices as preset" };
+            var remember = new Button { Content = AppText.Get("PlanUIRemember") };
             var presetStatus = KitText();
             AutomationProperties.SetLiveSetting(presetStatus, AutomationLiveSetting.Polite);
             remember.Click += (_, _) =>
             {
                 _settings.DemoKitPreset = draft.Preset;
-                KitStatus(presetStatus, "Preset saved. No project selections or folder saved.");
+                KitStatus(presetStatus, AppText.Get("PlanUIPresetSaved"));
             };
             content.Children.Add(remember);
             content.Children.Add(presetStatus);
@@ -379,9 +393,9 @@ public sealed partial class StudioWindow
     private static void AddFitOptions(StackPanel panel, KitDraft draft)
     {
         int[] sizes = [1, 2, 5, 10];
-        var limit = new ComboBox { Header = "GIF size limit", ItemsSource = sizes.Select(value => $"{value} MB").ToArray(),
+        var limit = new ComboBox { Header = AppText.Get("PlanUIGifSize"), ItemsSource = sizes.Select(value => AppText.Format("PlanUIMB", value)).ToArray(),
             SelectedIndex = Array.IndexOf(sizes, draft.Preset.LimitMb) };
-        var priority = new ComboBox { Header = "Fit priority", ItemsSource = new[] { "Sharp text", "Smooth motion" },
+        var priority = new ComboBox { Header = AppText.Get("PlanUIPriority"), ItemsSource = new[] { AppText.Get("TrimSharpItem.Content"), AppText.Get("TrimSmoothItem.Content") },
             SelectedIndex = (int)draft.Preset.FitPriority };
         limit.SelectionChanged += (_, _) =>
         {
@@ -402,8 +416,8 @@ public sealed partial class StudioWindow
             var folder = snapshot.ResolveDestination(draft.Folder!, ViewModel.SavedProjectFile);
             var content = new StackPanel { Spacing = 8, MinWidth = 290 };
             content.Children.Add(KitText(folder));
-            var dialog = KitDialog("Demo Kit results", content);
-            dialog.CloseButtonText = "Done";
+            var dialog = KitDialog(AppText.Get("PlanUIResults"), content);
+            dialog.CloseButtonText = AppText.Get("LibraryDone");
             var batch = BuildKitBatch(snapshot, draft, folder);
             var status = batch.Items.Select(item =>
             {
@@ -416,9 +430,9 @@ public sealed partial class StudioWindow
             var fitPanel = new StackPanel();
             if (draft.Preset.Outputs.HasFlag(StudioDemoKitOutputs.Loop)) AddFitOptions(fitPanel, draft);
             content.Children.Add(fitPanel);
-            var retry = new Button { Content = "Retry failed files" };
+            var retry = new Button { Content = AppText.Get("PlanUIRetryFiles") };
             content.Children.Add(retry);
-            var cancel = new Button { Content = "Cancel remaining" };
+            var cancel = new Button { Content = AppText.Get("PlanUICancelRemaining") };
             content.Children.Add(cancel);
             CancellationTokenSource? attempt = null;
             async Task RunAsync(bool retryFailed)
@@ -451,10 +465,10 @@ public sealed partial class StudioWindow
                 foreach (var (item, line) in status)
                     KitStatus(line, item.State switch
                     {
-                        StudioKitItemState.Saved => $"Saved · {item.Result}",
-                        StudioKitItemState.Failed => $"Failed · {item.Path}\n{item.Result}",
-                        StudioKitItemState.Writing => $"Saving · {item.Path}",
-                        _ => $"Waiting · {item.Path}",
+                        StudioKitItemState.Saved => AppText.Format("PlanUISaved", item.Result ?? ""),
+                        StudioKitItemState.Failed => AppText.Format("PlanUIFailed", item.Path, KitError(item.Result ?? "")),
+                        StudioKitItemState.Writing => AppText.Format("PlanUISaving", item.Path),
+                        _ => AppText.Format("PlanUIWaiting", item.Path),
                     });
                 cancel.Visibility = batch.IsRunning ? Visibility.Visible : Visibility.Collapsed;
                 cancel.IsEnabled = attempt?.IsCancellationRequested == false;
@@ -494,7 +508,7 @@ public sealed partial class StudioWindow
                     StudioDemoKitOutputs.Still when draft.Still is { } png =>
                         ScreenshotExportFile.WriteNewAsync(path, (stage, cancel) => File.WriteAllBytesAsync(stage, png, cancel), token, ValidateCommit),
                     StudioDemoKitOutputs.Chapters when draft.ChapterText is { } text => WriteText(path, text + "\n", token),
-                    _ => throw new StudioProjectInvalidException("Needs review: return to Demo Kit and preview this selection before exporting."),
+                    _ => throw new StudioProjectInvalidException(AppText.Get("PlanUIReviewSelection")),
                 };
             }));
         }
@@ -506,9 +520,9 @@ public sealed partial class StudioWindow
         void ValidateCommit()
         {
             if (!ViewModel.IsCurrentDemoKit(snapshot))
-                throw new StudioProjectInvalidException("Needs review: the project changed. Reopen Demo Kit to review the current edit.");
+                throw new StudioProjectInvalidException(AppText.Get("PlanUIReviewProject"));
             if (!string.Equals(folder, snapshot.ResolveDestination(folder, ViewModel.SavedProjectFile), StringComparison.OrdinalIgnoreCase))
-                throw new IOException("The Demo Kit folder changed. Choose it again before exporting.");
+                throw new IOException(AppText.Get("PlanUIFolderChanged"));
         }
     }
 }

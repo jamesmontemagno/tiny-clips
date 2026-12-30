@@ -39,14 +39,16 @@ public sealed partial class AnalyticsSettingsSection : UserControl, ISettingsSec
     /// <summary>Used by the InfoBar's x:Bind to show/hide based on whether an error message is set.</summary>
     public static bool HasError(string? message) => !string.IsNullOrEmpty(message);
 
+    public static string LifetimeLabel(int count) => AppText.Format("ExtraPrefSinceStart", count);
+
     private async void OnResetAnalytics(object sender, RoutedEventArgs e)
     {
         var dialog = new ContentDialog
         {
-            Title = "Reset capture stats?",
-            Content = "This clears all local screenshot, video, and GIF counts — including lifetime totals. This can't be undone.",
-            PrimaryButtonText = "Reset",
-            CloseButtonText = "Cancel",
+            Title = AppText.Get("ExtraPrefResetQuestion"),
+            Content = AppText.Get("ExtraPrefResetWarning"),
+            PrimaryButtonText = AppText.Get("GeneralReset"),
+            CloseButtonText = AppText.Get("GeneralCancel"),
             DefaultButton = ContentDialogButton.Close,
         };
 
@@ -66,7 +68,7 @@ public sealed partial class AnalyticsSettingsSection : UserControl, ISettingsSec
         catch (Exception ex)
         {
             Debug.WriteLine($"Copy analytics summary failed: {ex}");
-            CopyFeedback.Announce(CopyAnalyticsSummaryButton, "Couldn't copy the summary. Try again.");
+            CopyFeedback.Announce(CopyAnalyticsSummaryButton, AppText.Get("ExtraPrefSummaryError"));
         }
     }
 
@@ -85,7 +87,7 @@ public sealed partial class AnalyticsSettingsSection : UserControl, ISettingsSec
 
     private void OnDataRequested(DataTransferManager sender, DataRequestedEventArgs args)
     {
-        args.Request.Data.Properties.Title = "My TinyClips capture activity";
+        args.Request.Data.Properties.Title = AppText.Get("ExtraPrefSummaryTitle");
         args.Request.Data.SetText(_analyticsSummaryToShare ?? ViewModel.BuildAnalyticsSummaryText());
         sender.DataRequested -= OnDataRequested;
     }

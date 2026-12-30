@@ -58,7 +58,7 @@ enum ScreenshotOutputPolicyError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .noOutput:
-            return "No screenshot output is enabled. Turn on saving, copying, or the editor in Screenshot Settings."
+            return L10n.text("CaptureFeedbackNoOutput")
         }
     }
 }
@@ -149,7 +149,7 @@ enum ScreenshotMemoryRecovery {
                     copied = true
                     if !requiresSave && !requiresEditor { return .finished }
                 } else {
-                    error = "Could not copy the screenshot to the clipboard."
+                    error = L10n.text("NoticeCopyScreenshotFailed")
                 }
             case .saveAs:
                 if let source = saveAs() {
@@ -251,11 +251,11 @@ enum ScreenshotTemporaryFileError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unsafeDirectory:
-            return "The temporary screenshot folder is not available."
+            return L10n.text("CaptureFeedbackTemporaryFolder")
         case .invalidExtension:
-            return "The temporary screenshot format is not supported."
+            return L10n.text("CaptureFeedbackTemporaryFormat")
         case .missingImage:
-            return "The temporary screenshot is no longer available."
+            return L10n.text("CaptureFeedbackTemporaryMissing")
         }
     }
 }
@@ -744,7 +744,7 @@ class CaptureManager: ObservableObject {
 
     func beginStudioNarration() throws {
         guard !isAnyCaptureInProgress else {
-            throw StudioEditorInputError("Finish the current capture before recording narration.")
+            throw StudioEditorInputError(L10n.text("CaptureFeedbackNarrationBusy"))
         }
         isNarratingStudio = true
     }
@@ -1018,7 +1018,7 @@ class CaptureManager: ObservableObject {
         }
 
         if isRecording, let error = result.errorMessage, error != captureHotKeyRegistrationError {
-            SaveService.shared.showError("\(error) Use the floating Stop button or menu to stop recording.")
+            SaveService.shared.showError(L10n.format("CaptureFeedbackStopShortcut", error))
         }
         captureHotKeyRegistrationError = result.errorMessage
     }
@@ -1192,27 +1192,28 @@ class CaptureManager: ObservableObject {
             do {
                 let image = try await ScreenshotCapture.captureImage(region: region)
                 AccessibilityAnnouncementService.shared.announce(
-                    "Recognizing text from selected region.",
+                    L10n.text("CaptureFeedbackRecognizingRegion"),
                     priority: .high
                 )
-                showProcessingIndicator(message: "Copying Text...", status: "Recognizing text...")
-                updateProcessingProgress(0.5, status: "Recognizing text...")
+                let status = L10n.text("CaptureFeedbackRecognizingText")
+                showProcessingIndicator(message: L10n.text("CaptureFeedbackCopyingText"), status: status)
+                updateProcessingProgress(0.5, status: status)
 
                 switch try await TextRecognitionService.recognizeText(in: image) {
                 case .success(let text):
                     guard SaveService.shared.copyTextToClipboard(text) else {
-                        SaveService.shared.showError("Could not copy recognized text to the clipboard.")
+                        SaveService.shared.showError(L10n.text("CaptureFeedbackCopyTextFailed"))
                         return
                     }
                     AccessibilityAnnouncementService.shared.announce(
-                        "Text copied to clipboard.",
+                        L10n.text("CaptureFeedbackTextCopied"),
                         priority: .medium
                     )
                 case .noTextFound:
-                    SaveService.shared.showError("No text found in the selected region.")
+                    SaveService.shared.showError(L10n.text("CaptureFeedbackNoText"))
                 }
             } catch {
-                SaveService.shared.showError("Text recognition failed: \(error.localizedDescription)")
+                SaveService.shared.showError(L10n.format("CaptureFeedbackRecognitionFailed", error.localizedDescription))
             }
         }
     }
@@ -1256,7 +1257,7 @@ class CaptureManager: ObservableObject {
                         try PrecisionBarcode.read(from: image)
                     }.value
                     if values.isEmpty {
-                        SaveService.shared.showError("No readable QR code or barcode was found in the selected area.")
+                        SaveService.shared.showError(L10n.text("CaptureFeedbackNoBarcode"))
                     } else {
                         showPrecisionResult(.codes(values))
                     }
@@ -1264,7 +1265,7 @@ class CaptureManager: ObservableObject {
                     break
                 }
             } catch {
-                SaveService.shared.showError("The precision tool couldn't finish. \(error.localizedDescription)")
+                SaveService.shared.showError(L10n.format("CaptureFeedbackPrecisionFailed", error.localizedDescription))
             }
         }
     }
@@ -1345,7 +1346,7 @@ class CaptureManager: ObservableObject {
                 settings: .shared
             )
         } catch {
-            SaveService.shared.showError("Screenshot could not start: \(error.localizedDescription)")
+            SaveService.shared.showError(L10n.format("NoticeScreenshotStartFailed", error.localizedDescription))
             if shouldReturnToPicker {
                 showScreenshotPicker(cursorScreen: cursorScreen)
             }
@@ -1388,7 +1389,7 @@ class CaptureManager: ObservableObject {
             if try deliverScreenshot(frame.image, scaleFactor: frame.scaleFactor, displayID: frame.displayID, request: request,
                                      reopenPickerAfterClose: shouldReturnToPicker) { return }
         } catch {
-            SaveService.shared.showError("Screenshot failed: \(error.localizedDescription)")
+            SaveService.shared.showError(L10n.format("NoticeScreenshotFailed", error.localizedDescription))
         }
         if shouldReturnToPicker && (!isScreenshotCaptureInProgress || CaptureSettings.shared.shouldShowCapturePickerAfterCapture(for: .screenshot)) {
             showScreenshotPicker(cursorScreen: cursorScreen)
@@ -1412,7 +1413,7 @@ class CaptureManager: ObservableObject {
         isScreenshotCaptureInProgress = true
         isStoppingScrollingCapture = false
         AccessibilityAnnouncementService.shared.announce(
-            "Scrolling capture started. Scroll the page, then press Return to finish.",
+            L10n.text("CaptureFeedbackScrollingStarted"),
             priority: .high
         )
 
@@ -1446,7 +1447,7 @@ class CaptureManager: ObservableObject {
                     do {
                         _ = try await self.stopAutomationScrollingCapture()
                     } catch {
-                        SaveService.shared.showError("Scrolling capture failed: \(error.localizedDescription)")
+                        SaveService.shared.showError(L10n.format("NoticeMacScrollingFailed", error.localizedDescription))
                     }
                     return
                 }
@@ -1464,7 +1465,7 @@ class CaptureManager: ObservableObject {
                         do {
                             _ = try await self.stopAutomationScrollingCapture()
                         } catch {
-                            SaveService.shared.showError("Scrolling capture failed: \(error.localizedDescription)")
+                            SaveService.shared.showError(L10n.format("NoticeMacScrollingFailed", error.localizedDescription))
                         }
                     }
                     return
@@ -1502,7 +1503,7 @@ class CaptureManager: ObservableObject {
                 with: error,
                 shouldReturnToPicker: shouldReturnToPickerAfterCapture
             )
-            throw AutomationError(.internal, "Scrolling capture failed to start: \(error.localizedDescription)")
+            throw AutomationError(.internal, "Scrolling capture failed to start: \(CaptureError.automationMessage(error))")
         }
     }
 
@@ -1545,7 +1546,7 @@ class CaptureManager: ObservableObject {
             finishScrollingCapture(session: session, with: error, shouldReturnToPicker: false)
             isScreenshotCaptureInProgress = false
             notifyStoreReviewCaptureWorkBecameIdle()
-            throw AutomationError(.internal, "Scrolling capture failed: \(error.localizedDescription)")
+            throw AutomationError(.internal, "Scrolling capture failed: \(CaptureError.automationMessage(error))")
         }
     }
 
@@ -1635,7 +1636,8 @@ class CaptureManager: ObservableObject {
                 wasCancelled = false
             }
             if !wasCancelled {
-                SaveService.shared.showError("Scrolling capture failed: \(error.localizedDescription)")
+                let reason = (error as? PanoramaCaptureError)?.displayMessage ?? error.localizedDescription
+                SaveService.shared.showError(L10n.format("NoticeMacScrollingFailed", reason))
             }
             if shouldReturnToPicker,
                CaptureSettings.shared.shouldShowCapturePickerAfterCapture(for: .screenshot) {
@@ -1647,7 +1649,7 @@ class CaptureManager: ObservableObject {
         guard let request else {
             isScreenshotCaptureInProgress = false
             notifyStoreReviewCaptureWorkBecameIdle()
-            SaveService.shared.showError("Scrolling capture failed: Screenshot output settings are unavailable.")
+            SaveService.shared.showError(L10n.text("NoticeScrollingSettingsUnavailable"))
             if shouldReturnToPicker,
                CaptureSettings.shared.shouldShowCapturePickerAfterCapture(for: .screenshot) {
                 showScreenshotPicker()
@@ -1670,7 +1672,7 @@ class CaptureManager: ObservableObject {
                     reopenPickerAfterClose: shouldReturnToPicker
                 )
             } catch {
-                SaveService.shared.showError("Scrolling capture failed: \(error.localizedDescription)")
+                SaveService.shared.showError(L10n.format("NoticeMacScrollingFailed", error.localizedDescription))
             }
             if !didPresentEditor {
                 if shouldReturnToPicker,
@@ -1977,25 +1979,24 @@ class CaptureManager: ObservableObject {
         requiresSave: Bool,
         requiresEditor: Bool
     ) -> ScreenshotMemoryRecoveryAction {
-        let problem = "The screenshot could not be prepared."
+        let problem = L10n.text("CaptureFeedbackPrepareFailed")
         AccessibilityAnnouncementService.shared.announceError(problem)
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = problem
-        var detail = "The screenshot is still available in memory.\n\(error)"
+        var detail = L10n.format("CaptureFeedbackInMemory", error)
         if copied {
-            detail += "\n\nThe screenshot was copied to the clipboard."
-            if requiresSave || requiresEditor {
-                detail += " Retry or save it to complete the remaining output."
-            }
+            detail += "\n\n" + (requiresSave || requiresEditor
+                ? L10n.text("CaptureFeedbackCopiedRetry")
+                : L10n.text("CaptureFeedbackCopied"))
         } else if requiresEditor {
-            detail += "\n\nRetry or save the screenshot to open it in the editor."
+            detail += "\n\n" + L10n.text("CaptureFeedbackRetryToOpen")
         }
         alert.informativeText = detail
-        _ = alert.addButton(withTitle: "Retry")
-        _ = alert.addButton(withTitle: "Copy")
-        _ = alert.addButton(withTitle: "Save As…")
-        _ = alert.addButton(withTitle: "Discard Screenshot")
+        _ = alert.addButton(withTitle: L10n.text("TrimRetry"))
+        _ = alert.addButton(withTitle: L10n.text("NoticeCopy"))
+        _ = alert.addButton(withTitle: L10n.text("NoticeSaveAsMac"))
+        _ = alert.addButton(withTitle: L10n.text("EditorDiscardCapture"))
         let response = alert.runModal()
         switch response {
         case .alertFirstButtonReturn:
@@ -2027,25 +2028,27 @@ class CaptureManager: ObservableObject {
         willOpenEditor: Bool = false
     ) -> ScreenshotRecoveryAction {
         let problem = forEditor
-            ? "The screenshot editor could not be opened."
-            : "The screenshot could not be copied to the clipboard."
+            ? L10n.text("CaptureFeedbackEditorFailed")
+            : L10n.text("CaptureFeedbackClipboardFailed")
         AccessibilityAnnouncementService.shared.announceError(problem)
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = problem
         var detail = isTemporary
-            ? "Retry, save a permanent copy, keep for recovery, or discard the temporary image at:\n\(sourceURL.path)"
-            : "Retry, save another copy, or keep the screenshot already saved at:\n\(sourceURL.path)"
+            ? L10n.format("CaptureFeedbackTemporaryOptions", sourceURL.path)
+            : L10n.format("CaptureFeedbackSavedOptions", sourceURL.path)
         if willOpenEditor {
-            detail += "\n\nThe editor will still open unless you discard the screenshot."
+            detail += "\n\n" + L10n.text("CaptureFeedbackEditorWillOpen")
         }
         alert.informativeText = detail
-        _ = alert.addButton(withTitle: forEditor ? "Retry Editor" : "Retry Copy")
-        _ = alert.addButton(withTitle: "Save As…")
-        let keepButton = alert.addButton(withTitle: isTemporary ? "Keep for Recovery" : "Keep Saved Screenshot")
+        _ = alert.addButton(withTitle: forEditor
+            ? L10n.text("CaptureFeedbackRetryEditor") : L10n.text("CaptureFeedbackRetryCopy"))
+        _ = alert.addButton(withTitle: L10n.text("NoticeSaveAsMac"))
+        let keepButton = alert.addButton(withTitle: isTemporary
+            ? L10n.text("CaptureFeedbackKeepRecovery") : L10n.text("CaptureFeedbackKeepSaved"))
         keepButton.keyEquivalent = "\u{1b}"
         if isTemporary {
-            _ = alert.addButton(withTitle: "Discard Screenshot")
+            _ = alert.addButton(withTitle: L10n.text("EditorDiscardCapture"))
         }
         switch alert.runModal() {
         case .alertFirstButtonReturn:
@@ -2067,7 +2070,7 @@ class CaptureManager: ObservableObject {
             try temporaryFile.keepForRecovery()
             return true
         } catch {
-            SaveService.shared.showError("Could not keep the screenshot for recovery: \(error.localizedDescription)")
+            SaveService.shared.showError(L10n.format("CaptureFeedbackKeepFailed", error.localizedDescription))
             return false
         }
     }
@@ -2078,18 +2081,18 @@ class CaptureManager: ObservableObject {
             try temporaryFile.discardExplicitly()
             return true
         } catch {
-            SaveService.shared.showError("Could not discard the temporary screenshot: \(error.localizedDescription)")
+            SaveService.shared.showError(L10n.format("CaptureFeedbackDiscardFailed", error.localizedDescription))
             return false
         }
     }
 
     private func chooseScreenshotRecoveryDestination(
-        format: ImageFormat, message: String = "Choose where to save the recovered screenshot."
+        format: ImageFormat, message: String = L10n.text("CaptureFeedbackChooseRecovery")
     ) -> URL? {
         let panel = NSSavePanel()
-        panel.title = "Save screenshot"
+        panel.title = L10n.text("CaptureFeedbackSaveScreenshot")
         panel.message = message
-        panel.nameFieldLabel = "Name"
+        panel.nameFieldLabel = L10n.text("EditorFilename")
         panel.canCreateDirectories = true
         panel.allowedContentTypes = [format.utType]
         panel.directoryURL = SaveService.shared.outputDirectoryURL(for: .screenshot)
@@ -2102,7 +2105,7 @@ class CaptureManager: ObservableObject {
             destination.appendPathExtension(format.rawValue)
         }
         guard TinyClipsTemporaryFiles.canSaveScreenshotPermanently(at: destination) else {
-            SaveService.shared.showError("Choose a location outside the temporary screenshot folder.")
+            SaveService.shared.showError(L10n.text("NoticeChoosePermanentFolder"))
             return nil
         }
         return destination
@@ -2119,7 +2122,7 @@ class CaptureManager: ObservableObject {
             SaveService.shared.handleSavedFile(url: destination, type: .screenshot, copyToClipboard: false)
             return destination
         } catch {
-            SaveService.shared.showError("Could not save the screenshot: \(error.localizedDescription)")
+            SaveService.shared.showError(L10n.format("NoticeSaveScreenshotFailed", error.localizedDescription))
             return nil
         }
     }
@@ -2139,7 +2142,7 @@ class CaptureManager: ObservableObject {
             SaveService.shared.handleSavedFile(url: url, type: .screenshot, copyToClipboard: false)
             return url
         } catch {
-            SaveService.shared.showError("Could not save the screenshot: \(error.localizedDescription)")
+            SaveService.shared.showError(L10n.format("NoticeSaveScreenshotFailed", error.localizedDescription))
             return nil
         }
     }
@@ -2306,7 +2309,7 @@ class CaptureManager: ObservableObject {
             // Focus the auto-opened editor if it still exists; otherwise open the preview's source.
             if ScreenshotEditorRegistry.shared.focusEditor(for: sourceURL) { return }
             guard FileManager.default.fileExists(atPath: url.path) else {
-                SaveService.shared.showError("The screenshot file is no longer available.")
+                SaveService.shared.showError(L10n.text("NoticeScreenshotUnavailable"))
                 return
             }
             self.showScreenshotEditor(
@@ -2320,7 +2323,7 @@ class CaptureManager: ObservableObject {
             )
         }, saveOrShow: { [weak self] in
             guard FileManager.default.fileExists(atPath: url.path) else {
-                SaveService.shared.showError("The screenshot file is no longer available.")
+                SaveService.shared.showError(L10n.text("NoticeScreenshotUnavailable"))
                 return false
             }
             if lease == nil {
@@ -2328,17 +2331,17 @@ class CaptureManager: ObservableObject {
                 return true
             }
             guard let destination = self?.chooseScreenshotRecoveryDestination(
-                format: format, message: "Choose where to save a copy of the screenshot."
+                format: format, message: L10n.text("CaptureFeedbackChooseCopy")
             ) else { return false }
             guard UTType(filenameExtension: destination.pathExtension.lowercased()) == format.utType else {
-                SaveService.shared.showError("Choose a file name with the \(format.rawValue) extension.")
+                SaveService.shared.showError(L10n.format("CaptureFeedbackChooseExtension", format.rawValue))
                 return false
             }
             do {
                 try Data(contentsOf: url, options: .mappedIfSafe).write(to: destination, options: .atomic)
                 return true
             } catch {
-                SaveService.shared.showError("Could not save the screenshot: \(error.localizedDescription)")
+                SaveService.shared.showError(L10n.format("NoticeSaveScreenshotFailed", error.localizedDescription))
                 return false
             }
         })
@@ -2418,7 +2421,7 @@ class CaptureManager: ObservableObject {
             recover: {
                 temporaryFile?.discard()
                 guard let frame, let image = frame.image else {
-                    SaveService.shared.showError("The screenshot is no longer available for recovery.")
+                    SaveService.shared.showError(L10n.text("CaptureFeedbackRecoveryUnavailable"))
                     return .finished
                 }
                 return recoverScreenshotInMemory(
@@ -2447,20 +2450,20 @@ class CaptureManager: ObservableObject {
         while FileManager.default.fileExists(atPath: temporaryFile.url.path) {
             do {
                 try temporaryFile.keepForRecovery()
-                let message = "The unsaved screenshot was kept for recovery at \(temporaryFile.url.path)."
+                let message = L10n.format("NoticeScreenshotKept", temporaryFile.url.path)
                 AccessibilityAnnouncementService.shared.announce(message, priority: .high)
                 SaveService.shared.showNotice(message)
                 return
             } catch {
-                let problem = "The unsaved screenshot could not be kept for recovery."
+                let problem = L10n.text("CaptureFeedbackRecoveryFailed")
                 AccessibilityAnnouncementService.shared.announceError(problem)
                 let alert = NSAlert()
                 alert.alertStyle = .warning
                 alert.messageText = problem
-                alert.informativeText = "\(error.localizedDescription)\n\nRetry, save a permanent copy, or discard the screenshot."
-                _ = alert.addButton(withTitle: "Retry")
-                _ = alert.addButton(withTitle: "Save As…")
-                _ = alert.addButton(withTitle: "Discard Screenshot")
+                alert.informativeText = L10n.format("CaptureFeedbackRecoveryOptions", error.localizedDescription)
+                _ = alert.addButton(withTitle: L10n.text("TrimRetry"))
+                _ = alert.addButton(withTitle: L10n.text("NoticeSaveAsMac"))
+                _ = alert.addButton(withTitle: L10n.text("EditorDiscardCapture"))
                 switch alert.runModal() {
                 case .alertSecondButtonReturn:
                     if saveScreenshotRecoveryCopy(sourceURL: temporaryFile.url, format: format) != nil {
@@ -2474,7 +2477,7 @@ class CaptureManager: ObservableObject {
                 }
             }
         }
-        SaveService.shared.showError("The screenshot is no longer available for recovery.")
+        SaveService.shared.showError(L10n.text("CaptureFeedbackRecoveryUnavailable"))
     }
 
     private func copyScreenshotOutput(from url: URL, frame: ScreenshotRecoveryFrame?) -> Bool {
@@ -2565,8 +2568,8 @@ class CaptureManager: ObservableObject {
                 }
             case .failure(let error):
                 SaveService.shared.showError(templateID == nil
-                    ? "Tiny Clips couldn't create the plan. \(error.localizedDescription)"
-                    : "Tiny Clips couldn't start a plan from this template. \(error.localizedDescription)")
+                    ? L10n.format("CaptureFeedbackPlanFailed", error.localizedDescription)
+                    : L10n.format("CaptureFeedbackTemplateFailed", error.localizedDescription))
             }
         }
     }
@@ -2576,7 +2579,7 @@ class CaptureManager: ObservableObject {
     /// script feeds the teleprompter, and its device choices apply to this recording only.
     func recordStudioSegment(_ segment: StudioSegmentRecordingRequest? = nil) async throws -> StudioProject? {
         guard !isAnyCaptureInProgress, !isCaptureWorkActive else {
-            throw StudioEditorInputError("Finish the current capture before recording another segment.")
+            throw StudioEditorInputError(L10n.text("CaptureFeedbackSegmentBusy"))
         }
         return try await withCheckedThrowingContinuation { continuation in
             studioSegmentReceiver = .editor(continuation)
@@ -2591,7 +2594,7 @@ class CaptureManager: ObservableObject {
     /// the file. It needs no screen target and no Screen Recording permission.
     func recordStudioCameraTake(_ request: StudioSegmentRecordingRequest) async throws -> URL? {
         guard !isAnyCaptureInProgress, !isCaptureWorkActive else {
-            throw StudioEditorInputError("Finish the current capture before recording another segment.")
+            throw StudioEditorInputError(L10n.text("CaptureFeedbackSegmentBusy"))
         }
         let session = CameraTakeSession(request: request)
         cameraTakeSession = session
@@ -2601,9 +2604,9 @@ class CaptureManager: ObservableObject {
 
     private static func automationRecordingFailure(_ error: Error) -> AutomationError {
         if case CaptureError.windowUnavailable = error {
-            return AutomationError(.notFound, error.localizedDescription)
+            return AutomationError(.notFound, CaptureError.automationMessage(error))
         }
-        return error as? AutomationError ?? AutomationError(.internal, error.localizedDescription)
+        return error as? AutomationError ?? AutomationError(.internal, CaptureError.automationMessage(error))
     }
 
     private func finishStudioSegment(_ result: Result<StudioProject?, Error>) {
@@ -2632,15 +2635,15 @@ class CaptureManager: ObservableObject {
         Task {
             defer { isCapturePreparationInProgress = false }
             guard await prepareForNewCaptureRequest() else {
-                finishStudioSegment(.failure(StudioEditorInputError("Finish the current capture and try again.")))
+                finishStudioSegment(.failure(StudioEditorInputError(L10n.text("CaptureFeedbackCaptureBusy"))))
                 return
             }
             guard await PermissionManager.shared.checkPermission() else {
-                finishStudioSegment(.failure(StudioEditorInputError("Allow Screen Recording in System Settings, then try again.")))
+                finishStudioSegment(.failure(StudioEditorInputError(L10n.text("NoticeEnableScreenRecording"))))
                 return
             }
             guard !isOCRInFlight else {
-                finishStudioSegment(.failure(StudioEditorInputError("Finish the current text capture and try again.")))
+                finishStudioSegment(.failure(StudioEditorInputError(L10n.text("CaptureFeedbackTextBusy"))))
                 return
             }
             let settings = CaptureSettings.shared
@@ -2860,14 +2863,14 @@ class CaptureManager: ObservableObject {
                 } catch {
                     if automationDevices != nil {
                         self.automationRecordingError = error as? AutomationError
-                            ?? AutomationError(.internal, error.localizedDescription)
+                            ?? AutomationError(.internal, CaptureError.automationMessage(error))
                     }
                     self.activeRecordingWasStartedByAutomation = false
                     self.applyRecordingTrigger(.abandon)
                     if self.studioSegmentReceiver != nil {
                         self.finishStudioSegment(.failure(error))
                     } else {
-                        SaveService.shared.showError("Video recording could not start: \(error.localizedDescription)")
+                        SaveService.shared.showError(L10n.format("NoticeVideoStartFailed", error.localizedDescription))
                     }
                     // Nothing is being recorded, so the outline of the region must not stay up.
                     self.dismissRegionIndicator()
@@ -2937,10 +2940,14 @@ class CaptureManager: ObservableObject {
                             if automationDevices != nil {
                                 captureManager.automationRecordingError = AutomationError(.internal, message)
                             }
-                            if captureManager.studioSegmentReceiver != nil {
-                                captureManager.studioSegmentInputError = StudioEditorInputError("The microphone recording failed: \(message)")
+                            if let receiver = captureManager.studioSegmentReceiver {
+                                captureManager.studioSegmentInputError = StudioEditorInputError(
+                                    receiver.isAutomation
+                                        ? "The microphone recording failed: \(message)"
+                                        : L10n.format("NoticeMicrophoneRecordingFailed", message)
+                                )
                             }
-                            SaveService.shared.showRecordingError("Microphone error: \(message)")
+                            SaveService.shared.showRecordingError(L10n.format("NoticeMicrophoneError", message))
                         }
                     }
                     recorder.onVideoCodecFallback = { [weak captureManager] message in
@@ -2959,10 +2966,12 @@ class CaptureManager: ObservableObject {
                             guard let captureManager, captureManager.activeRecordingSessionID == sessionID else { return }
                             if let receiver = captureManager.studioSegmentReceiver {
                                 captureManager.studioSegmentInputError = StudioEditorInputError(
-                                    receiver.isAutomation ? "The camera recording failed." : "The camera recording failed: \(message)"
+                                    receiver.isAutomation
+                                        ? "The camera recording failed."
+                                        : L10n.format("NoticeCameraRecordingFailed", message)
                                 )
                             }
-                            SaveService.shared.showRecordingError("Webcam error: \(message)")
+                            SaveService.shared.showRecordingError(L10n.format("NoticeWebcamError", message))
                         }
                     }
                     webcamRecorder.onVideoCodecFallback = { [weak captureManager] message in
@@ -3001,7 +3010,7 @@ class CaptureManager: ObservableObject {
                            return recorder?.currentTimelineTimeIfStarted()?.seconds
                        }) == true)
                     if recordShortcuts, studioCoordinator != nil, !captureShortcuts {
-                        SaveService.shared.showNotice("Shortcut capture is unavailable. The Studio recording will continue.")
+                        SaveService.shared.showNotice(L10n.text("CaptureFeedbackShortcutUnavailable"))
                     }
                     self.recordingMicrophoneEnabled = false
                     self.recordingSystemAudioEnabled = false
@@ -3084,12 +3093,12 @@ class CaptureManager: ObservableObject {
                             self.webcamPositionEvents = []
                             if automationDevices != nil {
                                 self.automationRecordingError = error as? AutomationError
-                                    ?? AutomationError(.internal, error.localizedDescription)
+                                    ?? AutomationError(.internal, CaptureError.automationMessage(error))
                             }
                             if self.studioSegmentReceiver != nil {
                                 self.studioSegmentInputError = error
                             }
-                            SaveService.shared.showError("Webcam recording was not started: \(error.localizedDescription). Screen recording will continue without webcam.")
+                            SaveService.shared.showError(L10n.format("NoticeWebcamStartFailed", error.localizedDescription))
                         }
                     }
 
@@ -3129,7 +3138,7 @@ class CaptureManager: ObservableObject {
                     if self.studioSegmentReceiver != nil {
                         self.finishStudioSegment(.failure(error))
                     } else {
-                        SaveService.shared.showError("Video recording failed: \(error.localizedDescription)")
+                        SaveService.shared.showError(L10n.format("NoticeVideoFailed", error.localizedDescription))
                     }
                 }
             }
@@ -3230,10 +3239,7 @@ class CaptureManager: ObservableObject {
                     self.startGifLimitUpdates(for: writer)
                     if let plan = writer.activePlan {
                         AccessibilityAnnouncementService.shared.announce(
-                            plan.isPreset
-                                ? "Recording \(GifTakeText.spokenSeconds(plan.limitSeconds)) GIF."
-                                : "Recording GIF. Up to \(GifTakeText.spokenSeconds(plan.limitSeconds)).",
-                            priority: .medium
+                            Self.gifStartAnnouncement(for: plan), priority: .medium
                         )
                     }
                     self.debugRecordingLifecycle("GIF session \(sessionID) started")
@@ -3261,9 +3267,10 @@ class CaptureManager: ObservableObject {
                     self.stopGifLimitUpdates()
                     self.debugRecordingLifecycle("GIF session failed to start: \(error.localizedDescription)")
                     if let takeError = error as? GifTakeError, case .capacity(let message) = takeError {
-                        SaveService.shared.showError("GIF didn't start. \(message)")
+                        let reason = duration == .manual ? L10n.text("RecoveryUIGIFAreaTooLarge") : message
+                        SaveService.shared.showError(L10n.format("NoticeMacGIFStartFailed", reason))
                     } else {
-                        SaveService.shared.showError("GIF recording failed: \(error.localizedDescription)")
+                        SaveService.shared.showError(L10n.format("NoticeMacGIFFailed", error.localizedDescription))
                     }
                 }
             }
@@ -3294,6 +3301,14 @@ class CaptureManager: ObservableObject {
         stopRecording()
     }
 
+    private static func gifStartAnnouncement(for plan: GifTakePlan) -> String {
+        let seconds = Int(plan.limitSeconds.rounded(.down))
+        if plan.isPreset { return L10n.format("CaptureFeedbackGIFPreset", seconds) }
+        if seconds < 1 { return L10n.text("CaptureFeedbackGIFSubsecond") }
+        if seconds == 1 { return L10n.text("CaptureFeedbackGIFOneSecond") }
+        return L10n.format("CaptureFeedbackGIFManual", seconds)
+    }
+
     private func startGifLimitUpdates(for writer: GifWriter) {
         stopGifLimitUpdates()
         updateGifRemaining(for: writer)
@@ -3322,7 +3337,7 @@ class CaptureManager: ObservableObject {
         if !gifLimitWarningAnnounced, !isRecordingPaused, plan.limitSeconds > 3, remaining <= 3, remaining > 0 {
             gifLimitWarningAnnounced = true
             AccessibilityAnnouncementService.shared.announce(
-                plan.isPreset ? "3 seconds left." : "3 seconds to GIF limit.",
+                plan.isPreset ? L10n.text("CaptureFeedbackGIFRemaining") : L10n.text("CaptureFeedbackGIFLimit"),
                 priority: .medium
             )
         }
@@ -3357,10 +3372,12 @@ class CaptureManager: ObservableObject {
         dismissStopPanel()
         dismissTeleprompter()
         resetRecordingAudioStatus()
-        if studioSegmentReceiver != nil, studioSegmentInputError == nil,
+        if let receiver = studioSegmentReceiver, studioSegmentInputError == nil,
            case .video(_, _, _, _, let webcam, _, _, _, _, _) = activeRecordingRequest,
            webcam.enabled && webcamRecorder == nil {
-            studioSegmentInputError = StudioEditorInputError("Recording stopped before the camera was ready.")
+            studioSegmentInputError = StudioEditorInputError(receiver.isAutomation
+                ? "Recording stopped before the camera was ready."
+                : L10n.text("CaptureFeedbackCameraNotReady"))
         }
         studioRecordingCoordinator?.stopShortcutCapture()
         activeRecordingRequest = nil
@@ -3450,17 +3467,17 @@ class CaptureManager: ObservableObject {
         guard isRecording, canMarkRecordingMoments, !isStoppingRecording else { return }
         let announcer = AccessibilityAnnouncementService.shared
         guard !isRecordingPaused else {
-            announcer.announce("Recording is paused. Moment not marked.", priority: .medium)
+            announcer.announce(L10n.text("CaptureFeedbackMarkPaused"), priority: .medium)
             return
         }
         guard let seconds = videoRecorder?.currentPlayableTime()?.seconds,
               seconds.isFinite, seconds >= 0 else {
-            announcer.announce("Recording has not started yet. Moment not marked.", priority: .medium)
+            announcer.announce(L10n.text("CaptureFeedbackMarkNotStarted"), priority: .medium)
             return
         }
         recordingMoments.append(seconds)
         announcer.announce(
-            "Moment \(recordingMoments.count) marked at \(VideoTrimRange.formatTime(seconds)).",
+            L10n.format("CaptureFeedbackMomentMarked", recordingMoments.count, VideoTrimRange.formatTime(seconds)),
             priority: .medium
         )
     }
@@ -3643,13 +3660,13 @@ class CaptureManager: ObservableObject {
 
         if shouldShowProcessingIndicator {
             showProcessingIndicator()
-            updateProcessingMessage("Processing...")
-            updateProcessingProgress(0.05, status: "Preparing export...")
+            updateProcessingMessage(L10n.text("CaptureFeedbackProcessing"))
+            updateProcessingProgress(0.05, status: L10n.text("CaptureFeedbackPreparingExport"))
         }
         if let gifWriterAtStop, let reason = gifWriterAtStop.endReason {
             let duration = gifWriterAtStop.activePlan?.duration ?? .manual
             updateProcessingMessage(GifTakeText.finishingTitle(reason: reason, duration: duration))
-            updateProcessingProgress(0.05, status: "Finishing GIF")
+            updateProcessingProgress(0.05, status: L10n.text("CaptureFeedbackFinishingGIF"))
             processingIndicatorMinimumVisibleDuration = 1.5
             AccessibilityAnnouncementService.shared.announce(
                 GifTakeText.finishingAnnouncement(reason: reason, duration: duration),
@@ -3682,10 +3699,12 @@ class CaptureManager: ObservableObject {
         var completedStudioProject: StudioProject?
         var segmentError = studioSegmentInputError
         if let streamFailureMessage {
-            segmentError = StudioEditorInputError("Screen capture stopped unexpectedly. Check Screen Recording permission and try again. \(streamFailureMessage)")
+            segmentError = StudioEditorInputError(isAutomationSegment
+                ? "Screen capture stopped unexpectedly. Check Screen Recording permission and try again. \(streamFailureMessage)"
+                : L10n.format("NoticeCheckScreenRecording", streamFailureMessage))
         } else if let writerFailureMessage {
             segmentError = RecordingStopPresentation.segmentSaveError(
-                StudioEditorInputError("The recording stopped because its file could not be written. \(writerFailureMessage)"),
+                StudioEditorInputError(L10n.format("CaptureFeedbackWriterFailure", writerFailureMessage)),
                 forAutomation: isAutomationSegment, stoppedByWriter: true
             )
         }
@@ -3706,7 +3725,7 @@ class CaptureManager: ObservableObject {
             do {
                 savedWebcamURL = try await recorder.stop()
             } catch {
-                alertsAfterRecordersStop.append("Webcam save failed: \(error.localizedDescription). Continuing with screen-only export.")
+                alertsAfterRecordersStop.append(L10n.format("CaptureFeedbackWebcamExportFailed", error.localizedDescription))
             }
 
             if webcamRecorder === recorder {
@@ -3718,7 +3737,7 @@ class CaptureManager: ObservableObject {
 
         if let recorder = videoRecorderAtStop {
             do {
-                updateProcessingProgress(0.15, status: "Exporting video...")
+                updateProcessingProgress(0.15, status: L10n.text("CaptureFeedbackExportingVideo"))
                 // A still screen can stop producing frames well before the microphone stops.
                 // Compare with elapsed, unpaused capture time, not the last video frame.
                 let recordingDuration = recorder.isMicrophoneCaptureActive ? recorder.currentTimelineTime().seconds : 0
@@ -3741,7 +3760,8 @@ class CaptureManager: ObservableObject {
                 }
                 updateProcessingProgress(
                     0.55,
-                    status: studioCoordinatorAtStop == nil ? "Applying overlays..." : "Saving Studio project..."
+                    status: studioCoordinatorAtStop == nil
+                        ? L10n.text("CaptureFeedbackOverlays") : L10n.text("CaptureFeedbackSavingStudio")
                 )
             } catch {
                 if let unfinished = error as? UnfinishedRecordingError {
@@ -3803,14 +3823,14 @@ class CaptureManager: ObservableObject {
                             let normalized = min(max(overlayProgress, 0), 1)
                             let mapped = 0.55 + (normalized * 0.29)
                             Task { @MainActor in
-                                self.updateProcessingProgress(mapped, status: "Applying overlays...")
+                                self.updateProcessingProgress(mapped, status: L10n.text("CaptureFeedbackOverlays"))
                             }
                         }
                     )
-                    updateProcessingProgress(0.85, status: "Finalizing...")
+                    updateProcessingProgress(0.85, status: L10n.text("CaptureFeedbackFinalizing"))
                 } catch {
                     try? FileManager.default.removeItem(at: overlayOutputURL)
-                    alertsAfterRecordersStop.append("Mouse click overlay failed for video: \(error.localizedDescription)")
+                    alertsAfterRecordersStop.append(L10n.format("CaptureFeedbackVideoClicksFailed", error.localizedDescription))
                 }
             }
 
@@ -3865,8 +3885,10 @@ class CaptureManager: ObservableObject {
                                 let mapped = 0.85 + (normalized * 0.1)
                                 Task { @MainActor in
                                     let status = showBrandingOverlay
-                                        ? (webcamOverlayOptions == nil ? "Applying branding..." : "Applying branding + webcam...")
-                                        : "Applying webcam overlay..."
+                                        ? (webcamOverlayOptions == nil
+                                            ? L10n.text("CaptureFeedbackBranding")
+                                            : L10n.text("CaptureFeedbackBrandingWebcam"))
+                                        : L10n.text("CaptureFeedbackWebcamOverlay")
                                     self.updateProcessingProgress(mapped, status: status)
                                 }
                             }
@@ -3875,25 +3897,25 @@ class CaptureManager: ObservableObject {
                         if let leadingTrim = webcamOverlayOptions?.leadingTrim.seconds {
                             recordingMoments = RecordingMoments.rebased(recordingMoments, leadingTrim: leadingTrim)
                         }
-                        updateProcessingProgress(0.95, status: "Finalizing...")
+                        updateProcessingProgress(0.95, status: L10n.text("CaptureFeedbackFinalizing"))
                     } catch {
                         try? FileManager.default.removeItem(at: brandingOutputURL)
-                        alertsAfterRecordersStop.append("Video compositing failed: \(error.localizedDescription)")
+                        alertsAfterRecordersStop.append(L10n.format("CaptureFeedbackCompositingFailed", error.localizedDescription))
                     }
                 }
 
                 // The passes above mix the sounds as they export. A recording that went through
                 // neither is still the recorder's own file, with a track for each sound.
                 if let recordedURL = savedVideoURL {
-                    updateProcessingProgress(0.97, status: "Finalizing...")
+                    updateProcessingProgress(0.97, status: L10n.text("CaptureFeedbackFinalizing"))
                     if await Self.mixDownAudioOffMain(at: recordedURL) == .failed {
-                        alertsAfterRecordersStop.append("The system audio and microphone could not be combined into one audio track. The recording was kept with two audio tracks, so some players may play it without the microphone.")
+                        alertsAfterRecordersStop.append(L10n.text("CaptureFeedbackAudioMixFailed"))
                     }
                 }
             }
 
             if studioCoordinatorAtStop == nil, savedVideoURL != nil {
-                updateProcessingProgress(1.0, status: "Done")
+                updateProcessingProgress(1.0, status: L10n.text("TrimDone"))
             }
             if videoRecorder === recorder {
                 videoRecorder = nil
@@ -3909,9 +3931,9 @@ class CaptureManager: ObservableObject {
                 if isStudioSegment {
                     segmentError = StudioEditorInputError(isAutomationSegment
                         ? "The camera recording could not be saved."
-                        : "The camera recording could not be saved: \(error.localizedDescription)")
+                        : L10n.format("CaptureFeedbackCameraSaveFailed", error.localizedDescription))
                 } else {
-                    alertsAfterRecordersStop.append("Webcam save failed: \(error.localizedDescription). The Studio project will have the screen only.")
+                    alertsAfterRecordersStop.append(L10n.format("CaptureFeedbackStudioWebcamFailed", error.localizedDescription))
                 }
             }
 
@@ -3927,7 +3949,7 @@ class CaptureManager: ObservableObject {
         if let studioCoordinatorAtStop {
             if let studioScreenURL = savedVideoURL {
                 do {
-                    updateProcessingProgress(0.75, status: "Saving Studio project...")
+                    updateProcessingProgress(0.75, status: L10n.text("CaptureFeedbackSavingStudio"))
                     completedStudioProject = try await studioCoordinatorAtStop.completeRecording(
                         screenURL: studioScreenURL,
                         cameraURL: savedWebcamURL,
@@ -3947,13 +3969,16 @@ class CaptureManager: ObservableObject {
                     // The caller needs the native take, never a flattened substitute. Preserve the
                     // separate recordings in place if a project or its event file could not be saved.
                     keepingStudioScreen = true
-                    let recovery: String
                     if case .editor = studioSegmentReceiver {
-                        recovery = "The source recordings are kept for a day at \(studioCoordinatorAtStop.paths.projectDirectory.path)."
+                        segmentError = StudioEditorInputError(L10n.format(
+                            "CaptureFeedbackStudioRecordingFailed", error.localizedDescription,
+                            studioCoordinatorAtStop.paths.projectDirectory.path
+                        ))
                     } else {
-                        recovery = "The source recordings are kept in Studio storage for a day."
+                        segmentError = StudioEditorInputError(
+                            "The Studio recording could not be saved: \(CaptureError.automationMessage(error)) The source recordings are kept in Studio storage for a day."
+                        )
                     }
-                    segmentError = StudioEditorInputError("The Studio recording could not be saved: \(error.localizedDescription) \(recovery)")
                     savedVideoURL = nil
                 } catch {
                     // Rescue the two recordings independently before cleaning up the project.
@@ -3964,7 +3989,7 @@ class CaptureManager: ObservableObject {
                     do {
                         try FileManager.default.moveItem(at: studioScreenURL, to: rescueURL)
                         savedVideoURL = rescueURL
-                        alertsAfterRecordersStop.append("The Studio project could not be saved, so the recording was kept as a regular video. \(error.localizedDescription)")
+                        alertsAfterRecordersStop.append(L10n.format("CaptureFeedbackStudioVideoKept", error.localizedDescription))
                         if activeRecordingWasStartedByAutomation, automationRecordingError == nil {
                             automationRecordingError = AutomationError(
                                 .internal,
@@ -3974,7 +3999,9 @@ class CaptureManager: ObservableObject {
                     } catch {
                         savedVideoURL = nil
                         keepingStudioScreen = true
-                        alertsAfterRecordersStop.append("Studio project save failed: \(error.localizedDescription) The screen recording is still at \(studioScreenURL.path), where it is kept for a day.")
+                        alertsAfterRecordersStop.append(L10n.format(
+                            "CaptureFeedbackStudioScreenKept", error.localizedDescription, studioScreenURL.path
+                        ))
                         if activeRecordingWasStartedByAutomation {
                             automationRecordingError = AutomationError(
                                 .internal,
@@ -3985,7 +4012,7 @@ class CaptureManager: ObservableObject {
                 }
             }
             if completedStudioProject != nil {
-                updateProcessingProgress(1.0, status: "Done")
+                updateProcessingProgress(1.0, status: L10n.text("TrimDone"))
             }
             if studioRecordingCoordinator === studioCoordinatorAtStop {
                 studioRecordingCoordinator = nil
@@ -4062,11 +4089,11 @@ class CaptureManager: ObservableObject {
                     && settings.showGifTrimmer
                 let shouldSaveImmediately = streamFailureMessage != nil || !gifShowTrimmer || settings.saveImmediatelyGif
 
-                updateProcessingProgress(0.1, status: "Exporting GIF…")
+                updateProcessingProgress(0.1, status: L10n.text("CaptureFeedbackExportingGIF"))
 
                 if gifShowTrimmer {
                     var gifData = try await writer.stopAndReturnData()
-                    updateProcessingProgress(0.5, status: "Applying overlays…")
+                    updateProcessingProgress(0.5, status: L10n.text("CaptureFeedbackOverlays"))
 
                     if let capturedMouseClickData,
                        capturedMouseClickData.type == .gif,
@@ -4092,7 +4119,8 @@ class CaptureManager: ObservableObject {
                         }
                     }
 
-                    updateProcessingProgress(0.8, status: shouldSaveImmediately ? "Saving…" : "Opening trimmer…")
+                    updateProcessingProgress(0.8, status: shouldSaveImmediately
+                        ? L10n.text("TrimSavingProgress") : L10n.text("CaptureFeedbackOpeningTrimmer"))
 
                     if shouldSaveImmediately {
                         let dataToWrite = gifData
@@ -4102,7 +4130,7 @@ class CaptureManager: ObservableObject {
                         SaveService.shared.handleSavedFile(url: url, type: .gif)
                     }
 
-                    updateProcessingProgress(1.0, status: "Done")
+                    updateProcessingProgress(1.0, status: L10n.text("TrimDone"))
                     CaptureAnalyticsStore.shared.recordCapture(.gif)
                     showGifTrimmer(
                         source: GifEditorSource(capture: gifData, suggestedName: url.lastPathComponent),
@@ -4120,7 +4148,7 @@ class CaptureManager: ObservableObject {
                         }
                     }
                     savedGifURL = url
-                    updateProcessingProgress(0.5, status: "Applying overlays…")
+                    updateProcessingProgress(0.5, status: L10n.text("CaptureFeedbackOverlays"))
 
                     if let capturedMouseClickData,
                        capturedMouseClickData.type == .gif,
@@ -4147,7 +4175,7 @@ class CaptureManager: ObservableObject {
                                 _ = try FileManager.default.replaceItemAt(url, withItemAt: tempURL)
                             }
                         } catch {
-                            alertsAfterRecordersStop.append("Mouse click overlay failed for GIF: \(error.localizedDescription)")
+                            alertsAfterRecordersStop.append(L10n.format("CaptureFeedbackGIFClicksFailed", error.localizedDescription))
                         }
                     }
 
@@ -4166,19 +4194,19 @@ class CaptureManager: ObservableObject {
                                 _ = try FileManager.default.replaceItemAt(url, withItemAt: tempURL)
                             }
                         } catch {
-                            alertsAfterRecordersStop.append("Branding overlay failed for GIF: \(error.localizedDescription)")
+                            alertsAfterRecordersStop.append(L10n.format("CaptureFeedbackGIFBrandingFailed", error.localizedDescription))
                         }
                     }
 
-                    updateProcessingProgress(0.9, status: "Finalizing…")
+                    updateProcessingProgress(0.9, status: L10n.text("CaptureFeedbackFinalizing"))
                     CaptureAnalyticsStore.shared.recordCapture(.gif)
                     SaveService.shared.handleSavedFile(url: url, type: .gif)
-                    updateProcessingProgress(1.0, status: "Done")
+                    updateProcessingProgress(1.0, status: L10n.text("TrimDone"))
                     completedCaptureWithoutEditor = .gif
                 }
             } catch {
                 if streamFailureMessage == nil {
-                    alertsAfterRecordersStop.append("GIF save failed: \(error.localizedDescription)")
+                    alertsAfterRecordersStop.append(L10n.format("CaptureFeedbackGIFSaveFailed", error.localizedDescription))
                 } else if let captureError = error as? CaptureError, case .noFrames = captureError {
                     noPartialFramesWereCaptured = true
                 } else {
@@ -4225,8 +4253,12 @@ class CaptureManager: ObservableObject {
                 automationStudioTake = (completedStudioProject.id, false)
             }
             if let segmentError {
-                let recovery = completedStudioProject == nil ? "" : " The partial take is available in Studio drafts."
-                var reason = segmentError.localizedDescription + recovery
+                var reason = isAutomationSegment ? CaptureError.automationMessage(segmentError) : segmentError.localizedDescription
+                if completedStudioProject != nil {
+                    reason = isAutomationSegment
+                        ? "\(reason) The partial take is available in Studio drafts."
+                        : L10n.format("CaptureFeedbackPartialTake", reason)
+                }
                 if let keptUnfinishedRecording {
                     // An agent is told that the unfinished file was kept, but not its path.
                     let includesPath: Bool
@@ -4253,7 +4285,9 @@ class CaptureManager: ObservableObject {
                     finishStudioSegment(.failure(AutomationError(code, "\(error.localizedDescription) The recording was kept as a Studio draft.")))
                 }
             } else {
-                finishStudioSegment(.failure(StudioEditorInputError("No recording was saved. Check available disk space and try again.")))
+                finishStudioSegment(.failure(StudioEditorInputError(isAutomationSegment
+                    ? "No recording was saved. Check available disk space and try again."
+                    : L10n.text("CaptureFeedbackNoRecording"))))
             }
             return
         }
@@ -4270,20 +4304,20 @@ class CaptureManager: ObservableObject {
             let didSavePartialOutput = savedVideoURL != nil || savedGifURL != nil
             let partialOutputMessage: String
             if didSavePartialOutput {
-                partialOutputMessage = "A partial recording was saved."
+                partialOutputMessage = L10n.text("NoticePartialSaved")
             } else if let keptUnfinishedRecording {
-                partialOutputMessage = "The partial recording could not be finished. \(keptUnfinishedRecording.note(includingPath: true))"
+                partialOutputMessage = L10n.format("NoticePartialUnfinished", keptUnfinishedRecording.note(includingPath: true))
             } else if let partialOutputSaveError {
-                partialOutputMessage = "Tiny Clips could not save the partial recording: \(partialOutputSaveError)"
+                partialOutputMessage = L10n.format("NoticePartialSaveFailed", partialOutputSaveError)
             } else if recoveredWebcam != nil {
-                partialOutputMessage = "No partial screen recording could be saved."
+                partialOutputMessage = L10n.text("NoticeNoPartialScreen")
             } else if noPartialFramesWereCaptured {
-                partialOutputMessage = "No captured frames could be saved."
+                partialOutputMessage = L10n.text("NoticeNoFramesSaved")
             } else {
-                partialOutputMessage = "No partial recording could be saved."
+                partialOutputMessage = L10n.text("NoticeNoPartial")
             }
             alertsAfterRecordersStop.append(
-                "Screen capture stopped unexpectedly. \(partialOutputMessage) Check Screen Recording permission in System Settings, then start a new recording. Details: \(streamFailureMessage)"
+                L10n.format("NoticeUnexpectedStop", partialOutputMessage, streamFailureMessage)
             )
         }
 
@@ -4509,7 +4543,7 @@ class CaptureManager: ObservableObject {
                 SaveService.shared.handleSavedFile(
                     url: editedURL,
                     type: .video,
-                    detail: saveImmediately || result.savedTakeURL != nil ? "New copy. Original kept unchanged." : nil
+                    detail: saveImmediately || result.savedTakeURL != nil ? L10n.text("NoticeOriginalKept") : nil
                 )
                 if let takeURL = result.savedTakeURL {
                     RecentCaptureStore.shared.record(url: takeURL, type: .video)
@@ -4635,8 +4669,8 @@ class CaptureManager: ObservableObject {
                     // The GIF frame rate changed while the panel was open; choose again.
                     self.dismissStartPanel()
                     self.showStartPanel(
-                        gifNotice: capacity.unavailableReason(for: gifDuration)
-                            ?? "This GIF no longer fits. Choose another length."
+                        gifNotice: gifDuration == .manual ? L10n.text("RecoveryUIGIFAreaTooLarge") : capacity.unavailableReason(for: gifDuration)
+                            ?? L10n.text("CaptureFeedbackGIFLength")
                     )
                     return
                 }
@@ -4857,8 +4891,8 @@ class CaptureManager: ObservableObject {
     }
 
     private func showProcessingIndicator(
-        message: String = "Processing...",
-        status: String? = "Preparing export..."
+        message: String = L10n.text("CaptureFeedbackProcessing"),
+        status: String? = L10n.text("CaptureFeedbackPreparingExport")
     ) {
         guard processingIndicatorWindow == nil else { return }
         let window = ProcessingIndicatorWindow(message: message, status: status, progress: 0.0)
@@ -4896,7 +4930,7 @@ class CaptureManager: ObservableObject {
         }
 
         // Ensure users can see the bar reach completion before the panel closes.
-        updateProcessingProgress(1.0, status: "Done")
+        updateProcessingProgress(1.0, status: L10n.text("TrimDone"))
 
         let minimumVisibleDuration = processingIndicatorMinimumVisibleDuration
         processingIndicatorMinimumVisibleDuration = 0.35
@@ -5005,7 +5039,7 @@ class CaptureManager: ObservableObject {
         CaptureSettings.markWhatsNewSeen()
 
         let window = OnboardingWizardWindow(applyShortcut: { [weak self] binding, action in
-            guard let self else { return "The capture shortcut service is unavailable." }
+            guard let self else { return L10n.text("WelcomeShortcutUnavailable") }
             return self.applyCaptureHotKey(binding, for: action)
         }) { [weak self] completed in
             if completed {

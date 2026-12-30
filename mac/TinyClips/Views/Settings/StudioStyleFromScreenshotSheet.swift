@@ -12,12 +12,12 @@ struct StudioStyleFromScreenshotSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("New from screenshot style").font(.headline).accessibilityAddTraits(.isHeader)
+            Text(L10n.text("SavedStyleFromTitle")).font(.headline).accessibilityAddTraits(.isHeader)
             if catalog.looks.isEmpty {
-                Text("You have no screenshot styles yet. Create one in Styles, then come back.").settingsDescription()
+                Text(L10n.text("SavedStyleFromEmpty")).settingsDescription()
             } else {
-                Picker("Screenshot style", selection: $selection) {
-                    Text("Choose a style").tag(UUID?.none)
+                Picker(L10n.text("SavedStyleScreenshot"), selection: $selection) {
+                    Text(L10n.text("SavedStyleChoose")).tag(UUID?.none)
                     ForEach(catalog.looks) { Text($0.name).tag(UUID?.some($0.id)) }
                 }
                 if let result {
@@ -28,9 +28,9 @@ struct StudioStyleFromScreenshotSheet: View {
             }
             HStack {
                 Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
+                Button(L10n.text("StudioCancel"), role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("Continue") {
+                Button(L10n.text("StudioLabelContinue")) {
                     guard let result, let look else { return }
                     dismiss()
                     onContinue(result, look.name)
@@ -50,11 +50,11 @@ struct StudioStyleReportView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            group("Brought over exactly", report.exact)
-            group("Brought over approximately", report.approximate)
-            group("Skipped", report.skipped)
-            group("Not brought over", report.notBroughtOver,
-                  footer: "Studio styles carry colors, shape and caption looks, not these.")
+            group(L10n.text("SavedStyleReportExact"), report.exact)
+            group(L10n.text("SavedStyleReportApproximate"), report.approximate)
+            group(L10n.text("SavedStyleReportSkipped"), report.skipped)
+            group(L10n.text("SavedStyleReportExcluded"), report.notBroughtOver,
+                  footer: L10n.text("SavedStyleReportHelp"))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -65,11 +65,41 @@ struct StudioStyleReportView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 ForEach(keys, id: \.self) { key in
-                    Text("• " + StudioStyleReportText.text(key)).settingsDescription()
+                    Text("• " + reportText(key)).settingsDescription()
                 }
                 if let footer { Text(footer).settingsDescription() }
             }
             .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func reportText(_ key: StudioStyleFromScreenshot.Key) -> String {
+        switch key {
+        case .background: L10n.text("SavedStyleReportBackground")
+        case .aspect: L10n.text("SavedStyleAspect")
+        case .arrow: L10n.text("SavedStyleArrowColor")
+        case .line: L10n.text("SavedStyleLineColor")
+        case .pointer: L10n.text("SavedStyleReportPointer")
+        case .shape: L10n.text("SavedStyleReportShape")
+        case .callout: L10n.text("SavedStyleReportCallout")
+        case .text: L10n.text("SavedStyleReportText")
+        case .padding: L10n.text("SavedStyleReportPadding")
+        case .corners: L10n.text("SavedStyleReportCorners")
+        case .shadow: L10n.text("SavedStyleReportShadow")
+        case .backgroundNone: L10n.text("SavedStyleReportNoBackground")
+        case .backgroundKeep: L10n.text("SavedStyleReportKeep")
+        case .backgroundTranslucent: L10n.text("SavedStyleReportTransparent")
+        case .calloutNoBox: L10n.text("SavedStyleReportNoCallout")
+        case .textNoBox: L10n.text("SavedStyleReportNoBox")
+        case .strokeWidths: L10n.text("SavedStyleReportWidths")
+        case .outlines: L10n.text("SavedStyleReportOutlines")
+        case .fonts: L10n.text("SavedStyleReportFonts")
+        case .counters: L10n.text("SavedStyleReportCounters")
+        case .pointers: L10n.text("SavedStyleReportPointers")
+        case .pens: L10n.text("SavedStyleReportPens")
+        case .lens: L10n.text("SavedStyleReportLens")
+        case .emoji: L10n.text("EditorEmoji")
+        case .redaction: L10n.text("SavedStyleReportRedaction")
         }
     }
 }

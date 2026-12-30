@@ -7,9 +7,9 @@ enum GifTimingError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .noFrames: return "The GIF contains no frames."
-        case .misalignedFrames: return "The GIF frame timing does not match its images."
-        case .invalidRange: return "The selected GIF frame range is invalid."
+        case .noFrames: return L10n.text("RecoveryUIGIFNoFrames")
+        case .misalignedFrames: return L10n.text("RecoveryUIGIFMisalignedFrames")
+        case .invalidRange: return L10n.text("RecoveryUIGIFInvalidRange")
         }
     }
 }

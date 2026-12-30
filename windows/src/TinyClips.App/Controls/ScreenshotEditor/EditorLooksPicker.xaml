@@ -16,9 +16,8 @@
         x:Name="LooksButton"
         MaxWidth="320"
         AutomationProperties.AutomationId="EditorLooksButton"
-        AutomationProperties.Name="Styles, Default"
-        Style="{StaticResource EditorCommandDropDownButtonStyle}"
-        ToolTipService.ToolTip="Choose a style for the canvas and your next mark">
+        x:Uid="EditorStylePicker"
+        Style="{StaticResource EditorCommandDropDownButtonStyle}">
         <Grid ColumnSpacing="8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -27,26 +26,24 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <FontIcon FontSize="16" Glyph="&#xE790;" />
-            <TextBlock Grid.Column="1" VerticalAlignment="Center" FontWeight="SemiBold" Text="Styles" />
+            <TextBlock Grid.Column="1" VerticalAlignment="Center" FontWeight="SemiBold" x:Uid="EditorStyleTitle" />
             <TextBlock
                 x:Name="LookName"
                 Grid.Column="2"
                 VerticalAlignment="Center"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Text="Default"
                 TextTrimming="CharacterEllipsis" />
             <TextBlock
                 x:Name="LookModified"
                 Grid.Column="3"
                 VerticalAlignment="Center"
                 Style="{StaticResource CaptionTextBlockStyle}"
-                Text="Modified"
                 Visibility="Collapsed" />
         </Grid>
         <DropDownButton.Flyout>
             <Flyout x:Name="LooksFlyout" Opening="OnLooksOpening" Placement="BottomEdgeAlignedLeft">
                 <StackPanel Width="302" Spacing="10">
-                    <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Styles" />
+                    <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" x:Uid="EditorStyleTitle" />
                     <StackPanel Spacing="8">
                         <TextBlock x:Name="LookHint" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" />
                         <ScrollViewer MaxHeight="220" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
@@ -56,14 +53,13 @@
                             x:Name="RestyleButton"
                             HorizontalAlignment="Stretch"
                             AutomationProperties.AutomationId="EditorRestyleMarkup"
-                            Click="OnRestyleMarkup"
-                            Content="Restyle existing markup (0)" />
+                            Click="OnRestyleMarkup" />
                         <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
                         <Button
                             HorizontalAlignment="Stretch"
                             AutomationProperties.AutomationId="EditorManageStyles"
                             Click="OnManageStyles"
-                            Content="Manage styles…" />
+                            x:Uid="EditorManageButton" />
                     </StackPanel>
                     <TextBlock
                         x:Name="LookError"

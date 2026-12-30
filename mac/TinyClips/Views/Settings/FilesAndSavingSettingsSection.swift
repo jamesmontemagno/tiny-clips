@@ -13,114 +13,124 @@ struct FilesAndSavingSettingsSection: View {
     @AppStorage(CaptureSettings.warnAboutCloudSyncedFoldersKey) private var warnAboutCloudSyncedFolders = true
 
     var body: some View {
-        SettingsFormSection("Save Location", icon: "folder") {
+        SettingsFormSection(L10n.text("ExtraPrefSaveLocation"), searchID: "ExtraPrefSaveLocation", icon: "folder") {
             SettingsToggleRow(
-                title: "Use default folders",
-                description: "Screenshots go to Pictures/TinyClips. Videos and GIFs go to Movies/TinyClips; Studio projects start in its Studio folder.",
+                title: L10n.text("ExtraPrefDefaultFolders"),
+                searchID: "ExtraPrefDefaultFolders",
+                description: L10n.text("ExtraPrefDefaultFoldersDetail"),
                 isOn: useDefaultFoldersBinding,
-                accessibilityHint: "Use the default folders for captures and Studio projects."
+                accessibilityHint: L10n.text("ExtraPrefDefaultFoldersHint")
             )
 
             if !settings.useDefaultSaveDirectories {
-                saveDirectoryRow(title: "Screenshots folder", type: .screenshot)
-                saveDirectoryRow(title: "Videos folder", type: .video)
-                saveDirectoryRow(title: "GIFs folder", type: .gif)
+                saveDirectoryRow(title: L10n.text("ExtraPrefScreenshotsFolder"), label: L10n.text("ExtraPrefChooseScreenshots"), type: .screenshot)
+                    .settingsSearchAnchor("ExtraPrefScreenshotsFolder")
+                saveDirectoryRow(title: L10n.text("ExtraPrefVideosFolder"), label: L10n.text("ExtraPrefChooseVideos"), type: .video)
+                    .settingsSearchAnchor("ExtraPrefVideosFolder")
+                saveDirectoryRow(title: L10n.text("ExtraPrefGifsFolder"), label: L10n.text("ExtraPrefChooseGifs"), type: .gif)
+                    .settingsSearchAnchor("ExtraPrefGifsFolder")
                 studioProjectFolderRow
             }
 
             SettingsToggleRow(
-                title: "Warn when saving to cloud-synced folders",
+                title: L10n.text("ExtraPrefCloud"),
+                searchID: "ExtraPrefCloud",
                 isOn: $warnAboutCloudSyncedFolders,
-                help: "When you choose a folder synced by OneDrive, Dropbox, Google Drive, iCloud Drive, or Box, TinyClips warns first. Syncing can lock files while TinyClips is writing and cause a save or export to fail.",
-                accessibilityHint: "Warn before saving or exporting into a folder a cloud service syncs."
+                help: L10n.text("ExtraPrefCloudHelp"),
+                accessibilityHint: L10n.text("ExtraPrefCloudHint")
             )
         }
 
         SettingsFormSection(
-            "File Names",
+            L10n.text("ExtraPrefFileNames"),
+            searchID: "ExtraPrefFileNames",
             icon: "textformat",
-            footer: "Tokens: {app}, {type}, {date}, {time}, {datetime}"
+            footer: L10n.text("ExtraPrefTokens")
         ) {
-            TextField("File name template", text: $settings.fileNameTemplate)
+            TextField(L10n.text("ExtraPrefTemplate"), text: $settings.fileNameTemplate)
+                .settingsSearchAnchor("ExtraPrefTemplate")
 
-            LabeledContent("Presets") {
+            LabeledContent(L10n.text("ExtraPrefPresets")) {
                 HStack(spacing: 8) {
-                    Button("Classic") {
+                    Button(L10n.text("ExtraPrefClassic")) {
                         settings.fileNameTemplate = "TinyClips {date} at {time}"
                     }
-                    Button("Type + Date") {
+                    Button(L10n.text("ExtraPrefTypeDate")) {
                         settings.fileNameTemplate = "{type} {date} at {time}"
                     }
-                    Button("Date First") {
+                    Button(L10n.text("ExtraPrefDateFirst")) {
                         settings.fileNameTemplate = "{date} {time} {type}"
                     }
                 }
                 .controlSize(.small)
             }
+            .settingsSearchAnchor("ExtraPrefPresets")
 
-            LabeledContent("Preview") {
+            LabeledContent(L10n.text("ExtraPrefPreview")) {
                 Text(SaveService.shared.namingPreview(for: .screenshot))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
+            .settingsSearchAnchor("ExtraPrefPreview")
         }
 
-        SettingsFormSection("After Saving", icon: "checkmark.circle") {
+        SettingsFormSection(L10n.text("ExtraPrefAfterSave"), searchID: "ExtraPrefAfterSave", icon: "checkmark.circle") {
             SettingsToggleRow(
-                title: "Show in Finder after save",
+                title: L10n.text("ExtraPrefFinder"),
+                searchID: "ExtraPrefFinder",
                 isOn: $settings.showInFinder
             )
 
             SettingsToggleRow(
-                title: "Show notification after save",
+                title: L10n.text("ExtraPrefSaveNotice"),
+                searchID: "ExtraPrefSaveNotice",
                 isOn: $settings.showSaveNotifications,
-                help: "Only controls save notifications. Does not grant system permission or change background-task notifications.",
-                accessibilityHint: "Show a notification after saving a capture."
+                help: L10n.text("ExtraPrefSaveNoticeHelp"),
+                accessibilityHint: L10n.text("ExtraPrefSaveNoticeHint")
             )
         }
 
-        SettingsFormSection("Maintenance", icon: "wrench.and.screwdriver") {
-            SettingsActionRow(title: "Temporary files", description: temporaryFilesSummaryText) {
-                Button("Open Folder") {
+        SettingsFormSection(L10n.text("ExtraPrefMaintenance"), searchID: "ExtraPrefMaintenance", icon: "wrench.and.screwdriver") {
+            SettingsActionRow(title: L10n.text("ExtraPrefTemp"), searchID: "ExtraPrefTemp", description: temporaryFilesSummaryText) {
+                Button(L10n.text("ExtraPrefOpenFolder")) {
                     NSWorkspace.shared.open(TinyClipsTemporaryFiles.directoryURL)
                 }
-                .help("Open the temporary folder where TinyClips processes captures.")
-                .accessibilityLabel("Open TinyClips temp folder")
-                .accessibilityHint("Opens the temporary folder containing TinyClips processing files in Finder.")
+                .help(L10n.text("ExtraPrefTempHelp"))
+                .accessibilityLabel(L10n.text("ExtraPrefTempLabel"))
+                .accessibilityHint(L10n.text("ExtraPrefTempHint"))
 
-                Button("Purge…", role: .destructive) {
+                Button(L10n.text("ExtraPrefPurgeButton"), role: .destructive) {
                     showPurgeConfirmation = true
                 }
-                .help("Delete unprotected temporary files created by TinyClips.")
-                .accessibilityLabel("Purge temp files now")
-                .accessibilityHint("Deletes unprotected TinyClips temporary files after confirmation.")
+                .help(L10n.text("ExtraPrefPurgeHelp"))
+                .accessibilityLabel(L10n.text("ExtraPrefPurgeLabel"))
+                .accessibilityHint(L10n.text("ExtraPrefPurgeHint"))
             }
         }
         .confirmationDialog(
-            "Purge TinyClips temporary files?",
+            L10n.text("ExtraPrefPurgeTitle"),
             isPresented: $showPurgeConfirmation,
             titleVisibility: .visible
         ) {
-            Button("Purge") {
+            Button(L10n.text("ExtraPrefPurge")) {
                 do {
                     let report = try TinyClipsTemporaryFiles.purge(
                         avoiding: SaveService.shared.captureLibraryDirectories()
                     )
-                    let removed = report.removedCount == 1 ? "file" : "files"
-                    let status = "Removed \(report.removedCount) \(removed); kept \(report.protectedCount) protected."
+                    let status = L10n.format("ExtraPrefPurged", report.removedCount, report.protectedCount)
                     temporaryPurgeStatus = status
                     AccessibilityAnnouncementService.shared.announce(status, priority: .medium)
                     Task {
                         await loadTemporaryFilesSummary()
                     }
                 } catch {
-                    SaveService.shared.showError("Could not purge temporary files: \(error.localizedDescription)")
+                    SaveService.shared.showError(L10n.format("ExtraPrefPurgeError", error.localizedDescription))
                 }
             }
-            Button("Cancel", role: .cancel) {}
+            Button(L10n.text("GeneralCancel"), role: .cancel) {}
                 .keyboardShortcut(.defaultAction)
         } message: {
-            Text("This permanently deletes unprotected temporary files created by TinyClips. Open editors, screenshots kept for recovery this session, and legacy processing files in capture folders are kept. Close active recordings before continuing.")
+            Text(L10n.text("ExtraPrefPurgeDetail"))
         }
         .task {
             await loadTemporaryFilesSummary()
@@ -137,12 +147,12 @@ struct FilesAndSavingSettingsSection: View {
         )
     }
 
-    private func saveDirectoryRow(title: String, type: CaptureType) -> some View {
+    private func saveDirectoryRow(title: String, label: String, type: CaptureType) -> some View {
         LabeledContent {
-            Button("Choose…") {
+            Button(L10n.text("ExtraPrefChooseButton")) {
                 chooseSaveDirectory(type)
             }
-            .accessibilityLabel("Choose \(title.lowercased())")
+            .accessibilityLabel(label)
         } label: {
             Text(title)
             Text(saveDirectoryPath(for: type))
@@ -154,30 +164,31 @@ struct FilesAndSavingSettingsSection: View {
     private func saveDirectoryPath(for type: CaptureType) -> String {
 #if APPSTORE
         let path = settings.saveDirectoryDisplayPath(for: type)
-        return path.isEmpty ? "No folder selected" : CaptureSettings.displayPath(for: URL(fileURLWithPath: path, isDirectory: true))
+        return path.isEmpty ? L10n.text("ExtraPrefNoFolder") : CaptureSettings.displayPath(for: URL(fileURLWithPath: path, isDirectory: true))
 #else
         let path = settings.saveDirectoryPath(for: type)
-        return path.isEmpty ? "No folder selected" : path
+        return path.isEmpty ? L10n.text("ExtraPrefNoFolder") : path
 #endif
     }
 
     private var studioProjectFolderRow: some View {
         SettingsActionRow(
-            title: "Studio projects folder",
+            title: L10n.text("ExtraPrefProjectsFolder"),
+            searchID: "ExtraPrefProjectsFolder",
             description: studioProjectFolderDescription
         ) {
             if StudioProjectSaveLocation.isCustom(studioProjectFolder) {
-                Button("Use Default") {
+                Button(L10n.text("ExtraPrefUseDefault")) {
                     studioProjectFolder = ""
                 }
-                .help("Start Save Project in the Studio folder inside your video folder.")
-                .accessibilityLabel("Use the default Studio projects folder")
+                .help(L10n.text("ExtraPrefProjectsDefaultHelp"))
+                .accessibilityLabel(L10n.text("ExtraPrefProjectsDefaultLabel"))
             }
-            Button("Choose…") {
+            Button(L10n.text("ExtraPrefChooseButton")) {
                 chooseStudioProjectFolder()
             }
-            .help("Choose where Studio's Save Project and Save Project As start.")
-            .accessibilityLabel("Choose Studio projects folder")
+            .help(L10n.text("ExtraPrefProjectsChooseHelp"))
+            .accessibilityLabel(L10n.text("ExtraPrefChooseProjects"))
         }
     }
 
@@ -186,15 +197,16 @@ struct FilesAndSavingSettingsSection: View {
             configured: studioProjectFolder,
             videoFolder: SaveService.shared.outputDirectoryURL(for: .video)
         )
-        let suffix = StudioProjectSaveLocation.isCustom(studioProjectFolder) ? "" : " (default)"
-        return "\(CaptureSettings.displayPath(for: folder))\(suffix)\nWhere Save Project and Save Project As start. A project already saved to a folder keeps saving there."
+        let path = CaptureSettings.displayPath(for: folder)
+        let display = StudioProjectSaveLocation.isCustom(studioProjectFolder) ? path : L10n.format("ExtraPrefDefaultPath", path)
+        return display + "\n" + L10n.text("ExtraPrefProjectsDetail")
     }
 
     private func chooseStudioProjectFolder() {
         let panel = NSOpenPanel()
-        panel.title = "Choose Studio Projects Folder"
-        panel.message = "Save Project and Save Project As will start in this folder."
-        panel.prompt = "Choose"
+        panel.title = L10n.text("ExtraPrefChooseProjects")
+        panel.message = L10n.text("ExtraPrefProjectsPrompt")
+        panel.prompt = L10n.text("ExtraPrefChoose")
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
@@ -209,19 +221,17 @@ struct FilesAndSavingSettingsSection: View {
 
     private var temporaryFilesSummaryText: String {
         if isLoadingTemporaryFiles {
-            return "Calculating…"
+            return L10n.text("ExtraPrefCalculating")
         }
         guard let temporaryFilesSummary else {
-            return "Could not calculate the size."
+            return L10n.text("ExtraPrefSizeError")
         }
-        let fileLabel = temporaryFilesSummary.fileCount == 1 ? "file" : "files"
         let size = ByteCountFormatter.string(fromByteCount: temporaryFilesSummary.totalSize, countStyle: .file)
-        var text = "\(temporaryFilesSummary.fileCount) \(fileLabel) using \(size)"
-        if temporaryFilesSummary.protectedCount > 0 {
-            text += " · \(temporaryFilesSummary.protectedCount) protected"
-        }
+        var text = temporaryFilesSummary.protectedCount > 0
+            ? L10n.format("ExtraPrefProtectedSize", temporaryFilesSummary.fileCount, size, temporaryFilesSummary.protectedCount)
+            : L10n.format("ExtraPrefFileSize", temporaryFilesSummary.fileCount, size)
         if let temporaryPurgeStatus {
-            text += ". \(temporaryPurgeStatus)"
+            text += "\n" + temporaryPurgeStatus
         }
         return text
     }

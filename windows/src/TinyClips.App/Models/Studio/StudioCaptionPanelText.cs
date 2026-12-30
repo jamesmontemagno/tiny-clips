@@ -9,12 +9,12 @@ namespace TinyClips.App.Models.Studio;
 /// </summary>
 public static class StudioCaptionPanelText
 {
-    public const string NoSpeechTitle = "No speech found";
-    public const string TryAnotherModel = "Try another model\u2026";
-    public const string DeletedMessage = "Caption deleted.";
-    public const string SplitMessage = "Caption split at the playhead.";
-    public const string MergedMessage = "Captions merged.";
-    public const string NotGeneratedMessage = "Captions could not be generated.";
+    public static string NoSpeechTitle => AppText.Get("StudioSpeechNoSpeech");
+    public static string TryAnotherModel => AppText.Get("MarkUIAnotherModel");
+    public static string DeletedMessage => AppText.Get("StudioSpeechDeleted");
+    public static string SplitMessage => AppText.Get("StudioSpeechSplit");
+    public static string MergedMessage => AppText.Get("StudioSpeechMerged");
+    public static string NotGeneratedMessage => AppText.Get("CaptionPanelFailure");
 
     /// <summary>
     /// Said when generating heard nobody speak. Whisper finds the language by itself, so what is
@@ -23,9 +23,9 @@ public static class StudioCaptionPanelText
     public static string GetNoSpeechMessage(bool isEnglishOnly, bool hasCaptions)
     {
         var message = isEnglishOnly
-            ? "No speech was found in this recording. If people speak a language other than English in it, try a model that is not English-only."
-            : "No speech was found in this recording. If people speak in it, try a larger model: it hears quiet speech better.";
-        return hasCaptions ? $"{message} The captions are as they were." : message;
+            ? AppText.Get("CaptionPanelTryMultilingual")
+            : AppText.Get("CaptionPanelTryLarger");
+        return hasCaptions ? AppText.Format("CaptionPanelPreserved", message) : message;
     }
 
     /// <summary>The title of the notification shown when generating ends while Studio is behind.</summary>
@@ -34,33 +34,34 @@ public static class StudioCaptionPanelText
         ArgumentNullException.ThrowIfNull(notice);
         return notice.Kind switch
         {
-            StudioCaptionNoticeKind.Done => "Captions ready",
-            StudioCaptionNoticeKind.Info => "Captions",
+            StudioCaptionNoticeKind.Done => AppText.Get("StudioSpeechReady"),
+            StudioCaptionNoticeKind.Info => AppText.Get("SavedStyleCaptions"),
             StudioCaptionNoticeKind.NoSpeech => notice.Title ?? NoSpeechTitle,
-            _ => "Captions not generated",
+            _ => AppText.Get("StudioSpeechNotGenerated"),
         };
     }
 
     public static string GetNotificationMessage(StudioCaptionNotice notice, string clipName)
     {
         ArgumentNullException.ThrowIfNull(notice);
-        return string.IsNullOrEmpty(clipName) ? notice.Message : $"{clipName}: {notice.Message}";
+        return string.IsNullOrEmpty(clipName) ? notice.Message : AppText.Format("CaptionPanelNotice", clipName, notice.Message);
     }
 
     /// <summary>The words on the Generate button: an invitation before there are captions.</summary>
-    public static string GetGenerateButtonText(bool hasCaptions) => hasCaptions ? "Generate again\u2026" : "Generate captions\u2026";
+    public static string GetGenerateButtonText(bool hasCaptions) => hasCaptions
+        ? AppText.Get("StudioSpeechAgainAction") : AppText.Get("StudioSpeechGenerateAction");
 
     /// <summary>What the checks found in one cue.</summary>
     public static string GetProblemText(StudioCaptionFindingKind kind) => kind switch
     {
-        StudioCaptionFindingKind.InvalidTiming => "Invalid time",
-        StudioCaptionFindingKind.Overlap => "Overlaps the caption before",
-        StudioCaptionFindingKind.Empty => "Empty",
-        StudioCaptionFindingKind.Whitespace => "Extra spaces",
-        StudioCaptionFindingKind.LongLine => "Line too long",
-        StudioCaptionFindingKind.TooManyLines => "Too many lines",
-        StudioCaptionFindingKind.ShortDuration => "Too short to read",
-        _ => "Too fast to read",
+        StudioCaptionFindingKind.InvalidTiming => AppText.Get("StudioSpeechInvalidTime"),
+        StudioCaptionFindingKind.Overlap => AppText.Get("StudioSpeechOverlap"),
+        StudioCaptionFindingKind.Empty => AppText.Get("StudioSpeechEmpty"),
+        StudioCaptionFindingKind.Whitespace => AppText.Get("StudioSpeechSpaces"),
+        StudioCaptionFindingKind.LongLine => AppText.Get("StudioSpeechLongLine"),
+        StudioCaptionFindingKind.TooManyLines => AppText.Get("StudioSpeechManyLines"),
+        StudioCaptionFindingKind.ShortDuration => AppText.Get("StudioSpeechShort"),
+        _ => AppText.Get("StudioSpeechFast"),
     };
 
     public static string GetProblemsText(IEnumerable<StudioCaptionFindingKind> kinds) =>
@@ -84,15 +85,15 @@ public static class StudioCaptionPanelText
 
     /// <summary>How many cues a search found: <c>3 of 12</c>.</summary>
     public static string GetSearchCountText(int found, int total) =>
-        string.Create(CultureInfo.InvariantCulture, $"{found} of {total}");
+        AppText.Format("StudioSpeechFound", found, total);
 
-    public static string GetNoMatchesText(string query) => $"No captions contain \u201C{query}\u201D.";
+    public static string GetNoMatchesText(string query) => AppText.Format("StudioSpeechNoMatches", query);
 
     public static string GetLookName(StudioCaptionAppearance appearance) => appearance switch
     {
-        StudioCaptionAppearance.ContrastPanel => "Contrast panel",
-        StudioCaptionAppearance.BoldImpact => "Bold impact",
-        StudioCaptionAppearance.CleanShadow => "Clean shadow",
-        _ => "Classic outline",
+        StudioCaptionAppearance.ContrastPanel => AppText.Get("SavedStyleCaptionPanel"),
+        StudioCaptionAppearance.BoldImpact => AppText.Get("SavedStyleCaptionBold"),
+        StudioCaptionAppearance.CleanShadow => AppText.Get("SavedStyleCaptionShadow"),
+        _ => AppText.Get("SavedStyleCaptionOutline"),
     };
 }

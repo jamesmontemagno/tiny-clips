@@ -10,8 +10,6 @@ namespace TinyClips.App;
 /// </summary>
 public sealed class OnboardingViewModel : ObservableObject
 {
-    private const string UnconfirmedNote = "Couldn't confirm launch at login. You can change it later in Settings \u2192 General.";
-
     private readonly ILaunchAtLoginService _launchAtLoginService;
     private readonly ICaptureSettings _settings;
     private Task _pending = Task.CompletedTask;
@@ -59,7 +57,7 @@ public sealed class OnboardingViewModel : ObservableObject
         private set => SetProperty(ref _hasScreenshotOutputWarning, value);
     }
 
-    public string ScreenshotOutputExplanation => ScreenshotOutputPolicy.LastOutputExplanation;
+    public string ScreenshotOutputExplanation => AppText.Get("WelcomeOutputExplanation");
 
     public bool ShowSaveNotifications
     {
@@ -90,7 +88,9 @@ public sealed class OnboardingViewModel : ObservableObject
         }
     }
 
-    public string RecordingCountdownOffContent => _recordingCountdown is null ? "Custom" : "Off";
+    public string RecordingCountdownOffContent => _recordingCountdown is null
+        ? AppText.Get("WelcomeCustom")
+        : AppText.Get("WelcomeOff");
 
     public void RefreshPreferences()
     {
@@ -206,7 +206,7 @@ public sealed class OnboardingViewModel : ObservableObject
             if (version == _requestVersion)
             {
                 ShowConfirmedState(_confirmedLaunchAtLogin);
-                LaunchAtLoginNote = UnconfirmedNote;
+                LaunchAtLoginNote = AppText.Get("WelcomeLoginUnconfirmed");
             }
 
             return;
@@ -225,7 +225,14 @@ public sealed class OnboardingViewModel : ObservableObject
         _settings.LaunchAtLogin = enabled;
         ShowConfirmedState(enabled);
         CanChangeLaunchAtLogin = state.CanChange();
-        LaunchAtLoginNote = state.Describe();
+        LaunchAtLoginNote = state switch
+        {
+            LaunchAtLoginState.DisabledByUser => AppText.Get("WelcomeLoginDisabledByUser"),
+            LaunchAtLoginState.DisabledByPolicy => AppText.Get("WelcomeLoginDisabledByPolicy"),
+            LaunchAtLoginState.EnabledByPolicy => AppText.Get("WelcomeLoginEnabledByPolicy"),
+            LaunchAtLoginState.Unavailable => AppText.Get("WelcomeLoginUnavailable"),
+            _ => string.Empty,
+        };
     }
 
     // Writes the field directly: this reports the OS state and must not request a change.

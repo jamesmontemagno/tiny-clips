@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using TinyClips.App.Models.Studio;
 using TinyClips.Core.Editing;
 using TinyClips.Core.Studio;
 
@@ -26,11 +27,11 @@ public sealed partial class StudioWindow
     internal void ShowTrimmerNotice(StudioTrimmerHandoff handoff)
     {
         var selection = handoff.Selection;
-        var message = $"Single video layer · {VideoTrimRange.FormatTime(selection.Start)}–{VideoTrimRange.FormatTime(selection.End)}";
-        if (selection.RemoveAudio) message += " · Muted in Audio";
-        if (handoff.PreviewSpeed != 1) message += " · Preview speed only. Studio opens at 1×.";
+        var message = AppText.Format("TakeLayer", VideoTrimRange.FormatTime(selection.Start), VideoTrimRange.FormatTime(selection.End));
+        if (selection.RemoveAudio) message += " · " + AppText.Get("TakeMuted");
+        if (handoff.PreviewSpeed != 1) message += " · " + AppText.Get("TrimStudioSpeed");
         _takeNotice = null;
-        ShowDraftNotice(message, "Video from trimmer", "StudioTrimmerDraft");
+        ShowDraftNotice(message, AppText.Get("TakeTrimmer"), "StudioTrimmerDraft");
     }
 
     private void ShowTakeNotice(StudioProject take)
@@ -40,9 +41,9 @@ public sealed partial class StudioWindow
             return;
         }
 
-        var message = StudioTakeLinkage.SavedAsDraftNotice(take.Name);
+        var message = AppText.Format("ProjectUITakeSaved", StudioProjectDisplay.Name(take.Name));
         _takeNotice = new StudioTakeReference(take.Id, StudioTakeLinkage.LibraryName(take.Name));
-        ShowDraftNotice(message, "Recorded take", "StudioTakeSavedAsDraft");
+        ShowDraftNotice(message, AppText.Get("TakeRecorded"), "StudioTakeSavedAsDraft");
     }
 
     private void ShowDraftNotice(string message, string name, string activity)

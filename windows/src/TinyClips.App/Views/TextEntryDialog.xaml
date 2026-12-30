@@ -3,18 +3,16 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:editor="using:TinyClips.App.ScreenshotEditor"
     xmlns:local="using:TinyClips.App"
-    Title="Add text" PrimaryButtonText="Add text" CloseButtonText="Cancel" DefaultButton="Primary"
+    x:Uid="ShotToolsTextDialog" DefaultButton="Primary"
     PreviewKeyDown="OnDialogKeyDown">
     <ScrollViewer x:Name="ContentScroller" HorizontalScrollBarVisibility="Disabled"
                   VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto">
         <StackPanel Padding="0,0,16,2" Spacing="16">
             <StackPanel Spacing="6">
-                <TextBox x:Name="EntryBox" Header="Text" MinHeight="64" MaxHeight="132" AcceptsReturn="True" TextWrapping="Wrap"
-                         AutomationProperties.AutomationId="TextDialogEntry" AutomationProperties.Name="Text"
-                         AutomationProperties.HelpText="Enter adds a line. Control Enter applies your changes."
-                         PlaceholderText="Type your text…" TextChanged="OnTextChanged" />
+                <TextBox x:Name="EntryBox" x:Uid="ShotToolsTextEntry" MinHeight="64" MaxHeight="132" AcceptsReturn="True" TextWrapping="Wrap"
+                         AutomationProperties.AutomationId="TextDialogEntry" TextChanged="OnTextChanged" />
                 <Border x:Name="PreviewWell" MinHeight="72" MaxHeight="110" Padding="10"
-                        AutomationProperties.AutomationId="TextDialogPreview" AutomationProperties.Name="Text preview"
+                        AutomationProperties.AutomationId="TextDialogPreview" x:Uid="ShotToolsTextPreview"
                         Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                         CornerRadius="{StaticResource ControlCornerRadius}">
@@ -35,73 +33,73 @@
             <StackPanel Spacing="8">
                 <Grid ColumnSpacing="10">
                     <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="112" /></Grid.ColumnDefinitions>
-                    <ComboBox x:Name="FontCombo" Header="Font" HorizontalAlignment="Stretch"
-                              AutomationProperties.AutomationId="TextDialogFont" AutomationProperties.Name="Font"
+                    <ComboBox x:Name="FontCombo" x:Uid="EditorControlFontName" HorizontalAlignment="Stretch"
+                              AutomationProperties.AutomationId="TextDialogFont"
                               SelectionChanged="OnFontChanged" />
-                    <NumberBox x:Name="SizeBox" Grid.Column="1" Header="Size" Minimum="8" Maximum="400" SmallChange="1"
+                    <NumberBox x:Name="SizeBox" Grid.Column="1" x:Uid="ShotToolsFontSize" Minimum="8" Maximum="400" SmallChange="1"
                                SpinButtonPlacementMode="Inline" AutomationProperties.AutomationId="TextDialogSize"
-                               AutomationProperties.Name="Font size" ValueChanged="OnSizeChanged" />
+                               ValueChanged="OnSizeChanged" />
                 </Grid>
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions>
                     <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Bottom">
                         <ToggleButton x:Name="BoldToggle" Width="34" Height="32" Padding="0" Click="OnFormattingChanged"
-                                      AutomationProperties.AutomationId="TextDialogBold" AutomationProperties.Name="Bold" ToolTipService.ToolTip="Bold">
+                                      AutomationProperties.AutomationId="TextDialogBold" x:Uid="EditorControlBoldName">
                             <FontIcon FontSize="16" Glyph="&#xE8DD;" />
                         </ToggleButton>
                         <ToggleButton x:Name="ItalicToggle" Width="34" Height="32" Padding="0" Click="OnFormattingChanged"
-                                      AutomationProperties.AutomationId="TextDialogItalic" AutomationProperties.Name="Italic" ToolTipService.ToolTip="Italic">
+                                      AutomationProperties.AutomationId="TextDialogItalic" x:Uid="EditorControlItalicName">
                             <FontIcon FontSize="16" Glyph="&#xE8DB;" />
                         </ToggleButton>
                         <ToggleButton x:Name="UnderlineToggle" Width="34" Height="32" Padding="0" Click="OnFormattingChanged"
-                                      AutomationProperties.AutomationId="TextDialogUnderline" AutomationProperties.Name="Underline" ToolTipService.ToolTip="Underline">
+                                      AutomationProperties.AutomationId="TextDialogUnderline" x:Uid="EditorControlUnderlineName">
                             <FontIcon FontSize="16" Glyph="&#xE8DC;" />
                         </ToggleButton>
                         <ToggleButton x:Name="StrikeToggle" Width="34" Height="32" Padding="0" Click="OnFormattingChanged"
-                                      AutomationProperties.AutomationId="TextDialogStrikethrough" AutomationProperties.Name="Strikethrough" ToolTipService.ToolTip="Strikethrough">
+                                      AutomationProperties.AutomationId="TextDialogStrikethrough" x:Uid="EditorControlStrikethroughName">
                             <FontIcon FontSize="16" Glyph="&#xEDE0;" />
                         </ToggleButton>
                     </StackPanel>
                     <StackPanel Grid.Column="1" Spacing="4">
-                        <TextBlock Text="Text color" Style="{StaticResource CaptionTextBlockStyle}" />
+                        <TextBlock x:Uid="EditorControlTextColorText" Style="{StaticResource CaptionTextBlockStyle}" />
                         <local:SwatchColorPicker x:Name="TextColorPicker" MinWidth="0" IsAlphaEnabled="True"
-                            AutomationProperties.AutomationId="TextDialogColor" AutomationProperties.Name="Text color" ColorChanged="OnColorChanged" />
+                            AutomationProperties.AutomationId="TextDialogColor" x:Uid="EditorControlTextColorName" ColorChanged="OnColorChanged" />
                     </StackPanel>
                 </Grid>
             </StackPanel>
 
-            <Expander x:Name="BoxExpander" Header="Fill and outline" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                      AutomationProperties.AutomationId="TextDialogBoxExpander" AutomationProperties.Name="Fill and outline" Expanding="OnBoxExpanding">
+            <Expander x:Name="BoxExpander" x:Uid="EditorControlFillAndOutlineHeader" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                      AutomationProperties.AutomationId="TextDialogBoxExpander" Expanding="OnBoxExpanding">
                 <StackPanel Spacing="12">
                     <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
                         <StackPanel Spacing="4">
-                            <TextBlock Text="Fill color" />
+                            <TextBlock x:Uid="EditorControlFillColorText" />
                             <local:SwatchColorPicker x:Name="BackgroundColorPicker" AutomationProperties.AutomationId="TextDialogBackgroundColor"
-                                AutomationProperties.Name="Fill color" AllowTransparent="True" IsAlphaEnabled="True" ColorChanged="OnBackgroundColorChanged" />
+                                x:Uid="EditorControlFillColorName" AllowTransparent="True" IsAlphaEnabled="True" ColorChanged="OnBackgroundColorChanged" />
                         </StackPanel>
-                        <Slider x:Name="BackgroundOpacitySlider" Grid.Column="1" Header="Fill opacity" Minimum="0" Maximum="100" StepFrequency="1"
-                                AutomationProperties.AutomationId="TextDialogBackgroundOpacity" AutomationProperties.Name="Fill opacity" ValueChanged="OnBackgroundOpacityChanged" />
+                        <Slider x:Name="BackgroundOpacitySlider" Grid.Column="1" x:Uid="EditorControlFillOpacityHeader" Minimum="0" Maximum="100" StepFrequency="1"
+                                AutomationProperties.AutomationId="TextDialogBackgroundOpacity" ValueChanged="OnBackgroundOpacityChanged" />
                     </Grid>
                     <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
                         <StackPanel Spacing="4">
-                            <TextBlock Text="Outline color" />
+                            <TextBlock x:Uid="EditorControlOutlineColorText" />
                             <local:SwatchColorPicker x:Name="BorderColorPicker" AutomationProperties.AutomationId="TextDialogBorderColor"
-                                AutomationProperties.Name="Outline color" AllowTransparent="True" IsAlphaEnabled="True" ColorChanged="OnBorderColorChanged" />
+                                x:Uid="EditorControlOutlineColorName" AllowTransparent="True" IsAlphaEnabled="True" ColorChanged="OnBorderColorChanged" />
                         </StackPanel>
-                        <NumberBox x:Name="BorderWidthBox" Grid.Column="1" Header="Outline width" Minimum="0" Maximum="12" SmallChange="1"
-                                   AutomationProperties.AutomationId="TextDialogOutlineWidth" AutomationProperties.Name="Outline width" ValueChanged="OnBoxMetricChanged" />
+                        <NumberBox x:Name="BorderWidthBox" Grid.Column="1" x:Uid="EditorControlOutlineWidthHeader" Minimum="0" Maximum="12" SmallChange="1"
+                                   AutomationProperties.AutomationId="TextDialogOutlineWidth" ValueChanged="OnBoxMetricChanged" />
                     </Grid>
                     <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
-                        <NumberBox x:Name="PaddingBox" Header="Padding" Minimum="0" Maximum="48" SmallChange="1"
-                                   AutomationProperties.AutomationId="TextDialogPadding" AutomationProperties.Name="Padding" ValueChanged="OnBoxMetricChanged" />
-                        <NumberBox x:Name="CornerRadiusBox" Grid.Column="1" Header="Corner radius" Minimum="0" Maximum="100" SmallChange="1"
-                                   AutomationProperties.AutomationId="TextDialogCornerRadius" AutomationProperties.Name="Corner radius" ValueChanged="OnBoxMetricChanged" />
+                        <NumberBox x:Name="PaddingBox" x:Uid="EditorControlPaddingHeader" Minimum="0" Maximum="48" SmallChange="1"
+                                   AutomationProperties.AutomationId="TextDialogPadding" ValueChanged="OnBoxMetricChanged" />
+                        <NumberBox x:Name="CornerRadiusBox" Grid.Column="1" x:Uid="EditorControlCornerRadiusHeader" Minimum="0" Maximum="100" SmallChange="1"
+                                   AutomationProperties.AutomationId="TextDialogCornerRadius" ValueChanged="OnBoxMetricChanged" />
                     </Grid>
-                    <Slider x:Name="PointerSizeSlider" Header="Pointer size" Minimum="0" Maximum="120" StepFrequency="1"
-                            AutomationProperties.AutomationId="TextDialogPointerSize" AutomationProperties.Name="Pointer size" ValueChanged="OnPointerSizeChanged" />
+                    <Slider x:Name="PointerSizeSlider" x:Uid="EditorControlPointerSizeHeader" Minimum="0" Maximum="120" StepFrequency="1"
+                            AutomationProperties.AutomationId="TextDialogPointerSize" ValueChanged="OnPointerSizeChanged" />
                 </StackPanel>
             </Expander>
         </StackPanel>

@@ -78,8 +78,8 @@ internal sealed class ScreenshotPinWindow : Window
         _root.Children.Add(_viewport);
         // A pin can be small, so its copy note sits in the middle rather than at the bottom.
         _root.Children.Add(_copied);
-        AutomationProperties.SetName(_viewport, $"Pinned screenshot: {title}");
-        AutomationProperties.SetHelpText(_viewport, "Space opens pin actions. Escape closes the pin. Arrows move it. Shift plus arrows resize it.");
+        AutomationProperties.SetName(_viewport, AppText.Format("PinLabel", title));
+        AutomationProperties.SetHelpText(_viewport, AppText.Get("PinHelp"));
         _root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnKeyDown), handledEventsToo: true);
         _image.PointerPressed += OnPointerPressed;
         _image.PointerMoved += OnPointerMoved;
@@ -173,20 +173,20 @@ internal sealed class ScreenshotPinWindow : Window
 
     private void BuildActions()
     {
-        _actions.Items.Add(Item("Zoom 1:1", ShowNativePixels));
-        _actions.Items.Add(Item("Make larger", () => Resize(AppWindow.Size.Width * 1.25)));
-        _actions.Items.Add(Item("Make smaller", () => Resize(AppWindow.Size.Width * 0.8)));
-        var opacity = new MenuFlyoutSubItem { Text = "Opacity" };
+        _actions.Items.Add(Item(AppText.Get("PinZoom"), ShowNativePixels));
+        _actions.Items.Add(Item(AppText.Get("PinLarger"), () => Resize(AppWindow.Size.Width * 1.25)));
+        _actions.Items.Add(Item(AppText.Get("PinSmaller"), () => Resize(AppWindow.Size.Width * 0.8)));
+        var opacity = new MenuFlyoutSubItem { Text = AppText.Get("PinOpacity") };
         foreach (var percent in new[] { 100, 80, 60, 40, 20 })
             opacity.Items.Add(Item($"{percent}%", () => ApplyAppearance(percent, _clickThrough)));
         _actions.Items.Add(opacity);
-        _clickThroughAction.Text = "Enable click-through";
+        _clickThroughAction.Text = AppText.Get("PinEnable");
         _clickThroughAction.Click += (_, _) => ToggleClickThrough();
         _actions.Items.Add(_clickThroughAction);
         _actions.Items.Add(new MenuFlyoutSeparator());
-        _actions.Items.Add(AsyncItem("Copy", CopyAsync));
-        _actions.Items.Add(AsyncItem("Open in editor", () => ((App)Application.Current).OpenPinnedScreenshotAsync(_png)));
-        _actions.Items.Add(Item("Close pin", Close));
+        _actions.Items.Add(AsyncItem(AppText.Get("MenuCopy"), CopyAsync));
+        _actions.Items.Add(AsyncItem(AppText.Get("PinEditor"), () => ((App)Application.Current).OpenPinnedScreenshotAsync(_png)));
+        _actions.Items.Add(Item(AppText.Get("PinClose"), Close));
     }
 
     private void ToggleClickThrough()
@@ -202,10 +202,8 @@ internal sealed class ScreenshotPinWindow : Window
         var firstUse = !settings.Get(guidanceKey, false);
         // A pin can be smaller than a ContentDialog. Use an owned system prompt instead.
         if (firstUse && MessageBox(_hwnd,
-            "Clicks will go to the window behind this screenshot.\n\n" +
-            "To use the pin again, open Tiny Clips from the system tray. Select Pinned screenshots " +
-            "(the pin icon beside the title), choose the screenshot, then select Focus and enable interaction.",
-            "Enable click-through?", 0x00000004 /* MB_YESNO */ | 0x00000040 /* MB_ICONINFORMATION */) != 6 /* IDYES */)
+            AppText.Format("PinRecovery", AppText.Get("MenuPinnedScreenshots"), AppText.Get("MenuRestorePin")),
+            AppText.Get("PinQuestion"), 0x00000004 /* MB_YESNO */ | 0x00000040 /* MB_ICONINFORMATION */) != 6 /* IDYES */)
             return;
 
         if (ApplyAppearance(_opacity, clickThrough: true) && firstUse)
@@ -237,7 +235,7 @@ internal sealed class ScreenshotPinWindow : Window
         catch (Exception ex) when (ex is COMException or IOException or InvalidOperationException)
         {
             CrashDiagnostics.Log("Copy pinned screenshot", ex, handled: true);
-            App.ShowMessageNotification("Couldn't copy the pinned screenshot.");
+            App.ShowMessageNotification(AppText.Get("PinCopyFailed"));
         }
     }
 
@@ -380,7 +378,7 @@ internal sealed class ScreenshotPinWindow : Window
             SetAppearance(opacity, clickThrough);
             _opacity = opacity;
             _clickThrough = clickThrough;
-            _clickThroughAction.Text = clickThrough ? "Disable click-through" : "Enable click-through";
+            _clickThroughAction.Text = clickThrough ? AppText.Get("PinDisable") : AppText.Get("PinEnable");
             return true;
         }
         catch (Win32Exception ex)
@@ -392,7 +390,7 @@ internal sealed class ScreenshotPinWindow : Window
                 CrashDiagnostics.Log("Restore pinned screenshot exclusion", restoreError, handled: true);
                 Close();
             }
-            App.ShowMessageNotification("Windows couldn't change the pin without affecting capture exclusion.");
+            App.ShowMessageNotification(AppText.Get("PinExclusionFailed"));
             return false;
         }
     }

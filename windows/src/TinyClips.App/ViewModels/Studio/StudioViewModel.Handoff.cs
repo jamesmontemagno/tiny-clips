@@ -17,8 +17,8 @@ public sealed partial class StudioViewModel
 
     /// <summary>What the Frame menu does, or why it cannot now.</summary>
     public string FrameActionsToolTip => _session.Model is { IsPlanOnly: true }
-        ? "Record a segment of the plan to use its frames"
-        : "Annotate, copy or save the frame at the playhead";
+        ? AppText.Get("HandoffNeedRecording")
+        : AppText.Get("HandoffFrameHint");
 
     /// <summary>Where the playhead is in the finished video, in seconds.</summary>
     public double FinishedPlayhead => _session.ProjectPlayhead;
@@ -45,7 +45,7 @@ public sealed partial class StudioViewModel
         }
         catch (Exception ex)
         {
-            ShowError($"The frame couldn't be drawn: {ex.Message}");
+            ShowError(AppText.Format("HandoffDrawFailure", ex.Message));
             return null;
         }
         finally
@@ -77,7 +77,7 @@ public sealed partial class StudioViewModel
         }
         catch (Exception ex)
         {
-            ShowError($"The GIF couldn't be prepared: {ex.Message}");
+            ShowError(AppText.Format("HandoffPrepareFailure", ex.Message));
             return null;
         }
         finally
@@ -95,8 +95,8 @@ public sealed partial class StudioViewModel
         if (_session.CaptureDemoKit() is not { } snapshot)
         {
             ShowError(_session.Model is { IsPlanOnly: true }
-                ? "Record a segment of the plan first."
-                : "Studio is busy. Try again when it finishes.");
+                ? AppText.Get("HandoffRecordFirst")
+                : AppText.Get("HandoffBusy"));
             return null;
         }
 

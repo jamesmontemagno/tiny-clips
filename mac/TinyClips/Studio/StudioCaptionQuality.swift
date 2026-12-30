@@ -439,114 +439,101 @@ enum StudioCaptionQuality {
 
 /// What the editor says about captions. The same, word for word, on Windows (`StudioCaptionText`).
 enum StudioCaptionText {
-    /// Said on a Mac that cannot make captions.
+    /// Invariant Agent error. The Captions panel displays StudioSpeechNewerMac instead.
     static let needsNewerMac = "Generating captions needs macOS 26 or later, on a Mac that supports Apple's speech recognition. You can still import an SRT or WebVTT file."
 
     /// Said about where the sound goes.
-    static let privacyNote = "Your sound stays on this Mac."
+    static let privacyNote = L10n.text("StudioSpeechPrivacy")
 
     /// Said before generating over captions that are there.
-    static let replaceNote = "This replaces the current captions. Undo brings them back."
+    static let replaceNote = L10n.text("StudioSpeechReplaceCurrent")
 
     /// Said when generating starts.
-    static let generatingMessage = "Generating captions."
+    static let generatingMessage = L10n.text("StudioSpeechGenerating")
 
     /// Said from when stopping is asked for until it has stopped, which can take a while.
-    static let stoppingMessage = "Stopping captions\u{2026}"
+    static let stoppingMessage = L10n.text("StudioSpeechStopping")
 
     /// Said when generating was stopped.
-    static let cancelledMessage = "Generating captions stopped. The captions are as they were."
+    static let cancelledMessage = L10n.text("StudioSpeechStopped")
 
     /// What came of generating.
     static func generatedMessage(_ count: Int) -> String {
-        count == 1 ? "Generated 1 caption." : "Generated \(count) captions."
+        L10n.count("StudioSpeechGenerated", count)
     }
 
     /// How far generating is: `Recognizing speech: 40%`.
     static func progressText(_ progress: StudioCaptionProgress) -> String {
         let title: String
         switch progress.stage {
-        case .readingSound: title = "Reading the sound"
-        case .downloadingLanguage: title = "Downloading the language"
-        case .preparingSpeech: title = "Preparing speech recognition"
-        case .recognizingSpeech: title = "Recognizing speech"
-        case .creatingCaptions: title = "Creating captions"
+        case .readingSound: title = L10n.text("StudioSpeechReading")
+        case .downloadingLanguage: title = L10n.text("StudioSpeechDownloading")
+        case .preparingSpeech: title = L10n.text("StudioSpeechPreparing")
+        case .recognizingSpeech: title = L10n.text("StudioSpeechRecognizing")
+        case .creatingCaptions: title = L10n.text("StudioSpeechCreating")
         }
         guard let fraction = progress.fraction else { return "\(title)\u{2026}" }
-        return "\(title): \(Int((fraction * 100).rounded()))%"
+        return L10n.format("StudioSpeechNamedMessage", title, fraction.formatted(.percent.precision(.fractionLength(0))))
     }
 
     static func languageNote(isInstalled: Bool) -> String {
         isInstalled
-            ? "This language is already on this Mac."
-            : "macOS downloads this language the first time, and keeps it for other apps too."
+            ? L10n.text("StudioSpeechInstalled")
+            : L10n.text("StudioSpeechDownloadNote")
     }
 
     static func generateActionText(isInstalled: Bool) -> String {
-        isInstalled ? "Generate" : "Download and Generate"
+        isInstalled ? L10n.text("StudioSpeechGenerate") : L10n.text("StudioSpeechDownloadGenerate")
     }
 
     /// What the panel says when a project has no captions.
-    static let emptyHint = "Generate captions from the recording's sound, or import an SRT or WebVTT file."
+    static let emptyHint = L10n.text("StudioSpeechEmptyHint")
 
     /// What the panel says about what an export leaves out.
-    static let exportNote = "SRT and WebVTT use this edited clip. Cuts and speed changes skip captions; mutes don’t."
+    static let exportNote = L10n.text("StudioSpeechExportNote")
 
     /// What the checks say when they find nothing.
-    static let noProblems = "No problems found."
+    static let noProblems = L10n.text("StudioSpeechNoProblems")
 
     /// Said about drawing captions into the picture.
-    static let drawnNote = "Shown in preview and in the exported video. Viewers can’t turn them off."
+    static let drawnNote = L10n.text("StudioSpeechDrawn")
 
     /// Said when a file has no cues in it.
-    static let nothingToImport = "No captions could be read from that file."
+    static let nothingToImport = L10n.text("StudioSpeechUnreadable")
 
     /// Said when captions have been written to a file.
-    static let exportedMessage = "Captions exported."
+    static let exportedMessage = L10n.text("StudioSpeechExported")
 
     /// How many cues there are: `No captions yet`, `1 caption`, `12 captions`.
     static func countText(_ count: Int) -> String {
-        switch count {
-        case 0: return "No captions yet"
-        case 1: return "1 caption"
-        default: return "\(count) captions"
-        }
+        count == 0 ? L10n.text("StudioSpeechNoCaptions") : L10n.count("StudioSpeechCaptions", count)
     }
 
     /// When a cue starts and ends, in source time: `12.0 to 16.5 seconds`.
     static func rangeText(_ cue: StudioCaptionCue) -> String {
-        let start = String(format: "%.1f", cue.start.isFinite ? cue.start : 0)
-        let end = String(format: "%.1f", cue.end.isFinite ? cue.end : 0)
-        return "\(start) to \(end) seconds"
+        L10n.format("StudioSpeechRange", cue.start.isFinite ? cue.start : 0, cue.end.isFinite ? cue.end : 0)
     }
 
     /// What a cue says, on one line. A cue with nothing to say says so.
     static func rowText(_ cue: StudioCaptionCue) -> String {
         let text = StudioCaptionResolver.cleanText(cue.text).replacingOccurrences(of: "\n", with: " ")
-        return text.isEmpty ? "(Empty)" : text
+        return text.isEmpty ? L10n.text("StudioSpeechEmptyRow") : text
     }
 
     /// What came of an import: `Imported 12 captions. 1 block could not be read.`
     static func importedMessage(count: Int, skipped: Int) -> String {
-        let imported = count == 1 ? "Imported 1 caption." : "Imported \(count) captions."
-        switch skipped {
-        case 0: return imported
-        case 1: return "\(imported) 1 block could not be read."
-        default: return "\(imported) \(skipped) blocks could not be read."
-        }
+        let imported = L10n.count("StudioSpeechImported", count)
+        return skipped == 0 ? imported : imported + " " + L10n.count("StudioSpeechSkipped", skipped)
     }
 
     /// What came of Auto Fix: `Made 3 fixes.`, and how many of the problems are `left`:
     /// `Made 3 fixes. 1 problem needs a manual edit.`
     static func fixedMessage(_ applied: Int, left: Int = 0) -> String {
-        let made: String
-        switch applied {
-        case 0: made = left > 0 ? "Nothing could be fixed automatically." : "Nothing to fix."
-        case 1: made = "Made 1 fix."
-        default: made = "Made \(applied) fixes."
-        }
+        let made = applied == 0
+            ? (left > 0 ? L10n.text("StudioSpeechCannotFix") : L10n.text("StudioSpeechNothingToFix"))
+            : L10n.count("StudioSpeechFixed", applied)
         guard left > 0 else { return made }
-        return "\(made) \(left == 1 ? "1 problem needs" : "\(left) problems need") a manual edit."
+        return made + " " + L10n.count("StudioSpeechManual", left)
     }
 
     /// Said with the checks when Auto Fix cannot fix every problem they found, or nil when it can.
@@ -554,10 +541,11 @@ enum StudioCaptionText {
         guard total > max(0, fixable) else { return nil }
         if fixable <= 0 {
             return total == 1
-                ? "Auto Fix can't fix this one. Edit the caption's text or timing."
-                : "Auto Fix can't fix these. Edit the captions' text or timing."
+                ? L10n.text("StudioSpeechManualOnly")
+                : L10n.text("StudioSpeechManualAll")
         }
         let left = total - fixable
-        return "Auto Fix can fix \(fixable) of \(total). \(left == 1 ? "The other needs" : "The others need") a manual edit."
+        return left == 1 ? L10n.format("StudioSpeechManualLast", fixable, total)
+            : L10n.format("StudioSpeechManualRest", fixable, total)
     }
 }

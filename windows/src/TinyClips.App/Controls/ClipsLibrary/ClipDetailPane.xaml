@@ -8,7 +8,7 @@
     xmlns:local="using:TinyClips.App.Controls.ClipsLibrary"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     AutomationProperties.AutomationId="ClipDetailPane"
-    AutomationProperties.Name="Clip details"
+    x:Uid="LibraryDetailPane"
     mc:Ignorable="d">
 
     <Grid
@@ -31,12 +31,14 @@
             <TextBlock
                 HorizontalAlignment="Center"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Text="Select a clip to preview it" />
+                x:Uid="LibraryPreviewTitle"
+                TextAlignment="Center"
+                TextWrapping="Wrap" />
             <TextBlock
                 HorizontalAlignment="Center"
                 Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                 Style="{StaticResource CaptionTextBlockStyle}"
-                Text="Edit its name, tags, notes and collection here."
+                x:Uid="LibraryPreviewDescription"
                 TextAlignment="Center"
                 TextWrapping="Wrap" />
         </StackPanel>
@@ -86,50 +88,51 @@
                         Command="{x:Bind Library.OpenCommand, Mode=OneWay}"
                         CommandParameter="{x:Bind ViewModel.Clip, Mode=OneWay}"
                         Style="{StaticResource AccentButtonStyle}"
-                        ToolTipService.ToolTip="Open in editor (Enter)">
+                        Padding="2,5"
+                        x:Uid="LibraryDetailEdit">
                         <StackPanel HorizontalAlignment="Center" Spacing="4">
                             <FontIcon FontSize="16" Glyph="{x:Bind ViewModel.Clip.EditGlyph, Mode=OneWay}" />
-                            <TextBlock FontSize="11" Text="{x:Bind ViewModel.Clip.EditVerb, Mode=OneWay}" />
+                            <TextBlock FontSize="11" Text="{x:Bind ViewModel.Clip.EditVerb, Mode=OneWay}" TextAlignment="Center" TextWrapping="Wrap" />
                         </StackPanel>
                     </Button>
                     <Button
                         Grid.Column="1"
                         HorizontalAlignment="Stretch"
                         AutomationProperties.AutomationId="DetailCopyButton"
-                        AutomationProperties.Name="Copy"
+                        x:Uid="LibraryDetailCopy"
                         app:CopyFeedback.IsSource="True"
                         Command="{x:Bind Library.CopyCommand, Mode=OneWay}"
                         CommandParameter="{x:Bind ViewModel.Clip, Mode=OneWay}"
-                        ToolTipService.ToolTip="Copy to clipboard (Ctrl+C)">
+                        Padding="2,5">
                         <StackPanel HorizontalAlignment="Center" Spacing="4">
                             <FontIcon FontSize="16" Glyph="&#xE8C8;" />
-                            <TextBlock FontSize="11" Text="Copy" />
+                            <TextBlock x:Uid="LibraryCopyLabel" FontSize="11" TextAlignment="Center" TextWrapping="Wrap" />
                         </StackPanel>
                     </Button>
                     <Button
                         Grid.Column="2"
                         HorizontalAlignment="Stretch"
                         AutomationProperties.AutomationId="DetailShareButton"
-                        AutomationProperties.Name="Share"
+                        x:Uid="LibraryDetailShare"
                         Command="{x:Bind Library.ShareCommand, Mode=OneWay}"
                         CommandParameter="{x:Bind ViewModel.Clip, Mode=OneWay}"
-                        ToolTipService.ToolTip="Share">
+                        Padding="2,5">
                         <StackPanel HorizontalAlignment="Center" Spacing="4">
                             <FontIcon FontSize="16" Glyph="&#xE72D;" />
-                            <TextBlock FontSize="11" Text="Share" />
+                            <TextBlock x:Uid="LibraryShareLabel" FontSize="11" TextAlignment="Center" TextWrapping="Wrap" />
                         </StackPanel>
                     </Button>
                     <Button
                         Grid.Column="3"
                         HorizontalAlignment="Stretch"
                         AutomationProperties.AutomationId="DetailRevealButton"
-                        AutomationProperties.Name="Show in Explorer"
+                        x:Uid="LibraryDetailReveal"
                         Command="{x:Bind Library.RevealCommand, Mode=OneWay}"
                         CommandParameter="{x:Bind ViewModel.Clip, Mode=OneWay}"
-                        ToolTipService.ToolTip="Show in Explorer">
+                        Padding="2,5">
                         <StackPanel HorizontalAlignment="Center" Spacing="4">
                             <FontIcon FontSize="16" Glyph="&#xEC50;" />
-                            <TextBlock FontSize="11" Text="Show" />
+                            <TextBlock x:Uid="LibraryShowLabel" FontSize="11" TextAlignment="Center" TextWrapping="Wrap" />
                         </StackPanel>
                     </Button>
                 </Grid>
@@ -138,23 +141,22 @@
                 <StackPanel Orientation="Horizontal" Spacing="6">
                     <ToggleButton
                         AutomationProperties.AutomationId="DetailFavoriteToggle"
-                        AutomationProperties.Name="Favorite"
+                        x:Uid="LibraryDetailFavorite"
                         Click="OnFavoriteClicked"
-                        IsChecked="{x:Bind ViewModel.Clip.IsFavorite, Mode=OneWay}"
-                        ToolTipService.ToolTip="Toggle favorite">
+                        IsChecked="{x:Bind ViewModel.Clip.IsFavorite, Mode=OneWay}">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <FontIcon FontSize="14" Glyph="{x:Bind local:ClipGridCard.FavoriteGlyph(ViewModel.Clip.IsFavorite), Mode=OneWay}" />
-                            <TextBlock Text="Favorite" />
+                            <TextBlock x:Uid="LibraryFavoriteLabel" />
                         </StackPanel>
                     </ToggleButton>
                     <Button
                         x:Name="MoreButton"
                         AutomationProperties.AutomationId="DetailMoreButton"
-                        AutomationProperties.Name="More clip actions"
+                        x:Uid="LibraryMoreButton"
                         Click="OnMoreClicked">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <FontIcon FontSize="14" Glyph="&#xE712;" />
-                            <TextBlock Text="More" />
+                            <TextBlock x:Uid="LibraryMoreLabel" />
                         </StackPanel>
                     </Button>
                 </StackPanel>
@@ -163,12 +165,12 @@
                 <StackPanel Spacing="10">
                     <TextBox
                         AutomationProperties.AutomationId="DetailNameTextBox"
-                        Header="Name"
+                        x:Uid="LibraryNameBox"
                         PlaceholderText="{x:Bind ViewModel.Clip.FileName, Mode=OneWay}"
                         Text="{x:Bind ViewModel.DraftName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
 
                     <StackPanel Spacing="6">
-                        <TextBlock Style="{StaticResource BodyTextBlockStyle}" Text="Tags" />
+                        <TextBlock x:Uid="LibraryTagsLabel" Style="{StaticResource BodyTextBlockStyle}" />
                         <ItemsRepeater ItemsSource="{x:Bind ViewModel.Tags, Mode=OneWay}">
                             <ItemsRepeater.Layout>
                                 <local:WrapLayout HorizontalSpacing="6" VerticalSpacing="6" />
@@ -186,7 +188,7 @@
                                                 Text="{x:Bind}" />
                                             <Button
                                                 Padding="4"
-                                                AutomationProperties.Name="Remove tag"
+                                                x:Uid="LibraryRemoveTagButton"
                                                 Background="Transparent"
                                                 BorderThickness="0"
                                                 Click="OnRemoveTagClicked"
@@ -201,8 +203,7 @@
                         <AutoSuggestBox
                             x:Name="TagBox"
                             AutomationProperties.AutomationId="DetailTagBox"
-                            AutomationProperties.Name="Add tag"
-                            PlaceholderText="Add a tag and press Enter"
+                            x:Uid="LibraryTagBox"
                             QueryIcon="Add"
                             QuerySubmitted="OnTagQuerySubmitted"
                             Text="{x:Bind ViewModel.NewTagText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
@@ -212,18 +213,16 @@
                     <ComboBox
                         HorizontalAlignment="Stretch"
                         AutomationProperties.AutomationId="DetailCollectionBox"
-                        Header="Collection"
+                        x:Uid="LibraryCollectionBox"
                         IsEditable="True"
                         ItemsSource="{x:Bind ViewModel.CollectionSuggestions, Mode=OneWay}"
-                        PlaceholderText="None"
                         Text="{x:Bind ViewModel.DraftCollection, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
 
                     <TextBox
                         MinHeight="72"
                         AcceptsReturn="True"
                         AutomationProperties.AutomationId="DetailNotesTextBox"
-                        Header="Notes"
-                        PlaceholderText="What is this clip about?"
+                        x:Uid="LibraryNotesBox"
                         Text="{x:Bind ViewModel.DraftNotes, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                         TextWrapping="Wrap" />
 
@@ -234,22 +233,22 @@
                         <Button
                             AutomationProperties.AutomationId="DetailRevertButton"
                             Command="{x:Bind ViewModel.RevertCommand, Mode=OneWay}"
-                            Content="Revert" />
+                            x:Uid="LibraryRevertButton" />
                         <Button
                             AutomationProperties.AutomationId="DetailSaveButton"
                             Command="{x:Bind ViewModel.SaveCommand, Mode=OneWay}"
-                            Content="Save"
+                            x:Uid="LibrarySaveButton"
                             Style="{StaticResource AccentButtonStyle}" />
                     </StackPanel>
                 </StackPanel>
 
                 <!--  Legacy upload link (read-only; uploads were removed)  -->
                 <StackPanel Spacing="6" Visibility="{x:Bind ViewModel.Clip.HasUploadedUrl, Mode=OneWay}">
-                    <TextBlock Style="{StaticResource BodyTextBlockStyle}" Text="Link" />
+                    <TextBlock x:Uid="LibraryLinkLabel" Style="{StaticResource BodyTextBlockStyle}" />
                     <TextBlock
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="Uploaded with an earlier version of Tiny Clips."
+                        x:Uid="LibraryUploadHint"
                         TextWrapping="Wrap" />
                     <Grid ColumnSpacing="6">
                         <Grid.ColumnDefinitions>
@@ -268,21 +267,19 @@
                             Grid.Column="1"
                             Padding="6"
                             AutomationProperties.AutomationId="DetailCopyLinkButton"
-                            AutomationProperties.Name="Copy link"
+                            x:Uid="LibraryDetailCopyLink"
                             app:CopyFeedback.IsSource="True"
                             Command="{x:Bind Library.CopyLinkCommand, Mode=OneWay}"
-                            CommandParameter="{x:Bind ViewModel.Clip, Mode=OneWay}"
-                            ToolTipService.ToolTip="Copy link">
+                            CommandParameter="{x:Bind ViewModel.Clip, Mode=OneWay}">
                             <FontIcon FontSize="13" Glyph="&#xE71B;" />
                         </Button>
                         <Button
                             Grid.Column="2"
                             Padding="6"
                             AutomationProperties.AutomationId="DetailOpenLinkButton"
-                            AutomationProperties.Name="Open link"
+                            x:Uid="LibraryDetailOpenLink"
                             Command="{x:Bind Library.OpenLinkCommand, Mode=OneWay}"
-                            CommandParameter="{x:Bind ViewModel.Clip, Mode=OneWay}"
-                            ToolTipService.ToolTip="Open link">
+                            CommandParameter="{x:Bind ViewModel.Clip, Mode=OneWay}">
                             <FontIcon FontSize="13" Glyph="&#xE8A7;" />
                         </Button>
                     </Grid>
@@ -290,7 +287,7 @@
 
                 <!--  File facts  -->
                 <StackPanel Spacing="4">
-                    <TextBlock Style="{StaticResource BodyTextBlockStyle}" Text="File" />
+                    <TextBlock x:Uid="LibraryFileLabel" Style="{StaticResource BodyTextBlockStyle}" />
                     <Grid ColumnSpacing="12" RowSpacing="4">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -304,17 +301,17 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="Type" />
+                        <TextBlock x:Uid="LibraryTypeMenu" Grid.Row="0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" />
                         <TextBlock Grid.Row="0" Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind ViewModel.Clip.TypeLabel, Mode=OneWay}" />
-                        <TextBlock Grid.Row="1" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="Captured" />
+                        <TextBlock x:Uid="LibraryCapturedLabel" Grid.Row="1" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" />
                         <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind ViewModel.Clip.DisplayDate, Mode=OneWay}" />
-                        <TextBlock Grid.Row="2" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="Size" />
+                        <TextBlock x:Uid="LibrarySizeLabel" Grid.Row="2" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" />
                         <TextBlock Grid.Row="2" Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind ViewModel.Clip.FileSizeDisplay, Mode=OneWay}" />
-                        <TextBlock Grid.Row="3" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="Dimensions" />
+                        <TextBlock x:Uid="LibraryDimensionsLabel" Grid.Row="3" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" />
                         <TextBlock Grid.Row="3" Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind ViewModel.ResolutionDisplay, Mode=OneWay}" />
-                        <TextBlock Grid.Row="4" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="Duration" Visibility="{x:Bind ViewModel.HasDuration, Mode=OneWay}" />
+                        <TextBlock x:Uid="LibraryDurationLabel" Grid.Row="4" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Visibility="{x:Bind ViewModel.HasDuration, Mode=OneWay}" />
                         <TextBlock Grid.Row="4" Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind ViewModel.DurationDisplay, Mode=OneWay}" Visibility="{x:Bind ViewModel.HasDuration, Mode=OneWay}" />
-                        <TextBlock Grid.Row="5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="Location" />
+                        <TextBlock x:Uid="LibraryLocationLabel" Grid.Row="5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" />
                         <TextBlock
                             Grid.Row="5"
                             Grid.Column="1"

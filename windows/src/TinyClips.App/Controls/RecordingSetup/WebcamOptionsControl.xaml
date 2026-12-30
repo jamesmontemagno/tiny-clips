@@ -15,9 +15,9 @@
     <StackPanel Orientation="Horizontal" Spacing="8">
         <app:WebcamPreviewSurface
             x:Name="SetupPreview"
+            x:Uid="DeviceSetupLiveWebcam"
             Width="96"
             Height="54"
-            AutomationProperties.Name="Live webcam preview"
             Visibility="Collapsed" />
 
         <ToggleButton
@@ -27,10 +27,8 @@
             MinWidth="0"
             Padding="0"
             AutomationProperties.AutomationId="SetupWebcamButton"
-            AutomationProperties.Name="Webcam"
             Checked="OnWebcamToggleClicked"
-            Unchecked="OnWebcamToggleClicked"
-            ToolTipService.ToolTip="Webcam">
+            Unchecked="OnWebcamToggleClicked">
             <Grid Width="18" Height="18">
                 <FontIcon
                     x:Name="WebcamIcon"
@@ -53,13 +51,12 @@
 
         <Button
             x:Name="WebcamSettingsButton"
+            x:Uid="DeviceSetupWebcamSettings"
             Width="38"
             Height="34"
             MinWidth="0"
             Padding="0"
-            AutomationProperties.AutomationId="SetupWebcamSettingsButton"
-            AutomationProperties.Name="Webcam settings"
-            ToolTipService.ToolTip="Webcam settings">
+            AutomationProperties.AutomationId="SetupWebcamSettingsButton">
             <FontIcon FontFamily="Segoe Fluent Icons" FontSize="16" Glyph="&#xE713;" />
             <Button.Flyout>
                 <MenuFlyout x:Name="WebcamSettingsFlyout" />

@@ -34,7 +34,7 @@ internal sealed class SavedClipNotifications(TimeProvider clock, Action<string> 
     public AppNotification Build(string path, string? detail = null)
     {
         var builder = new AppNotificationBuilder()
-            .AddText("Saved to Tiny Clips")
+            .AddText(AppText.Get("NoticeSavedToTinyClips"))
             .AddText(Path.GetFileName(path));
         if (!string.IsNullOrEmpty(detail))
         {
@@ -47,9 +47,9 @@ internal sealed class SavedClipNotifications(TimeProvider clock, Action<string> 
             new AppNotificationButton(label).AddArgument(ActionArgument, action).AddArgument(IdArgument, clip.Id);
 
         var notification = builder
-            .AddButton(Button("Copy", Copy))
-            .AddButton(Button("Save as…", SaveAs))
-            .AddButton(Button("Share…", Share))
+            .AddButton(Button(AppText.Get("NoticeCopy"), Copy))
+            .AddButton(Button(AppText.Get("NoticeSaveAsWindows"), SaveAs))
+            .AddButton(Button(AppText.Get("NoticeShare"), Share))
             .BuildNotification();
         notification.Expiration = clip.Expires;
         return notification;
@@ -99,11 +99,11 @@ internal sealed class SavedClipNotifications(TimeProvider clock, Action<string> 
 
         if (clip is null || clip.Expires <= clock.GetUtcNow())
         {
-            notify("This notification has expired. Find the saved clip in Recent captures or the Clips Library.");
+            notify(AppText.Get("NoticeExpired"));
             return;
         }
         if (await Task.Run(() => FileVersion.Read(clip.Path)) != clip.Version)
-            throw new FileNotFoundException("The saved clip is no longer available.");
+            throw new FileNotFoundException(AppText.Get("NoticeClipUnavailable"));
         if (_isExiting) return;
 
         switch (action)
@@ -132,7 +132,7 @@ internal sealed class SavedClipNotifications(TimeProvider clock, Action<string> 
             var destination = Path.GetFullPath(selected);
             if (IsTemporary(destination) || destination.Equals(source, StringComparison.OrdinalIgnoreCase)
                 || !Path.GetExtension(destination).Equals(Path.GetExtension(source), StringComparison.OrdinalIgnoreCase))
-                throw new IOException("Choose a separate permanent file of the same type.");
+                throw new IOException(AppText.Get("NoticeChoosePermanentFile"));
 
             // The picker's overwrite confirmation covers only this version of an existing file.
             var confirmed = FileVersion.Read(destination);
@@ -155,7 +155,7 @@ internal sealed class SavedClipNotifications(TimeProvider clock, Action<string> 
                 {
                     // Nothing to replace, or the file changed after it was confirmed: keep it.
                     var actual = await ScreenshotExportFile.WriteNewAsync(destination, CopyAsync, cancellationToken);
-                    if (actual != destination) notify($"Copy saved as {Path.GetFileName(actual)}.");
+                    if (actual != destination) notify(AppText.Format("NoticeCopySavedAs", Path.GetFileName(actual)));
                 }
             }
             finally

@@ -15,17 +15,17 @@ struct StudioStyleNameSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-            TextField("Style name", text: $name)
+            TextField(L10n.text("StudioLabelStyleName"), text: $name)
                 .textFieldStyle(.roundedBorder)
                 .focused($focused)
-                .accessibilityLabel("Style name")
+                .accessibilityLabel(L10n.text("StudioLabelStyleName"))
                 .onSubmit(confirm)
             if let errorMessage {
                 Text(errorMessage).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
+                Button(L10n.text("StudioCancel"), role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button(confirmTitle, action: confirm)
                     .keyboardShortcut(.defaultAction)
@@ -44,8 +44,9 @@ struct StudioStyleNameSheet: View {
             try action(trimmed)
             dismiss()
         } catch {
-            errorMessage = error.localizedDescription
-            AccessibilityAnnouncementService.shared.announce(error.localizedDescription, priority: .medium)
+            let message = SavedStyleError.message(error)
+            errorMessage = message
+            AccessibilityAnnouncementService.shared.announce(message, priority: .medium)
         }
     }
 }
@@ -120,27 +121,28 @@ struct StudioStyleSettings: View {
     }
 
     var body: some View {
-        SettingsFormSection("Studio styles", icon: "film",
-                            footer: "Apply a style from the Styles menu in the Studio editor's toolbar. The default style is what new recordings start with.") {
+        SettingsFormSection(L10n.text("SearchStudioStyles"), searchID: "SearchStudioStyles", icon: "film",
+                            footer: L10n.text("SavedStyleStudioHelp")) {
             StyleListHeaderRow(count: catalog.styles.count) {
-                Button("Import…") { importStyle() }
-                Button("New from screenshot style…") { choosingScreenshotStyle = true }
-                Button("New style…") { editor = EditorRequest(draft: StudioStyleDraft()) }
+                Button(L10n.text("SavedStyleImportAction")) { importStyle() }
+                Button(L10n.text("SavedStyleFromAction")) { choosingScreenshotStyle = true }
+                Button(L10n.text("SavedStyleNewAction")) { editor = EditorRequest(draft: StudioStyleDraft()) }
+                    .accessibilityLabel(L10n.text("SavedStyleNewStudio"))
                     .focused($focusedRow, equals: "studio-new-style")
             }
             .disabled(catalogErrorMessage != nil)
             .id("studio-new-style")
             if catalog.styles.isEmpty && catalogErrorMessage == nil && operationErrorMessage == nil {
-                StyleListEmptyRow(message: "No saved Studio styles yet. Create one here, import a file, or save the look of a project from Studio.")
+                StyleListEmptyRow(message: L10n.text("SavedStyleStudioEmpty"))
             }
             ForEach(catalog.styles) { saved in
                 row(saved)
             }
             if let operationErrorMessage {
                 LabeledContent {
-                    Button("Dismiss") { self.operationErrorMessage = nil }
+                    Button(L10n.text("StudioLabelDismiss")) { self.operationErrorMessage = nil }
                 } label: {
-                    Text("Couldn't complete that action. \(operationErrorMessage)")
+                    Text(L10n.format("SavedStyleActionFailed", operationErrorMessage))
                         .foregroundStyle(.red)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -174,32 +176,32 @@ struct StudioStyleSettings: View {
             }
         }
         .sheet(item: $renaming) { saved in
-            StudioStyleNameSheet(title: "Rename style", confirmTitle: "Rename", name: saved.name) { name in
+            StudioStyleNameSheet(title: L10n.text("SavedStyleRenameTitle"), confirmTitle: L10n.text("SavedStyleRename"), name: saved.name) { name in
                 try catalog.rename(saved.id, to: name)
             }
         }
         .confirmationDialog(
-            "Delete “\(deleting?.name ?? "")”?",
+            L10n.format("SavedStyleDeleteQuestion", deleting?.name ?? ""),
             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
             titleVisibility: .visible, presenting: deleting
         ) { saved in
-            Button("Delete style", role: .destructive) {
+            Button(L10n.text("StudioLabelDeleteStyle"), role: .destructive) {
                 run { try catalog.delete(saved.id) }
             }
-            Button("Cancel", role: .cancel) {}
+            Button(L10n.text("StudioCancel"), role: .cancel) {}
                 .keyboardShortcut(.defaultAction)
         } message: { _ in
-            Text("Projects that used this style keep their look.")
+            Text(L10n.text("SavedStyleStudioDeleteHelp"))
         }
-        .alert("Replace “\(conflict?.name ?? "")”?",
+        .alert(L10n.format("SavedStyleReplaceQuestion", conflict?.name ?? ""),
                isPresented: Binding(get: { conflict != nil }, set: { if !$0 { conflict = nil } }),
                presenting: conflict) { pending in
-            Button("Replace", role: .destructive) {
+            Button(L10n.text("StudioReplace"), role: .destructive) {
                 run { _ = try catalog.importFile(data: pending.data, replace: true) }
             }
-            Button("Cancel", role: .cancel) {}
+            Button(L10n.text("StudioCancel"), role: .cancel) {}
         } message: { _ in
-            Text(StudioStyleCatalogError.duplicate.localizedDescription + " Replace the saved style with the one in the file?")
+            Text(L10n.text("SavedStyleReplaceHelp"))
         }
     }
 
@@ -241,14 +243,16 @@ struct StudioStyleSettings: View {
             try catalog.reload()
             catalogErrorMessage = nil
         } catch {
-            catalogErrorMessage = error.localizedDescription
-            AccessibilityAnnouncementService.shared.announce(error.localizedDescription, priority: .medium)
+            let message = SavedStyleError.message(error)
+            catalogErrorMessage = message
+            AccessibilityAnnouncementService.shared.announce(message, priority: .medium)
         }
     }
 
     private func show(_ error: Error) {
-        operationErrorMessage = error.localizedDescription
-        AccessibilityAnnouncementService.shared.announce(error.localizedDescription, priority: .medium)
+        let message = SavedStyleError.message(error)
+        operationErrorMessage = message
+        AccessibilityAnnouncementService.shared.announce(L10n.format("SavedStyleActionFailed", message), priority: .medium)
     }
 
     private func export(_ saved: StudioSavedStyle) {
@@ -297,14 +301,14 @@ struct StudioStyleSettings: View {
 
         var body: some View {
             VStack(alignment: .leading, spacing: 12) {
-                Text("What came over from “\(request.name)”").font(.headline).accessibilityAddTraits(.isHeader)
+                Text(L10n.format("SavedStyleReportTitle", request.name)).font(.headline).accessibilityAddTraits(.isHeader)
                 ScrollView { StudioStyleReportView(report: request.result.report) }
                     .frame(maxHeight: 280)
                 HStack {
                     Spacer()
-                    Button("Cancel", role: .cancel) { dismiss() }
+                    Button(L10n.text("StudioCancel"), role: .cancel) { dismiss() }
                         .keyboardShortcut(.cancelAction)
-                    Button("Open in editor") {
+                    Button(L10n.text("StudioLabelOpenInEditor")) {
                         let name = StudioStyleNaming.suggestion(from: request.name, in: .shared)
                         onEdit(StudioStyleDraft(name: name, style: request.result.style))
                     }

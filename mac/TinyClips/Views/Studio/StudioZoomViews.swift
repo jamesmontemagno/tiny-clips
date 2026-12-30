@@ -132,16 +132,25 @@ struct StudioZoomLane: View {
             .contentShape(Rectangle())
             .help(
                 StudioEditorModel.laneBlockHasInsideHandles(blockWidth: Double(width)) || isSelected
-                    ? "Drag to move this zoom. Drag the handle at either end to change when it starts or stops."
-                    : "Drag to move this zoom. Select it to show the handles that change when it starts or stops."
+                    ? L10n.text("LaneUIZoomDrag")
+                    : L10n.text("LaneUIZoomSelect")
             )
             .accessibilityElement()
-            .accessibilityLabel(StudioEditorModel.zoomAccessibilityText(zoom))
-            .accessibilityValue(isSelected ? "Selected" : "Not selected")
+            .accessibilityLabel(zoomDescription(zoom))
+            .accessibilityValue(StudioLaneText.selection(isSelected))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction {
                 _ = viewModel.selectAndShowZoom(index)
             }
+    }
+
+    private func zoomDescription(_ zoom: StudioZoom) -> String {
+        let scale = StudioEditorModel.zoomScaleText(zoom.scale)
+        let range = StudioLaneText.range(zoom.start, zoom.end)
+        let detail = zoom.focus.mode == .cursor
+            ? L10n.format("LaneUIZoomFollowing", scale, range)
+            : L10n.format("LaneUIZoomDescription", scale, range)
+        return zoom.origin == .auto ? L10n.format("LaneUISuggested", detail) : detail
     }
 
     private func blockGesture(
@@ -235,8 +244,8 @@ struct StudioZoomInspectorSection: View {
                 Image(systemName: "chevron.left")
             }
             .disabled(!canSelectPrevious)
-            .accessibilityLabel("Previous zoom")
-            .help("Previous zoom")
+            .accessibilityLabel(L10n.text("StudioLabelPreviousZoom"))
+            .help(L10n.text("StudioLabelPreviousZoom"))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(selectionTitle)
@@ -254,24 +263,24 @@ struct StudioZoomInspectorSection: View {
                 Image(systemName: "chevron.right")
             }
             .disabled(!canSelectNext)
-            .accessibilityLabel("Next zoom")
-            .help("Next zoom")
+            .accessibilityLabel(L10n.text("StudioLabelNextZoom"))
+            .help(L10n.text("StudioLabelNextZoom"))
         }
     }
 
     private var actionRow: some View {
         HStack(spacing: 8) {
-            Button("Add Zoom", systemImage: StudioSymbol.addZoom) {
+            Button(L10n.text("StudioLabelAddZoom"), systemImage: StudioSymbol.addZoom) {
                 viewModel.addZoomAtPlayhead()
             }
             .disabled(!viewModel.canAddZoomAtPlayhead)
-            .help("Add a zoom at the playhead (Z)")
+            .help(L10n.text("StudioLabelAddAZoomAtThePlayheadZ"))
 
-            Button("Suggest Zooms", systemImage: StudioSymbol.suggestZooms) {
+            Button(L10n.text("StudioLabelSuggestZooms"), systemImage: StudioSymbol.suggestZooms) {
                 viewModel.suggestZooms()
             }
             .disabled(!viewModel.canSuggestZooms)
-            .help("Add zooms where you clicked")
+            .help(L10n.text("StudioLabelAddZoomsWhereYouClicked"))
         }
         .labelStyle(.titleOnly)
     }
@@ -279,7 +288,7 @@ struct StudioZoomInspectorSection: View {
     @ViewBuilder
     private var clickExplanation: some View {
         if !viewModel.hasClicks {
-            Text(StudioEditorModel.noClicksExplanation)
+            Text(L10n.text("LaneUINoClicks"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -289,7 +298,7 @@ struct StudioZoomInspectorSection: View {
     @ViewBuilder
     private var removeSuggestionsButton: some View {
         if viewModel.hasSuggestedZooms {
-            Button("Remove Suggestions", systemImage: StudioSymbol.removeSuggestions) {
+            Button(L10n.text("StudioLabelRemoveSuggestions"), systemImage: StudioSymbol.removeSuggestions) {
                 viewModel.removeZoomSuggestions()
             }
         }
@@ -299,7 +308,7 @@ struct StudioZoomInspectorSection: View {
     private var selectedZoomControls: some View {
         if let index = viewModel.selectedZoomIndex, let zoom = viewModel.selectedZoom {
             StudioSliderRow(
-                title: "Zoom level",
+                title: L10n.text("LaneUIZoomLevel"),
                 value: min(max(zoom.scale, 1), 5),
                 range: 1...5,
                 step: 0.1,
@@ -307,53 +316,53 @@ struct StudioZoomInspectorSection: View {
                 onChange: { viewModel.setSelectedZoomScale($0) },
                 onEditingChanged: { gestureChanged($0) }
             )
-            StudioInspectorSection(title: "Focus") {
+            StudioInspectorSection(title: L10n.text("StudioLabelFocus")) {
                 if !viewModel.isFlatTimelineClip {
-                    Picker("Focus", selection: focusModeBinding(zoom: zoom)) {
-                        Text("Fixed Point").tag(StudioZoomFocusMode.point)
-                        Text("Follow Pointer").tag(StudioZoomFocusMode.cursor)
+                    Picker(L10n.text("StudioLabelFocus"), selection: focusModeBinding(zoom: zoom)) {
+                        Text(L10n.text("StudioLabelFixedPoint")).tag(StudioZoomFocusMode.point)
+                        Text(L10n.text("StudioLabelFollowPointer")).tag(StudioZoomFocusMode.cursor)
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    .accessibilityLabel("Focus")
-                    .help("Zoom in on one point, or keep the pointer in view as it moves")
+                    .accessibilityLabel(L10n.text("StudioLabelFocus"))
+                    .help(L10n.text("StudioLabelZoomInOnOnePointOrKeep"))
                     .disabled(!viewModel.hasPointerPositions && zoom.focus.mode == .point)
                     pointerExplanation
                 }
                 focusControls(index: index)
             }
             timingSection(zoom: zoom)
-            Button("Delete Zoom", systemImage: StudioSymbol.delete, role: .destructive) {
+            Button(L10n.text("StudioLabelDeleteZoom"), systemImage: StudioSymbol.delete, role: .destructive) {
                 viewModel.removeSelectedZoom()
             }
-            .help("Delete this zoom (Delete)")
+            .help(L10n.text("StudioLabelDeleteThisZoomDelete"))
         }
     }
 
     private func timingSection(zoom: StudioZoom) -> some View {
-        StudioInspectorSection(title: "Timing") {
+        StudioInspectorSection(title: L10n.text("LaneUITiming")) {
             timeRow(
-                title: "Start",
+                title: L10n.text("LaneUIStart"),
                 time: zoom.start,
-                accessibilityLabel: "Start",
+                accessibilityLabel: L10n.text("LaneUIStart"),
                 nudgeForward: { viewModel.nudgeSelectedZoomStart(by: 0.1) },
                 nudgeBackward: { viewModel.nudgeSelectedZoomStart(by: -0.1) },
                 setAtPlayhead: { viewModel.setSelectedZoomStartAtPlayhead() },
-                buttonTitle: "Start at playhead",
-                help: "Start this zoom at the playhead"
+                buttonTitle: L10n.text("LaneUIStartAtPlayhead"),
+                help: L10n.text("LaneUIZoomAtStart")
             )
             timeRow(
-                title: "End",
+                title: L10n.text("LaneUIEnd"),
                 time: zoom.end,
-                accessibilityLabel: "End",
+                accessibilityLabel: L10n.text("LaneUIEnd"),
                 nudgeForward: { viewModel.nudgeSelectedZoomEnd(by: 0.1) },
                 nudgeBackward: { viewModel.nudgeSelectedZoomEnd(by: -0.1) },
                 setAtPlayhead: { viewModel.setSelectedZoomEndAtPlayhead() },
-                buttonTitle: "End at playhead",
-                help: "End this zoom at the playhead"
+                buttonTitle: L10n.text("LaneUIEndAtPlayhead"),
+                help: L10n.text("LaneUIZoomAtEnd")
             )
             StudioSliderRow(
-                title: "Zoom-in time",
+                title: L10n.text("LaneUIZoomInTime"),
                 value: zoom.easeIn,
                 range: 0...3,
                 step: 0.1,
@@ -362,7 +371,7 @@ struct StudioZoomInspectorSection: View {
                 onEditingChanged: { gestureChanged($0) }
             )
             StudioSliderRow(
-                title: "Zoom-out time",
+                title: L10n.text("LaneUIZoomOutTime"),
                 value: zoom.easeOut,
                 range: 0...3,
                 step: 0.1,
@@ -376,7 +385,7 @@ struct StudioZoomInspectorSection: View {
     @ViewBuilder
     private var pointerExplanation: some View {
         if !viewModel.hasPointerPositions {
-            Text(StudioEditorModel.noPointerExplanation)
+            Text(L10n.text("LaneUINoPointer"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -395,7 +404,7 @@ struct StudioZoomInspectorSection: View {
                 onEnded: { viewModel.endGesture() }
             )
             StudioSliderRow(
-                title: "Horizontal",
+                title: L10n.text("LaneUIHorizontal"),
                 value: pad.focusX,
                 range: 0...1,
                 step: 0.01,
@@ -404,7 +413,7 @@ struct StudioZoomInspectorSection: View {
                 onEditingChanged: { gestureChanged($0) }
             )
             StudioSliderRow(
-                title: "Vertical",
+                title: L10n.text("LaneUIVertical"),
                 value: pad.focusY,
                 range: 0...1,
                 step: 0.01,
@@ -428,14 +437,14 @@ struct StudioZoomInspectorSection: View {
         HStack(spacing: 8) {
             Text(title)
             Spacer()
-            Text(StudioEditorModel.secondsText(time))
+            Text(StudioLaneText.seconds(time))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
             Stepper("", onIncrement: nudgeForward, onDecrement: nudgeBackward)
                 .labelsHidden()
                 .accessibilityLabel(accessibilityLabel)
-                .accessibilityValue(StudioEditorModel.secondsText(time))
-            Button("At Playhead") {
+                .accessibilityValue(StudioLaneText.seconds(time))
+            Button(L10n.text("StudioLabelAtPlayhead")) {
                 setAtPlayhead()
             }
             .controlSize(.small)
@@ -447,12 +456,12 @@ struct StudioZoomInspectorSection: View {
     @ViewBuilder
     private var noSelectionText: some View {
         if viewModel.zooms.isEmpty {
-            Text("Press Z or Add Zoom to zoom in at the playhead.")
+            Text(L10n.text("LaneUIEmptyZoomHelp"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         } else if viewModel.selectedZoom == nil {
-            Text("Select a zoom on the timeline, or step to one with the arrows above.")
+            Text(L10n.text("StudioLabelSelectAZoomOnTheTimelineOr"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -469,18 +478,18 @@ struct StudioZoomInspectorSection: View {
 
     private var selectionTitle: String {
         if let index = viewModel.selectedZoomIndex, viewModel.selectedZoom != nil {
-            return StudioEditorModel.zoomPositionText(index: index, count: viewModel.zooms.count)
+            return L10n.format("LaneUIZoomPosition", index + 1, viewModel.zooms.count)
         }
         if viewModel.zooms.isEmpty {
-            return "No zooms yet"
+            return L10n.text("LaneUINoZooms")
         }
-        return viewModel.zooms.count == 1 ? "1 zoom" : "\(viewModel.zooms.count) zooms"
+        return L10n.format("LaneUIZooms", viewModel.zooms.count)
     }
 
     private var selectionDetail: String? {
         guard let zoom = viewModel.selectedZoom else { return nil }
-        let suffix = zoom.origin == .auto ? ", suggested" : ""
-        return StudioEditorModel.zoomRangeText(zoom) + suffix
+        let range = StudioLaneText.range(zoom.start, zoom.end)
+        return zoom.origin == .auto ? L10n.format("LaneUISuggested", range) : range
     }
 
     private func focusModeBinding(zoom: StudioZoom) -> Binding<StudioZoomFocusMode> {
@@ -503,7 +512,7 @@ struct StudioZoomInspectorSection: View {
     }
 
     private func secondsValueText(_ value: Double) -> String {
-        String(format: "%.1f s", value.isFinite ? value : 0)
+        StudioLaneText.duration(value)
     }
 }
 
@@ -551,7 +560,7 @@ struct StudioFocusPad: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .help("Drag to choose where this zoom looks")
+            .help(L10n.text("LaneUIFocusPad"))
             .accessibilityHidden(true)
     }
 

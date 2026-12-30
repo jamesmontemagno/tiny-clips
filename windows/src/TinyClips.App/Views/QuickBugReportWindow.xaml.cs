@@ -53,8 +53,8 @@ public sealed partial class QuickBugReportWindow : Window
 			_ => ElementTheme.Default,
 		};
 
-		AppInfoText.Text =
-			$"Automatically included: Windows, Tiny Clips v{version} (build {build}), {distribution}, {System.Runtime.InteropServices.RuntimeInformation.OSDescription}";
+		AppInfoText.Text = AppText.Format("ExtraPrefFeedbackInfo", version, build, distribution,
+			System.Runtime.InteropServices.RuntimeInformation.OSDescription);
 
 		FeedbackTypeButtons.SelectedIndex = 0;
 		FeedbackTypeButtons.SelectionChanged += OnFeedbackTypeChanged;
@@ -77,23 +77,23 @@ public sealed partial class QuickBugReportWindow : Window
 	private void UpdateFeedbackType()
 	{
 		var isFeatureRequest = SelectedFeedbackType == QuickFeedbackType.FeatureRequest;
-		HeadingText.Text = isFeatureRequest ? "Suggest a feature" : "Tell us what happened";
-		TitleBox.Header = isFeatureRequest ? "Feature title" : "Bug title";
-		TitleBox.PlaceholderText = isFeatureRequest ? "A short summary of your idea" : "A short summary of the problem";
-		AutomationProperties.SetName(TitleBox, isFeatureRequest ? "Feature request title" : "Bug title");
-		DescriptionBox.Header = isFeatureRequest ? "What feature would you like to see?" : "What happened?";
+		HeadingText.Text = isFeatureRequest ? AppText.Get("ExtraPrefFeatureHeading") : AppText.Get("ExtraPrefBugHeading");
+		TitleBox.Header = isFeatureRequest ? AppText.Get("ExtraPrefFeatureTitle") : AppText.Get("ExtraPrefBugTitle");
+		TitleBox.PlaceholderText = isFeatureRequest ? AppText.Get("ExtraPrefIdea") : AppText.Get("ExtraPrefProblem");
+		AutomationProperties.SetName(TitleBox, isFeatureRequest ? AppText.Get("ExtraPrefFeatureLabel") : AppText.Get("ExtraPrefBugTitle"));
+		DescriptionBox.Header = isFeatureRequest ? AppText.Get("ExtraPrefFeaturePrompt") : AppText.Get("ExtraPrefBugPrompt");
 		DescriptionBox.PlaceholderText = isFeatureRequest
-			? "Describe the feature you would like to see."
-			: "What did you expect, and what happened instead?";
+			? AppText.Get("ExtraPrefFeaturePlaceholder")
+			: AppText.Get("ExtraPrefBugPlaceholder");
 		AutomationProperties.SetName(
 			DescriptionBox,
-			isFeatureRequest ? "Feature request details" : "What happened");
-		SubmitFeedbackButton.Content = isFeatureRequest ? "Request feature on GitHub" : "File bug on GitHub";
-		AutomationProperties.SetName(
-			SubmitFeedbackButton,
-			isFeatureRequest ? "Request feature on GitHub" : "File bug on GitHub");
-		Title = isFeatureRequest ? "Tiny Clips — Request a Feature" : "Tiny Clips — File a Bug";
-		AppTitleBar.Title = isFeatureRequest ? "Request a Feature" : "File a Bug";
+			isFeatureRequest ? AppText.Get("ExtraPrefFeatureDetails") : AppText.Get("ExtraPrefBugPrompt"));
+		var submit = isFeatureRequest ? AppText.Get("ExtraPrefRequestFeature") : AppText.Get("ExtraPrefFileBug");
+		SubmitFeedbackButton.Content = submit;
+		AutomationProperties.SetName(SubmitFeedbackButton, submit);
+		var caption = isFeatureRequest ? AppText.Get("ExtraPrefFeatureCaption") : AppText.Get("ExtraPrefBugCaption");
+		Title = AppText.Format("ExtraPrefFeedbackWindow", caption);
+		AppTitleBar.Title = caption;
 		UpdateSubmitState();
 	}
 

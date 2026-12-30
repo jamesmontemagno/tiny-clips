@@ -31,8 +31,10 @@ public sealed class WindowsReviewFindingTests
     {
         var source = Read("PrecisionResultWindow.cs");
         Assert.Equal(2, Count(source, "or IOException or UnauthorizedAccessException"));
-        Assert.Contains("SetStatus(\"Could not copy. Try again.\")", source);
-        Assert.Contains("SetStatus(\"Could not open the link.\")", source);
+        Assert.Contains("SetStatus(AppText.Get(\"OverlayUICopyFailed\"))", source);
+        Assert.Equal("Could not copy. Try again.", AppText.Get("OverlayUICopyFailed"));
+        Assert.Contains("SetStatus(AppText.Get(\"OverlayUIOpenFailed\"))", source);
+        Assert.Equal("Could not open the link.", AppText.Get("OverlayUIOpenFailed"));
         Assert.DoesNotContain("OutOfMemoryException", source);
     }
 

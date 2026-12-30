@@ -164,7 +164,7 @@ struct AppWindowCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .newItem) {}
         CommandGroup(replacing: .appTermination) {
-            Button("Close Window") {
+            Button(L10n.text("EditorCloseWindow")) {
                 NSApp.keyWindow?.performClose(nil)
             }
             .keyboardShortcut("q", modifiers: .command)
@@ -180,6 +180,7 @@ struct TinyClipsApp: App {
     @ObservedObject private var singleInstanceCoordinator = SingleInstanceCoordinator.shared
 
     init() {
+        _ = L10n.language
         if TinyClipsRuntime.isRunningUnitTests {
             _captureManager = StateObject(wrappedValue: CaptureManager())
             return
@@ -214,6 +215,7 @@ struct TinyClipsApp: App {
     var body: some Scene {
         MenuBarExtra {
             MenuBarContentView(captureManager: captureManager, sparkleController: sparkleController)
+                .environment(\.locale, L10n.locale)
                 .labelStyle(.titleAndIcon)
         } label: {
             MenuBarLabelView(captureManager: captureManager)
@@ -222,8 +224,9 @@ struct TinyClipsApp: App {
                 )
         }
 
-        Window("Clips Library", id: "clips-manager") {
+        Window(L10n.text("LibraryTitle"), id: "clips-manager") {
             clipsManagerRootView()
+                .environment(\.locale, L10n.locale)
         }
         // Sidebar (~210) + two 220 pt grid columns + inspector (~320) fit comfortably at this size.
         .defaultSize(width: 1180, height: 680)
@@ -233,6 +236,7 @@ struct TinyClipsApp: App {
 
         Window(AppChannel.current.settingsWindowTitle, id: "settings-window") {
             SettingsView(captureManager: captureManager)
+                .environment(\.locale, L10n.locale)
         }
         .defaultSize(width: 860, height: 720)
         .commands {
@@ -385,7 +389,7 @@ private final class ExternalImageOpenCoordinator {
     }
 
     private func isClipsManagerWindow(_ window: NSWindow) -> Bool {
-        window.identifier?.rawValue == "clips-manager" || window.title == "Clips Library"
+        window.identifier?.rawValue == "clips-manager" || window.title == L10n.text("LibraryTitle")
     }
 
     private func closeClipsManagerWindowsIfNeeded() {

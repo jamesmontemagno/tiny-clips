@@ -33,26 +33,30 @@ public sealed partial class StudioExportOptionsPanel : UserControl
             CaptionWarning.Visibility = Visibility.Visible;
             if (omitCaptions)
             {
-                ConfirmButton.Content = "Export without captions";
+                var label = AppText.Get("StudioSpeechWithoutCaptions");
+                ConfirmButton.Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap };
+                AutomationProperties.SetName(ConfirmButton, label);
                 AutomationProperties.SetAutomationId(ConfirmButton, "StudioExportWithoutCaptionsButton");
-                AutomationProperties.SetHelpText(CancelButton, "Audio changed — review captions. " + CaptionWarningDetails.Text);
+                AutomationProperties.SetHelpText(CancelButton, WarningText);
             }
             else
             {
-                CaptionWarningDetails.Text = "Finished captions need review. Clip captions are selected and may include muted words.";
+                CaptionWarningDetails.Text = AppText.Get("StudioSpeechClipWarning");
             }
         }
 
         _isFilling = true;
         foreach (var option in options.Resolutions)
         {
-            ResolutionChoice.Items.Add(StudioExportPresets.GetOptionText(option));
+            ResolutionChoice.Items.Add(StudioExportPresets.GetOptionText(option.Resolution == StudioExportResolution.Source
+                ? option with { Label = AppText.Get("StudioSpeechSource") }
+                : option));
         }
 
         ResolutionChoice.SelectedIndex = IndexOfResolution(options.Choice.Resolution);
         foreach (var option in options.Qualities)
         {
-            QualityChoice.Items.Add(option.Label);
+            QualityChoice.Items.Add(StudioExportText.Quality(option.Quality));
         }
 
         QualityChoice.SelectedIndex = IndexOfQuality(options.Choice.Quality);
@@ -114,16 +118,43 @@ public sealed partial class StudioExportOptionsPanel : UserControl
         }
     }
 
+    private string WarningText => AppText.Format("StudioSpeechWarning", CaptionWarningHeading.Text, CaptionWarningDetails.Text);
+
     private void ShowWhatItComesTo()
     {
-        EstimateText.Text = _options.EstimateText;
+        var quality = _options.Qualities.First(option => option.Quality == _options.Choice.Quality);
+        EstimateText.Text = StudioExportText.Estimate(quality.EstimatedBytes);
         DetailsText.Text = _options.DetailsText;
-        var warning = CaptionWarning.Visibility == Visibility.Visible ? "Audio changed — review captions. " + CaptionWarningDetails.Text : string.Empty;
-        AutomationProperties.SetHelpText(ConfirmButton, $"{_options.EstimateText}. {_options.DetailsText}. {warning}".TrimEnd());
+        var details = AppText.Format("StudioSpeechExportDetails", EstimateText.Text, DetailsText.Text);
+        AutomationProperties.SetHelpText(ConfirmButton, CaptionWarning.Visibility == Visibility.Visible
+            ? $"{details} {WarningText}" : details);
         FrameworkElementAutomationPeer.FromElement(EstimateText)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     private void OnConfirmClick(object sender, RoutedEventArgs e) => Answered?.Invoke(this, true);
 
     private void OnCancelClick(object sender, RoutedEventArgs e) => Answered?.Invoke(this, false);
+}
+
+internal static class StudioExportText
+{
+    public static string Quality(StudioExportQuality quality) => quality switch
+    {
+        StudioExportQuality.Best => AppText.Get("StudioSpeechBest"),
+        StudioExportQuality.Standard => AppText.Get("StudioSpeechStandard"),
+        StudioExportQuality.Small => AppText.Get("StudioSpeechSmall"),
+        _ => AppText.Get("StudioSpeechHigh"),
+    };
+
+    // Match StudioExportPresets.GetEstimateText without changing its invariant Core output.
+    public static string Estimate(long bytes)
+    {
+        var megabytes = bytes / (1024d * 1024);
+        return megabytes switch
+        {
+            < 1 => AppText.Get("StudioSpeechUnderMb"),
+            < 1024 => AppText.Format("StudioSpeechAboutMb", Math.Round(megabytes, MidpointRounding.AwayFromZero)),
+            _ => AppText.Format("StudioSpeechAboutGb", megabytes / 1024),
+        };
+    }
 }

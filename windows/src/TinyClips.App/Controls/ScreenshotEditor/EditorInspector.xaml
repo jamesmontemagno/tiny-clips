@@ -47,7 +47,7 @@
                 <TextBlock
                     x:Name="InspectorTitle"
                     Style="{StaticResource BodyStrongTextBlockStyle}"
-                    Text="Tool" />
+                    x:Uid="EditorToolTitle" />
 
                 <StackPanel
                     x:Name="SelectHintSection"
@@ -56,7 +56,7 @@
                     <TextBlock
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="Select an annotation on the canvas to adjust its appearance. Drag inside it to move, or use its handles to resize and rotate."
+                        x:Uid="EditorSelectHint"
                         TextWrapping="Wrap" />
                 </StackPanel>
 
@@ -68,56 +68,53 @@
                     <TextBlock
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="Drag an edge or corner to trim, or draw a selection from the image or margin. Drag inside a selection to move it. With canvas focus, Alt+arrows resize, arrows move, and Shift steps 10 pixels. Enter applies, Esc resets. Reopen Crop to reframe; markup stays editable."
+                        x:Uid="EditorCropHint"
                         TextWrapping="Wrap" />
                     <TextBlock
                         x:Name="CropOutputNote"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="Copy and Save use the last applied crop."
+                        x:Uid="EditorCropOutput"
                         TextWrapping="Wrap" />
                     <Button
                         x:Name="SelectAllCropButton"
                         HorizontalAlignment="Stretch"
                         AutomationProperties.AutomationId="EditorSelectAllCropButton"
-                        AutomationProperties.HelpText="Selects the whole original. Apply it to remove the crop."
-                        AutomationProperties.Name="Select all"
-                        Click="OnSelectAllCropClick"
-                        ToolTipService.ToolTip="Select the whole original; apply to remove the crop">
+                        x:Uid="EditorCropAllButton"
+                        Click="OnSelectAllCropClick">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <FontIcon FontSize="16" Glyph="&#xE8B3;" />
-                            <TextBlock Text="Select all" />
+                            <TextBlock x:Uid="EditorCropAllLabel" />
                         </StackPanel>
                     </Button>
                     <Button
                         x:Name="ApplyCropButton"
                         HorizontalAlignment="Stretch"
                         AutomationProperties.AutomationId="EditorApplyCropButton"
-                        AutomationProperties.Name="Apply crop"
+                        x:Uid="EditorApplyCropButton"
                         Click="OnApplyCropClick"
                         IsEnabled="False"
-                        Style="{StaticResource AccentButtonStyle}"
-                        ToolTipService.ToolTip="Apply the selected crop (Enter on canvas)">
+                        Style="{StaticResource AccentButtonStyle}">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <FontIcon FontSize="16" Glyph="&#xE7A8;" />
-                            <TextBlock Text="Apply crop" />
+                            <TextBlock x:Uid="EditorApplyCropLabel" />
                         </StackPanel>
                     </Button>
                 </StackPanel>
 
                 <!--  Arrow shape (item order matches ArrowPreset)  -->
                 <StackPanel x:Name="ArrowStyleSection" Spacing="4">
-                    <TextBlock Text="Arrow" />
+                    <TextBlock x:Uid="EditorControlArrowText" />
                     <studio:StudioSegmented
                         x:Name="ArrowPresetChoice"
                         HorizontalAlignment="Stretch"
                         studio:StudioSegmentedChoice.KeepsLatestChoice="True"
                         AutomationProperties.AutomationId="EditorArrowPresetChoice"
-                        AutomationProperties.Name="Arrow shape"
+                        x:Uid="EditorControlArrowShapeName"
                         SelectionChanged="OnArrowPresetChanged">
-                        <controls:SegmentedItem Content="Classic" />
-                        <controls:SegmentedItem Content="Tapered" />
-                        <controls:SegmentedItem Content="Custom" />
+                        <controls:SegmentedItem x:Uid="EditorControlClassicContent" />
+                        <controls:SegmentedItem x:Uid="EditorControlTaperedContent" />
+                        <controls:SegmentedItem x:Uid="EditorControlCustomContent" />
                     </studio:StudioSegmented>
                 </StackPanel>
 
@@ -127,14 +124,12 @@
                         x:Name="ShapeKindCombo"
                         HorizontalAlignment="Stretch"
                         AutomationProperties.AutomationId="EditorInspectorShapeKind"
-                        AutomationProperties.Name="Shape"
-                        Header="Shape"
+                        x:Uid="EditorControlShapeName"
                         SelectionChanged="OnShapeKindChanged" />
                     <studio:StudioSlider
                         x:Name="ShapeCornerRadiusSlider"
                         AutomationProperties.AutomationId="EditorInspectorCornerRadius"
-                        AutomationProperties.Name="Corner radius"
-                        Header="Corner radius"
+                        x:Uid="EditorControlCornerRadiusName"
                         Maximum="100"
                         Minimum="0"
                         StepFrequency="1"
@@ -142,8 +137,7 @@
                     <studio:StudioSlider
                         x:Name="StarPointsSlider"
                         AutomationProperties.AutomationId="EditorInspectorStarPoints"
-                        AutomationProperties.Name="Points"
-                        Header="Points"
+                        x:Uid="EditorControlPointsName"
                         Maximum="12"
                         Minimum="4"
                         SnapsTo="StepValues"
@@ -152,8 +146,7 @@
                     <studio:StudioSlider
                         x:Name="StarPointinessSlider"
                         AutomationProperties.AutomationId="EditorInspectorStarPointiness"
-                        AutomationProperties.Name="Pointiness"
-                        Header="Pointiness"
+                        x:Uid="EditorControlPointinessName"
                         Maximum="80"
                         Minimum="10"
                         StepFrequency="1"
@@ -161,8 +154,7 @@
                     <studio:StudioSlider
                         x:Name="PolygonSidesSlider"
                         AutomationProperties.AutomationId="EditorInspectorPolygonSides"
-                        AutomationProperties.Name="Sides"
-                        Header="Sides"
+                        x:Uid="EditorControlSidesName"
                         Maximum="12"
                         Minimum="5"
                         SnapsTo="StepValues"
@@ -176,11 +168,11 @@
                         x:Name="ColorLabel"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="Color" />
+                        x:Uid="EditorControlColorText" />
                     <local:SwatchColorPicker
                         x:Name="AnnotationColorPicker"
                         AutomationProperties.AutomationId="EditorColorButton"
-                        AutomationProperties.Name="Color"
+                        x:Uid="EditorControlColorName"
                         ColorChanged="OnColorChanged"
                         IsAlphaEnabled="False" />
                 </StackPanel>
@@ -190,8 +182,7 @@
                     <Slider
                         x:Name="StrokeSlider"
                         AutomationProperties.AutomationId="EditorStrokeSlider"
-                        AutomationProperties.Name="Stroke width"
-                        Header="Stroke"
+                        x:Uid="EditorControlStrokeWidthName"
                         Maximum="40"
                         Minimum="1"
                         StepFrequency="1"
@@ -199,8 +190,7 @@
                     <Slider
                         x:Name="StrokeOpacitySlider"
                         AutomationProperties.AutomationId="EditorStrokeOpacitySlider"
-                        AutomationProperties.Name="Stroke opacity"
-                        Header="Stroke opacity"
+                        x:Uid="EditorControlStrokeOpacityName"
                         Maximum="100"
                         Minimum="0"
                         StepFrequency="1"
@@ -213,18 +203,17 @@
                     <TextBlock
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="Stroke color" />
+                        x:Uid="EditorControlStrokeColorText" />
                     <local:SwatchColorPicker
                         x:Name="OutlineColorPicker"
                         AutomationProperties.AutomationId="EditorOutlineColorButton"
-                        AutomationProperties.Name="Stroke color"
+                        x:Uid="EditorControlStrokeColorName"
                         ColorChanged="OnOutlineColorChanged"
                         IsAlphaEnabled="True" />
                     <Slider
                         x:Name="OutlineSlider"
                         AutomationProperties.AutomationId="EditorOutlineSlider"
-                        AutomationProperties.Name="Stroke width"
-                        Header="Stroke"
+                        x:Uid="EditorControlStrokeWidthName"
                         Maximum="20"
                         Minimum="0"
                         StepFrequency="1"
@@ -232,8 +221,7 @@
                     <Slider
                         x:Name="OutlineOpacitySlider"
                         AutomationProperties.AutomationId="EditorOutlineOpacitySlider"
-                        AutomationProperties.Name="Stroke opacity"
-                        Header="Stroke opacity"
+                        x:Uid="EditorControlStrokeOpacityName"
                         Maximum="100"
                         Minimum="0"
                         StepFrequency="1"
@@ -242,47 +230,47 @@
 
                 <!--  Stroke position for closed shapes (item order matches StrokeAlignment)  -->
                 <StackPanel x:Name="StrokeAlignmentSection" Spacing="4">
-                    <TextBlock Text="Stroke position" />
+                    <TextBlock x:Uid="EditorControlStrokePositionText" />
                     <studio:StudioSegmented
                         x:Name="StrokeAlignmentChoice"
                         HorizontalAlignment="Stretch"
                         studio:StudioSegmentedChoice.KeepsLatestChoice="True"
                         AutomationProperties.AutomationId="EditorStrokeAlignmentChoice"
-                        AutomationProperties.Name="Stroke position"
+                        x:Uid="EditorControlStrokePositionName"
                         SelectionChanged="OnStrokeAlignmentChanged">
-                        <controls:SegmentedItem Content="Center" />
-                        <controls:SegmentedItem Content="Inside" />
-                        <controls:SegmentedItem Content="Outside" />
+                        <controls:SegmentedItem x:Uid="EditorControlCenterContent" />
+                        <controls:SegmentedItem x:Uid="EditorControlInsideContent" />
+                        <controls:SegmentedItem x:Uid="EditorControlOutsideContent" />
                     </studio:StudioSegmented>
                 </StackPanel>
 
                 <!--  Line ends (item order matches StrokeCap)  -->
                 <StackPanel x:Name="StartCapSection" Spacing="4">
-                    <TextBlock Text="Start" />
+                    <TextBlock x:Uid="EditorControlStartText" />
                     <studio:StudioSegmented
                         x:Name="StartCapChoice"
                         HorizontalAlignment="Stretch"
                         studio:StudioSegmentedChoice.KeepsLatestChoice="True"
                         AutomationProperties.AutomationId="EditorStartCapChoice"
-                        AutomationProperties.Name="Line start"
+                        x:Uid="EditorControlLineStartName"
                         SelectionChanged="OnStartCapChanged">
-                        <controls:SegmentedItem Content="Flat" />
-                        <controls:SegmentedItem Content="Round" />
-                        <controls:SegmentedItem Content="Square" />
+                        <controls:SegmentedItem x:Uid="EditorControlFlatContent" />
+                        <controls:SegmentedItem x:Uid="EditorControlRoundContent" />
+                        <controls:SegmentedItem x:Uid="EditorControlSquareContent" />
                     </studio:StudioSegmented>
                 </StackPanel>
                 <StackPanel x:Name="EndCapSection" Spacing="4">
-                    <TextBlock Text="End" />
+                    <TextBlock x:Uid="EditorControlEndText" />
                     <studio:StudioSegmented
                         x:Name="EndCapChoice"
                         HorizontalAlignment="Stretch"
                         studio:StudioSegmentedChoice.KeepsLatestChoice="True"
                         AutomationProperties.AutomationId="EditorEndCapChoice"
-                        AutomationProperties.Name="Line end"
+                        x:Uid="EditorControlLineEndName"
                         SelectionChanged="OnEndCapChanged">
-                        <controls:SegmentedItem Content="Flat" />
-                        <controls:SegmentedItem Content="Round" />
-                        <controls:SegmentedItem Content="Square" />
+                        <controls:SegmentedItem x:Uid="EditorControlFlatContent" />
+                        <controls:SegmentedItem x:Uid="EditorControlRoundContent" />
+                        <controls:SegmentedItem x:Uid="EditorControlSquareContent" />
                     </studio:StudioSegmented>
                 </StackPanel>
 
@@ -292,15 +280,14 @@
                     HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Stretch"
                     AutomationProperties.AutomationId="EditorStrokeAdvancedExpander"
-                    Header="Advanced"
+                    x:Uid="EditorControlAdvancedHeader"
                     Padding="8,8,8,10">
                     <StackPanel Spacing="8">
                         <StackPanel x:Name="ArrowAdvancedPanel" Spacing="8">
                             <Slider
                                 x:Name="ArrowArcSlider"
                                 AutomationProperties.AutomationId="EditorArrowArcSlider"
-                                AutomationProperties.Name="Arc"
-                                Header="Arc"
+                                x:Uid="EditorControlArcName"
                                 Maximum="100"
                                 Minimum="-100"
                                 StepFrequency="1"
@@ -308,8 +295,7 @@
                             <Slider
                                 x:Name="ArrowStartWidthSlider"
                                 AutomationProperties.AutomationId="EditorArrowStartWidthSlider"
-                                AutomationProperties.Name="Start width"
-                                Header="Start width"
+                                x:Uid="EditorControlStartWidthName"
                                 Maximum="200"
                                 Minimum="0"
                                 StepFrequency="1"
@@ -317,8 +303,7 @@
                             <Slider
                                 x:Name="ArrowEndWidthSlider"
                                 AutomationProperties.AutomationId="EditorArrowEndWidthSlider"
-                                AutomationProperties.Name="End width"
-                                Header="End width"
+                                x:Uid="EditorControlEndWidthName"
                                 Maximum="200"
                                 Minimum="0"
                                 StepFrequency="1"
@@ -326,25 +311,24 @@
                             <Slider
                                 x:Name="ArrowHeadSizeSlider"
                                 AutomationProperties.AutomationId="EditorArrowHeadSizeSlider"
-                                AutomationProperties.Name="Head size"
-                                Header="Head size"
+                                x:Uid="EditorControlHeadSizeName"
                                 Maximum="300"
                                 Minimum="50"
                                 StepFrequency="1"
                                 ValueChanged="OnArrowSliderChanged" />
                         </StackPanel>
                         <StackPanel Spacing="4">
-                            <TextBlock Text="Corners" />
+                            <TextBlock x:Uid="EditorControlCornersText" />
                             <studio:StudioSegmented
                                 x:Name="LineJoinChoice"
                                 HorizontalAlignment="Stretch"
                                 studio:StudioSegmentedChoice.KeepsLatestChoice="True"
                                 AutomationProperties.AutomationId="EditorLineJoinChoice"
-                                AutomationProperties.Name="Corners"
+                                x:Uid="EditorControlCornersName"
                                 SelectionChanged="OnLineJoinChanged">
-                                <controls:SegmentedItem Content="Sharp" />
-                                <controls:SegmentedItem Content="Round" />
-                                <controls:SegmentedItem Content="Beveled" />
+                                <controls:SegmentedItem x:Uid="EditorControlSharpContent" />
+                                <controls:SegmentedItem x:Uid="EditorControlRoundContent" />
+                                <controls:SegmentedItem x:Uid="EditorControlBeveledContent" />
                             </studio:StudioSegmented>
                         </StackPanel>
                     </StackPanel>
@@ -355,22 +339,20 @@
                     <CheckBox
                         x:Name="FillCheck"
                         AutomationProperties.AutomationId="EditorFillCheck"
-                        AutomationProperties.Name="Fill shape"
+                        x:Uid="EditorControlFillShapeName"
                         Checked="OnFillToggled"
-                        Content="Fill shape"
                         Unchecked="OnFillToggled" />
                     <local:SwatchColorPicker
                         x:Name="FillColorPicker"
                         AutomationProperties.AutomationId="EditorFillColorButton"
-                        AutomationProperties.Name="Fill color"
+                        x:Uid="EditorControlFillColorName"
                         AllowTransparent="True"
                         ColorChanged="OnFillColorChanged"
                         IsAlphaEnabled="True" />
                     <Slider
                         x:Name="FillOpacitySlider"
                         AutomationProperties.AutomationId="EditorFillOpacitySlider"
-                        AutomationProperties.Name="Fill opacity"
-                        Header="Fill opacity"
+                        x:Uid="EditorControlFillOpacityName"
                         Maximum="100"
                         Minimum="0"
                         StepFrequency="1"
@@ -384,20 +366,18 @@
                         HorizontalAlignment="Stretch"
                         AutomationProperties.AutomationId="EditorTextAction"
                         Click="OnTextActionClick"
-                        Content="Add text at center" />
+                        x:Uid="EditorControlAddTextAtCenterContent" />
                     <editor:TextAppearancePicker x:Name="AppearancePicker" AutomationProperties.AutomationId="EditorTextAppearance" />
                     <ComboBox
                         x:Name="FontFamilyCombo"
                         HorizontalAlignment="Stretch"
                         AutomationProperties.AutomationId="EditorFontFamilyCombo"
-                        AutomationProperties.Name="Font"
-                        Header="Font"
+                        x:Uid="EditorControlFontName"
                         SelectionChanged="OnFontFamilyChanged" />
                     <Slider
                         x:Name="FontSizeSlider"
                         AutomationProperties.AutomationId="EditorFontSizeSlider"
-                        AutomationProperties.Name="Font size"
-                        Header="Font size"
+                        x:Uid="EditorControlFontSizeName"
                         Maximum="400"
                         Minimum="8"
                         StepFrequency="1"
@@ -411,70 +391,65 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <ToggleButton x:Name="BoldToggle" HorizontalAlignment="Stretch" FontWeight="Bold" Content="B"
-                                          AutomationProperties.AutomationId="EditorTextBold" AutomationProperties.Name="Bold"
-                                          ToolTipService.ToolTip="Bold" Click="OnTextEmphasisChanged" />
+                                          AutomationProperties.AutomationId="EditorTextBold" x:Uid="EditorControlBoldName" Click="OnTextEmphasisChanged" />
                             <ToggleButton x:Name="ItalicToggle" Grid.Column="1" HorizontalAlignment="Stretch" FontStyle="Italic" Content="I"
-                                          AutomationProperties.AutomationId="EditorTextItalic" AutomationProperties.Name="Italic"
-                                          ToolTipService.ToolTip="Italic" Click="OnTextEmphasisChanged" />
+                                          AutomationProperties.AutomationId="EditorTextItalic" x:Uid="EditorControlItalicName" Click="OnTextEmphasisChanged" />
                             <ToggleButton x:Name="UnderlineToggle" Grid.Column="2" HorizontalAlignment="Stretch"
-                                          AutomationProperties.AutomationId="EditorTextUnderline" AutomationProperties.Name="Underline"
-                                          ToolTipService.ToolTip="Underline" Click="OnTextEmphasisChanged">
+                                          AutomationProperties.AutomationId="EditorTextUnderline" x:Uid="EditorControlUnderlineName" Click="OnTextEmphasisChanged">
                                 <TextBlock Text="U" TextDecorations="Underline" />
                             </ToggleButton>
                             <ToggleButton x:Name="StrikeToggle" Grid.Column="3" HorizontalAlignment="Stretch"
-                                          AutomationProperties.AutomationId="EditorTextStrike" AutomationProperties.Name="Strikethrough"
-                                          ToolTipService.ToolTip="Strikethrough" Click="OnTextEmphasisChanged">
+                                          AutomationProperties.AutomationId="EditorTextStrike" x:Uid="EditorControlStrikethroughName" Click="OnTextEmphasisChanged">
                                 <TextBlock Text="S" TextDecorations="Strikethrough" />
                             </ToggleButton>
                         </Grid>
-                        <TextBlock Text="Accent" />
+                        <TextBlock x:Uid="EditorControlAccentText" />
                         <local:SwatchColorPicker x:Name="TextAccentPicker" IsAlphaEnabled="True"
-                            AutomationProperties.AutomationId="EditorTextAccent" AutomationProperties.Name="Text accent" ColorChanged="OnTextAccentChanged" />
-                        <CheckBox x:Name="AutomaticTextCheck" Content="Automatic text color"
-                                  AutomationProperties.AutomationId="EditorTextAutomatic" Click="OnAutomaticTextChanged"
-                                  ToolTipService.ToolTip="Follow the accent or contrast with the fill" />
+                            AutomationProperties.AutomationId="EditorTextAccent" x:Uid="EditorControlTextAccentName" ColorChanged="OnTextAccentChanged" />
+                        <CheckBox x:Name="AutomaticTextCheck" x:Uid="EditorControlAutomaticTextColorContent"
+                                  AutomationProperties.AutomationId="EditorTextAutomatic" Click="OnAutomaticTextChanged" />
                     </StackPanel>
                     <StackPanel Spacing="4">
-                        <TextBlock Text="Text color" />
+                        <TextBlock x:Uid="EditorControlTextColorText" />
                         <local:SwatchColorPicker x:Name="TextInkPicker" IsAlphaEnabled="True"
-                            AutomationProperties.AutomationId="EditorTextInk" AutomationProperties.Name="Text color" ColorChanged="OnColorChanged" />
+                            AutomationProperties.AutomationId="EditorTextInk" x:Uid="EditorControlTextColorName" ColorChanged="OnColorChanged" />
                     </StackPanel>
-                    <Expander x:Name="TextDetailsExpander" Header="Fill and outline" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                              AutomationProperties.AutomationId="EditorTextDetails" AutomationProperties.Name="Fill and outline"
+                    <Expander x:Name="TextDetailsExpander" x:Uid="EditorControlFillAndOutlineHeader" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                              AutomationProperties.AutomationId="EditorTextDetails"
                               Padding="8,8,8,10">
                         <StackPanel Spacing="12">
                             <StackPanel Spacing="4">
-                                <TextBlock Text="Fill color" />
+                                <TextBlock x:Uid="EditorControlFillColorText" />
                                 <local:SwatchColorPicker x:Name="TextBackgroundColorPicker" AllowTransparent="True" IsAlphaEnabled="True"
-                                    AutomationProperties.AutomationId="EditorTextBackgroundColorButton" AutomationProperties.Name="Fill color"
+                                    AutomationProperties.AutomationId="EditorTextBackgroundColorButton" x:Uid="EditorControlFillColorName"
                                     ColorChanged="OnTextBackgroundColorChanged" />
                             </StackPanel>
-                            <Slider x:Name="TextBackgroundOpacitySlider" Header="Fill opacity" Minimum="0" Maximum="100" StepFrequency="1"
-                                AutomationProperties.AutomationId="EditorTextBackgroundOpacitySlider" AutomationProperties.Name="Fill opacity"
+                            <Slider x:Name="TextBackgroundOpacitySlider" x:Uid="EditorControlFillOpacityHeader" Minimum="0" Maximum="100" StepFrequency="1"
+                                AutomationProperties.AutomationId="EditorTextBackgroundOpacitySlider"
                                 PointerCaptureLost="OnTextStyleSliderPointerCaptureLost" PointerPressed="OnTextStyleSliderPointerPressed"
                                 PointerReleased="OnTextStyleSliderPointerReleased" ValueChanged="OnTextBackgroundOpacityChanged" />
                             <StackPanel Spacing="4">
-                                <TextBlock Text="Outline color" />
+                                <TextBlock x:Uid="EditorControlOutlineColorText" />
                                 <local:SwatchColorPicker x:Name="TextBorderColorPicker" AllowTransparent="True" IsAlphaEnabled="True"
-                                    AutomationProperties.AutomationId="EditorTextBorderColorButton" AutomationProperties.Name="Outline color"
+                                    AutomationProperties.AutomationId="EditorTextBorderColorButton" x:Uid="EditorControlOutlineColorName"
                                     ColorChanged="OnTextBorderColorChanged" />
                             </StackPanel>
-                            <Slider x:Name="TextBorderWidthSlider" Header="Outline width" Minimum="0" Maximum="12" StepFrequency="1"
-                                AutomationProperties.AutomationId="EditorTextBorderWidthSlider" AutomationProperties.Name="Outline width"
+                            <Slider x:Name="TextBorderWidthSlider" x:Uid="EditorControlOutlineWidthHeader" Minimum="0" Maximum="12" StepFrequency="1"
+                                AutomationProperties.AutomationId="EditorTextBorderWidthSlider"
                                 PointerCaptureLost="OnTextStyleSliderPointerCaptureLost" PointerPressed="OnTextStyleSliderPointerPressed"
                                 PointerReleased="OnTextStyleSliderPointerReleased" ValueChanged="OnTextBorderWidthChanged" />
-                            <Slider x:Name="TextPaddingSlider" Header="Padding" Minimum="0" Maximum="48" StepFrequency="1"
-                                AutomationProperties.AutomationId="EditorTextPaddingSlider" AutomationProperties.Name="Padding"
+                            <Slider x:Name="TextPaddingSlider" x:Uid="EditorControlPaddingHeader" Minimum="0" Maximum="48" StepFrequency="1"
+                                AutomationProperties.AutomationId="EditorTextPaddingSlider"
                                 PointerCaptureLost="OnTextStyleSliderPointerCaptureLost" PointerPressed="OnTextStyleSliderPointerPressed"
                                 PointerReleased="OnTextStyleSliderPointerReleased" ValueChanged="OnTextPaddingChanged" />
-                            <Slider x:Name="TextCornerRadiusSlider" Header="Corner radius" Minimum="0" Maximum="100" StepFrequency="1"
-                                AutomationProperties.AutomationId="EditorTextCornerRadiusSlider" AutomationProperties.Name="Corner radius"
+                            <Slider x:Name="TextCornerRadiusSlider" x:Uid="EditorControlCornerRadiusHeader" Minimum="0" Maximum="100" StepFrequency="1"
+                                AutomationProperties.AutomationId="EditorTextCornerRadiusSlider"
                                 PointerCaptureLost="OnTextStyleSliderPointerCaptureLost" PointerPressed="OnTextStyleSliderPointerPressed"
                                 PointerReleased="OnTextStyleSliderPointerReleased" ValueChanged="OnTextCornerRadiusChanged" />
-                            <CheckBox x:Name="AutomaticPointerCheck" Content="Automatic pointer size"
+                            <CheckBox x:Name="AutomaticPointerCheck" x:Uid="EditorControlAutomaticPointerSizeContent"
                                       AutomationProperties.AutomationId="EditorTextAutomaticPointer" Click="OnAutomaticPointerChanged" />
-                            <Slider x:Name="CalloutPointerWidthSlider" Header="Pointer size" Minimum="0" Maximum="120" StepFrequency="1"
-                                AutomationProperties.AutomationId="EditorCalloutPointerSize" AutomationProperties.Name="Pointer size"
+                            <Slider x:Name="CalloutPointerWidthSlider" x:Uid="EditorControlPointerSizeHeader" Minimum="0" Maximum="120" StepFrequency="1"
+                                AutomationProperties.AutomationId="EditorCalloutPointerSize"
                                 PointerCaptureLost="OnTextStyleSliderPointerCaptureLost" PointerPressed="OnTextStyleSliderPointerPressed"
                                 PointerReleased="OnTextStyleSliderPointerReleased" ValueChanged="OnCalloutPointerWidthChanged" />
                         </StackPanel>
@@ -486,8 +461,7 @@
                     <Slider
                         x:Name="NumberSizeSlider"
                         AutomationProperties.AutomationId="EditorNumberSizeSlider"
-                        AutomationProperties.Name="Badge size"
-                        Header="Badge size"
+                        x:Uid="EditorControlBadgeSizeName"
                         Maximum="4"
                         Minimum="0.5"
                         StepFrequency="0.25"
@@ -495,8 +469,7 @@
                     <Slider
                         x:Name="BadgeOpacitySlider"
                         AutomationProperties.AutomationId="EditorBadgeOpacitySlider"
-                        AutomationProperties.Name="Badge opacity"
-                        Header="Badge opacity"
+                        x:Uid="EditorControlBadgeOpacityName"
                         Maximum="100"
                         Minimum="0"
                         StepFrequency="1"
@@ -505,11 +478,11 @@
                         <TextBlock
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="Number color" />
+                            x:Uid="EditorControlNumberColorText" />
                         <local:SwatchColorPicker
                             x:Name="NumberColorPicker"
                             AutomationProperties.AutomationId="EditorNumberColorButton"
-                            AutomationProperties.Name="Number color"
+                            x:Uid="EditorControlNumberColorName"
                             ColorChanged="OnNumberColorChanged"
                             IsAlphaEnabled="True" />
                     </StackPanel>
@@ -518,8 +491,7 @@
                 <StackPanel x:Name="MagnifySection" Spacing="12" Visibility="Collapsed">
                     <studio:StudioSliderRow
                         x:Name="LensZoomSlider"
-                        Title="Zoom"
-                        AccessibleName="Lens zoom"
+                        x:Uid="EditorControlZoomTitle"
                         Maximum="5"
                         Minimum="1"
                         SliderAutomationId="EditorLensZoom"
@@ -527,8 +499,7 @@
                     <StackPanel Spacing="2">
                         <studio:StudioSliderRow
                             x:Name="LensSizeSlider"
-                            Title="Size"
-                            AccessibleName="Lens diameter as a percentage of the shorter image side"
+                            x:Uid="EditorControlSizeTitle"
                             Maximum="100"
                             Minimum="5"
                             SliderAutomationId="EditorLensSize"
@@ -536,20 +507,19 @@
                         <TextBlock
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="Diameter as a percentage of the shorter image side."
+                            x:Uid="EditorControlDiameterAsAPercentageOfTheShorterText"
                             TextWrapping="Wrap" />
                     </StackPanel>
                     <StackPanel Spacing="2">
                         <ToggleSwitch
                             x:Name="LensOpticsSwitch"
                             AutomationProperties.AutomationId="EditorLensOptics"
-                            AutomationProperties.Name="Glass optics"
-                            Header="Glass optics"
+                            x:Uid="EditorControlGlassOpticsName"
                             Toggled="OnLensOpticsChanged" />
                         <TextBlock
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="Bend light and add a subtle color fringe at the rim. Turn off for a plain lens."
+                            x:Uid="EditorControlBendLightAndAddASubtleColorText"
                             TextWrapping="Wrap" />
                     </StackPanel>
                 </StackPanel>
@@ -557,24 +527,23 @@
                 <!--  Pointer (item order matches PointerStyle)  -->
                 <StackPanel x:Name="PointerSection" Spacing="8" Visibility="Collapsed">
                     <StackPanel Spacing="4">
-                        <TextBlock Text="Style" />
+                        <TextBlock x:Uid="EditorControlStyleText" />
                         <studio:StudioSegmented
                             x:Name="PointerStyleChoice"
                             HorizontalAlignment="Stretch"
                             studio:StudioSegmentedChoice.KeepsLatestChoice="True"
                             AutomationProperties.AutomationId="EditorPointerStyleChoice"
-                            AutomationProperties.Name="Pointer style"
+                            x:Uid="EditorControlPointerStyleName"
                             SelectionChanged="OnPointerStyleChanged">
-                            <controls:SegmentedItem Content="Arrow" />
-                            <controls:SegmentedItem Content="Hand" />
-                            <controls:SegmentedItem Content="I-beam" />
+                            <controls:SegmentedItem x:Uid="EditorControlArrowContent" />
+                            <controls:SegmentedItem x:Uid="EditorControlHandContent" />
+                            <controls:SegmentedItem x:Uid="EditorControlIBeamContent" />
                         </studio:StudioSegmented>
                     </StackPanel>
                     <Slider
                         x:Name="PointerSizeSlider"
                         AutomationProperties.AutomationId="EditorPointerSizeSlider"
-                        AutomationProperties.Name="Pointer size in pixels"
-                        Header="Size"
+                        x:Uid="EditorControlPointerSizeInPixelsName"
                         PointerCaptureLost="OnTextStyleSliderPointerCaptureLost"
                         PointerPressed="OnTextStyleSliderPointerPressed"
                         PointerReleased="OnTextStyleSliderPointerReleased"
@@ -583,19 +552,18 @@
                     <TextBlock
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="Fill" />
+                        x:Uid="EditorControlFillText" />
                     <local:SwatchColorPicker
                         x:Name="PointerFillColorPicker"
                         AutomationProperties.AutomationId="EditorPointerFillColorButton"
-                        AutomationProperties.Name="Pointer fill color"
+                        x:Uid="EditorControlPointerFillColorName"
                         AllowTransparent="True"
                         ColorChanged="OnPointerFillColorChanged"
                         IsAlphaEnabled="True" />
                     <Slider
                         x:Name="PointerFillOpacitySlider"
                         AutomationProperties.AutomationId="EditorPointerFillOpacitySlider"
-                        AutomationProperties.Name="Fill opacity"
-                        Header="Fill opacity"
+                        x:Uid="EditorControlFillOpacityName"
                         Maximum="100"
                         Minimum="0"
                         PointerCaptureLost="OnTextStyleSliderPointerCaptureLost"
@@ -606,19 +574,18 @@
                     <TextBlock
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="Stroke" />
+                        x:Uid="EditorControlStrokeText" />
                     <local:SwatchColorPicker
                         x:Name="PointerStrokeColorPicker"
                         AutomationProperties.AutomationId="EditorPointerStrokeColorButton"
-                        AutomationProperties.Name="Pointer stroke color"
+                        x:Uid="EditorControlPointerStrokeColorName"
                         AllowTransparent="True"
                         ColorChanged="OnPointerStrokeColorChanged"
                         IsAlphaEnabled="True" />
                     <Slider
                         x:Name="PointerStrokeOpacitySlider"
                         AutomationProperties.AutomationId="EditorPointerStrokeOpacitySlider"
-                        AutomationProperties.Name="Stroke opacity"
-                        Header="Stroke opacity"
+                        x:Uid="EditorControlStrokeOpacityName"
                         Maximum="100"
                         Minimum="0"
                         PointerCaptureLost="OnTextStyleSliderPointerCaptureLost"
@@ -629,8 +596,7 @@
                     <Slider
                         x:Name="PointerStrokeWidthSlider"
                         AutomationProperties.AutomationId="EditorPointerStrokeWidthSlider"
-                        AutomationProperties.Name="Stroke width"
-                        Header="Stroke width"
+                        x:Uid="EditorControlStrokeWidthNamePointerStrokeWidthSlider"
                         Maximum="20"
                         Minimum="0"
                         PointerCaptureLost="OnTextStyleSliderPointerCaptureLost"
@@ -641,18 +607,15 @@
                     <CheckBox
                         x:Name="PointerShadowCheck"
                         AutomationProperties.AutomationId="EditorPointerShadowCheck"
-                        AutomationProperties.Name="Drop shadow"
+                        x:Uid="EditorControlDropShadowName"
                         Checked="OnPointerShadowToggled"
-                        Content="Drop shadow"
                         Unchecked="OnPointerShadowToggled" />
                     <Button
                         x:Name="PointerPlaceAtCenterButton"
                         HorizontalAlignment="Stretch"
                         AutomationProperties.AutomationId="EditorPointerPlaceAtCenter"
-                        AutomationProperties.HelpText="Adds a pointer at the center and selects it for adjustment."
-                        AutomationProperties.Name="Place pointer at center"
-                        Click="OnPointerPlaceAtCenterClick"
-                        Content="Place pointer at center" />
+                        x:Uid="EditorControlAddsAPointerAtTheCenterAndHelpText"
+                        Click="OnPointerPlaceAtCenterClick" />
                 </StackPanel>
 
                 <!--  Rotation (selected rotatable annotation)  -->
@@ -660,8 +623,7 @@
                     <Slider
                         x:Name="RotationSlider"
                         AutomationProperties.AutomationId="EditorRotationSlider"
-                        AutomationProperties.Name="Rotation"
-                        Header="Rotation"
+                        x:Uid="EditorControlRotationName"
                         Maximum="180"
                         Minimum="-180"
                         PointerCaptureLost="OnTextStyleSliderPointerCaptureLost"
@@ -690,7 +652,7 @@
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center"
                                 AutomationProperties.AutomationId="EditorSelectedEmoji"
-                                AutomationProperties.Name="Selected emoji"
+                                x:Uid="EditorControlSelectedEmojiName"
                                 FontFamily="Segoe UI Emoji"
                                 FontSize="26"
                                 IsColorFontEnabled="True"
@@ -701,10 +663,8 @@
                             Grid.Column="1"
                             VerticalAlignment="Center"
                             AutomationProperties.AutomationId="EditorCustomEmojiBox"
-                            AutomationProperties.Name="Custom emoji"
-                            PlaceholderText="Type or paste"
-                            TextChanged="OnCustomEmojiTextChanged"
-                            ToolTipService.ToolTip="Type or paste any emoji, or open the Windows emoji panel." />
+                            x:Uid="EditorControlCustomEmojiName"
+                            TextChanged="OnCustomEmojiTextChanged" />
                         <Button
                             x:Name="OpenEmojiPanelButton"
                             Grid.Column="2"
@@ -713,9 +673,8 @@
                             Padding="0"
                             VerticalAlignment="Center"
                             AutomationProperties.AutomationId="EditorOpenEmojiPanel"
-                            AutomationProperties.Name="Open emoji panel"
-                            Click="OnOpenEmojiPanelClick"
-                            ToolTipService.ToolTip="Open the Windows emoji panel (Win+.)">
+                            x:Uid="EditorControlOpenEmojiPanelName"
+                            Click="OnOpenEmojiPanelClick">
                             <FontIcon FontSize="16" Glyph="&#xE76E;" />
                         </Button>
                     </Grid>
@@ -723,11 +682,11 @@
                         <TextBlock
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="Recent" />
+                            x:Uid="EditorControlRecentText" />
                         <GridView
                             x:Name="RecentEmojiGrid" AutomationProperties.AutomationId="EditorRecentEmojiGrid"
                             Padding="0"
-                            AutomationProperties.Name="Recent emoji"
+                            x:Uid="EditorControlRecentEmojiName"
                             IsItemClickEnabled="True"
                             ItemClick="OnEmojiItemClick"
                             ItemContainerStyle="{StaticResource EmojiGridItemStyle}"
@@ -738,11 +697,11 @@
                         <TextBlock
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="Common" />
+                            x:Uid="EditorControlCommonText" />
                         <GridView
                             x:Name="CommonEmojiGrid" AutomationProperties.AutomationId="EditorCommonEmojiGrid"
                             Padding="0"
-                            AutomationProperties.Name="Common emoji"
+                            x:Uid="EditorControlCommonEmojiName"
                             IsItemClickEnabled="True"
                             ItemClick="OnEmojiItemClick"
                             ItemContainerStyle="{StaticResource EmojiGridItemStyle}"
@@ -754,33 +713,33 @@
                 <!--  Redaction style + strength  -->
                 <StackPanel x:Name="RedactSection" Spacing="8">
                     <StackPanel Spacing="4">
-                        <TextBlock Text="Style" />
+                        <TextBlock x:Uid="EditorControlStyleText" />
                         <studio:StudioSegmented
                             x:Name="RedactStyleChoice"
                             HorizontalAlignment="Stretch"
                             studio:StudioSegmentedChoice.KeepsLatestChoice="True"
                             AutomationProperties.AutomationId="EditorRedactStyleChoice"
-                            AutomationProperties.Name="Redaction style"
+                            x:Uid="EditorControlRedactionStyleName"
                             SelectionChanged="OnRedactionStyleChanged">
-                            <controls:SegmentedItem Content="Blur" />
-                            <controls:SegmentedItem Content="Pixelate" />
-                            <controls:SegmentedItem Content="Solid" />
+                            <controls:SegmentedItem x:Uid="EditorControlBlurContent" />
+                            <controls:SegmentedItem x:Uid="EditorControlPixelateContent" />
+                            <controls:SegmentedItem x:Uid="EditorControlSolidContent" />
                         </studio:StudioSegmented>
                     </StackPanel>
-                    <TextBlock Text="Blur and pixelation can leave text readable. Use Solid to cover sensitive information."
+                    <TextBlock x:Uid="EditorControlBlurAndPixelationCanLeaveTextReadableText"
                                Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" />
                     <StackPanel Spacing="4">
-                        <TextBlock Text="Strength" />
+                        <TextBlock x:Uid="EditorControlStrengthText" />
                         <studio:StudioSegmented
                             x:Name="RedactionChoice"
                             HorizontalAlignment="Stretch"
                             studio:StudioSegmentedChoice.KeepsLatestChoice="True"
                             AutomationProperties.AutomationId="EditorRedactionChoice"
-                            AutomationProperties.Name="Redaction strength"
+                            x:Uid="EditorControlRedactionStrengthName"
                             SelectionChanged="OnRedactionLevelChanged">
-                            <controls:SegmentedItem Content="Light" />
-                            <controls:SegmentedItem Content="Medium" />
-                            <controls:SegmentedItem Content="Heavy" />
+                            <controls:SegmentedItem x:Uid="EditorControlLightContent" />
+                            <controls:SegmentedItem x:Uid="EditorControlMediumContent" />
+                            <controls:SegmentedItem x:Uid="EditorControlHeavyContent" />
                         </studio:StudioSegmented>
                     </StackPanel>
                 </StackPanel>
@@ -791,30 +750,28 @@
                         x:Name="FindSensitiveTextButton"
                         HorizontalAlignment="Stretch"
                         AutomationProperties.AutomationId="EditorFindSensitiveTextButton"
-                        AutomationProperties.HelpText="Find likely email addresses, phone numbers, IP addresses, payment cards, and API keys or tokens on this device. Does not change the image until you apply."
-                        Click="OnFindSensitiveTextClick"
-                        ToolTipService.ToolTip="Find likely sensitive text on this device">
+                        x:Uid="EditorControlFindLikelyEmailAddressesPhoneNumbersIpHelpText"
+                        Click="OnFindSensitiveTextClick">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <FontIcon FontSize="14" Glyph="&#xE721;" />
-                            <TextBlock Text="Find sensitive text" />
+                            <TextBlock x:Uid="EditorControlFindSensitiveTextText" />
                         </StackPanel>
                     </Button>
                     <Button
                         x:Name="FindNameOrPhraseButton"
                         HorizontalAlignment="Stretch"
                         AutomationProperties.AutomationId="EditorFindNameOrPhraseButton"
-                        AutomationProperties.Name="Find name or phrase"
-                        AutomationProperties.HelpText="Search this screenshot locally and review each match before applying redactions."
+                        x:Uid="EditorControlFindNameOrPhraseName"
                         Click="OnFindSensitiveTextClick">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <FontIcon FontSize="14" Glyph="&#xE721;" />
-                            <TextBlock Text="Find name or phrase" />
+                            <TextBlock x:Uid="EditorControlFindNameOrPhraseText" />
                         </StackPanel>
                     </Button>
                     <TextBlock
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="Processed on this device. Suggestions may miss sensitive text; review before sharing."
+                        x:Uid="EditorControlProcessedOnThisDeviceSuggestionsMayMissText"
                         TextWrapping="Wrap" />
                 </StackPanel>
 
@@ -828,13 +785,12 @@
                         x:Name="BackgroundStyleChoice"
                         HorizontalAlignment="Stretch"
                         AutomationProperties.AutomationId="EditorBackgroundStyleChoice"
-                        AutomationProperties.Name="Background style"
-                        Header="Style"
+                        x:Uid="EditorControlBackgroundStyleName"
                         SelectionChanged="OnBgStyleChanged">
-                        <ComboBoxItem Content="None" />
-                        <ComboBoxItem Content="Solid" />
-                        <ComboBoxItem Content="Gradient" />
-                        <ComboBoxItem Content="Image" />
+                        <ComboBoxItem x:Uid="EditorControlNoneContent" />
+                        <ComboBoxItem x:Uid="EditorControlSolidContent" />
+                        <ComboBoxItem x:Uid="EditorControlGradientContent" />
+                        <ComboBoxItem x:Uid="EditorControlImageContent" />
                     </ComboBox>
 
                     <gallery:BackgroundGallery
@@ -849,76 +805,73 @@
                             AutomationProperties.AutomationId="EditorBackgroundImageName"
                             TextWrapping="Wrap" />
                         <StackPanel Spacing="4">
-                            <TextBlock Text="Background image placement" TextWrapping="Wrap" />
+                            <TextBlock x:Uid="EditorControlBackgroundImagePlacementText" TextWrapping="Wrap" />
                             <studio:StudioSegmented
                                 x:Name="BackgroundImagePlacementChoice"
                                 HorizontalAlignment="Stretch"
                                 studio:StudioSegmentedChoice.KeepsLatestChoice="True"
                                 AutomationProperties.AutomationId="EditorBackgroundImagePlacementChoice"
-                                AutomationProperties.Name="Background image placement"
+                                x:Uid="EditorControlBackgroundImagePlacementName"
                                 SelectionChanged="OnBackgroundImagePlacementChanged">
-                                <controls:SegmentedItem Content="Fill" />
-                                <controls:SegmentedItem Content="Fit" />
+                                <controls:SegmentedItem x:Uid="EditorControlFillContent" />
+                                <controls:SegmentedItem x:Uid="EditorControlFitContent" />
                             </studio:StudioSegmented>
                         </StackPanel>
                         <TextBlock
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Style="{StaticResource CaptionTextBlockStyle}"
                             x:Name="ImageFileHint"
-                            Text="Still PNG, JPEG, or WebP; up to 32 megapixels."
+                            x:Uid="ShotToolsImageFileHint"
                             TextWrapping="Wrap" />
                         <Button
                             x:Name="RemoveBackgroundImageButton"
                             HorizontalAlignment="Stretch"
                             AutomationProperties.AutomationId="EditorRemoveBackgroundImageButton"
-                            AutomationProperties.Name="Remove background image"
-                            Click="OnRemoveBackgroundImage"
-                            Content="Remove image" />
+                            x:Uid="EditorControlRemoveBackgroundImageName"
+                            Click="OnRemoveBackgroundImage" />
                     </StackPanel>
 
                     <TextBlock
                         x:Name="SolidPresetHeader"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="Solid presets" />
+                        x:Uid="EditorControlSolidPresetsText" />
                     <GridView
                         x:Name="SolidPresetGrid" AutomationProperties.AutomationId="EditorSolidPresetGrid"
                         Padding="0"
-                        AutomationProperties.Name="Solid background presets"
+                        x:Uid="ShotToolsSolidPresets"
                         SelectionMode="None" />
 
                     <TextBlock
                         x:Name="GradientPresetHeader"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="Gradient presets" />
+                        x:Uid="EditorControlGradientPresetsText" />
                     <GridView
                         x:Name="GradientPresetGrid" AutomationProperties.AutomationId="EditorGradientPresetGrid"
                         Padding="0"
-                        AutomationProperties.Name="Gradient background presets"
+                        x:Uid="ShotToolsGradientPresets"
                         SelectionMode="None" />
 
                     <Slider
                         x:Name="GradientDirectionSlider"
                         AutomationProperties.AutomationId="EditorGradientDirectionSlider"
-                        AutomationProperties.Name="Gradient direction"
-                        Header="Gradient direction"
+                        x:Uid="EditorControlGradientDirectionName"
                         Maximum="360"
                         Minimum="0"
                         StepFrequency="1"
-                        ToolTipService.ToolTip="Direction from the first color to the second. 0° is left to right; 90° is top to bottom."
                         ValueChanged="OnGradientDirectionChanged" />
 
                     <StackPanel x:Name="CustomColorPanel" Spacing="8">
                         <TextBlock
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="Custom color" />
+                            x:Uid="EditorControlCustomColorText" />
                         <Button
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Left"
                             AutomationProperties.AutomationId="EditorCustomSolidBgColorButton"
-                            AutomationProperties.Name="Choose custom solid background color"
+                            x:Uid="ShotToolsChooseSolid"
                             Click="OnChooseCustomSolidColor">
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Border
@@ -928,7 +881,7 @@
                                     BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
                                     BorderThickness="1"
                                     CornerRadius="4" />
-                                <TextBlock VerticalAlignment="Center" Text="Choose color…" />
+                                <TextBlock VerticalAlignment="Center" x:Uid="ShotToolsChooseColorLabel" />
                             </StackPanel>
                         </Button>
                     </StackPanel>
@@ -937,12 +890,12 @@
                         <TextBlock
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="Custom gradient colors" />
+                            x:Uid="ShotToolsGradientColors" />
                         <Button
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Left"
                             AutomationProperties.AutomationId="EditorGradientStartColorButton"
-                            AutomationProperties.Name="Choose first gradient color"
+                            x:Uid="ShotToolsChooseFirst"
                             Click="OnChooseGradientStartColor">
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Border
@@ -952,14 +905,14 @@
                                     BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
                                     BorderThickness="1"
                                     CornerRadius="4" />
-                                <TextBlock VerticalAlignment="Center" Text="First color…" />
+                                <TextBlock VerticalAlignment="Center" x:Uid="ShotToolsFirstColor" />
                             </StackPanel>
                         </Button>
                         <Button
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Left"
                             AutomationProperties.AutomationId="EditorGradientEndColorButton"
-                            AutomationProperties.Name="Choose second gradient color"
+                            x:Uid="ShotToolsChooseSecond"
                             Click="OnChooseGradientEndColor">
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Border
@@ -969,7 +922,7 @@
                                     BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
                                     BorderThickness="1"
                                     CornerRadius="4" />
-                                <TextBlock VerticalAlignment="Center" Text="Second color…" />
+                                <TextBlock VerticalAlignment="Center" x:Uid="ShotToolsSecondColor" />
                             </StackPanel>
                         </Button>
                     </StackPanel>
@@ -977,8 +930,7 @@
                     <Slider
                         x:Name="PaddingSlider"
                         AutomationProperties.AutomationId="EditorPaddingSlider"
-                        AutomationProperties.Name="Padding"
-                        Header="Padding"
+                        x:Uid="EditorControlPaddingName"
                         Maximum="160"
                         Minimum="0"
                         StepFrequency="2"
@@ -986,19 +938,15 @@
                     <CheckBox
                         x:Name="ExpandCanvasCheck"
                         AutomationProperties.AutomationId="EditorExpandCanvasCheck"
-                        AutomationProperties.HelpText="Adds space on the sides where annotations reach past the screenshot."
-                        AutomationProperties.Name="Expand canvas to fit annotations"
+                        x:Uid="EditorControlExpandCanvasToFitAnnotationsName"
                         Checked="OnExpandCanvasToggled"
-                        Content="Expand canvas to fit annotations"
-                        ToolTipService.ToolTip="Adds space on the sides where annotations reach past the screenshot."
                         Unchecked="OnExpandCanvasToggled" />
                     <ComboBox
                         x:Name="ExportFrameCombo"
                         AutomationProperties.AutomationId="EditorExportFrameCombo"
-                        AutomationProperties.Name="Export frame"
-                        Header="Frame"
+                        x:Uid="EditorControlFrameHeader"
                         SelectionChanged="OnExportFrameChanged">
-                        <ComboBoxItem Content="Original" />
+                        <ComboBoxItem x:Uid="EditorControlOriginalContent" />
                         <ComboBoxItem Content="1:1" />
                         <ComboBoxItem Content="4:3" />
                         <ComboBoxItem Content="16:9" />
@@ -1010,7 +958,7 @@
                             x:Name="AlignmentHeader"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="Image alignment" />
+                            x:Uid="EditorControlImageAlignmentText" />
                         <!--
                             3×3 placement grid: one tap sets both axes. Each cell is a ToggleButton
                             whose checked state mirrors the controller's H+V alignment; arrow keys
@@ -1019,7 +967,7 @@
                         <Grid
                             x:Name="AlignmentGrid"
                             HorizontalAlignment="Left"
-                            AutomationProperties.Name="Image alignment"
+                            x:Uid="EditorControlImageAlignmentName"
                             ColumnSpacing="4"
                             RowSpacing="4"
                             XYFocusKeyboardNavigation="Enabled">
@@ -1051,22 +999,21 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
 
-                            <ToggleButton Grid.Row="0" Grid.Column="0" Style="{StaticResource AlignmentCellStyle}" Tag="0,0" Click="OnAlignmentCellClicked" AutomationProperties.AutomationId="EditorAlignTopLeft" AutomationProperties.Name="Top-left image alignment" ToolTipService.ToolTip="Top left"><TextBlock Style="{StaticResource AlignmentDotStyle}" /></ToggleButton>
-                            <ToggleButton Grid.Row="0" Grid.Column="1" Style="{StaticResource AlignmentCellStyle}" Tag="1,0" Click="OnAlignmentCellClicked" AutomationProperties.AutomationId="EditorAlignTopCenter" AutomationProperties.Name="Top-center image alignment" ToolTipService.ToolTip="Top center"><TextBlock Style="{StaticResource AlignmentDotStyle}" /></ToggleButton>
-                            <ToggleButton Grid.Row="0" Grid.Column="2" Style="{StaticResource AlignmentCellStyle}" Tag="2,0" Click="OnAlignmentCellClicked" AutomationProperties.AutomationId="EditorAlignTopRight" AutomationProperties.Name="Top-right image alignment" ToolTipService.ToolTip="Top right"><TextBlock Style="{StaticResource AlignmentDotStyle}" /></ToggleButton>
-                            <ToggleButton Grid.Row="1" Grid.Column="0" Style="{StaticResource AlignmentCellStyle}" Tag="0,1" Click="OnAlignmentCellClicked" AutomationProperties.AutomationId="EditorAlignMiddleLeft" AutomationProperties.Name="Middle-left image alignment" ToolTipService.ToolTip="Middle left"><TextBlock Style="{StaticResource AlignmentDotStyle}" /></ToggleButton>
-                            <ToggleButton Grid.Row="1" Grid.Column="1" Style="{StaticResource AlignmentCellStyle}" Tag="1,1" Click="OnAlignmentCellClicked" AutomationProperties.AutomationId="EditorAlignCenter" AutomationProperties.Name="Center image alignment" ToolTipService.ToolTip="Center"><TextBlock Style="{StaticResource AlignmentDotStyle}" /></ToggleButton>
-                            <ToggleButton Grid.Row="1" Grid.Column="2" Style="{StaticResource AlignmentCellStyle}" Tag="2,1" Click="OnAlignmentCellClicked" AutomationProperties.AutomationId="EditorAlignMiddleRight" AutomationProperties.Name="Middle-right image alignment" ToolTipService.ToolTip="Middle right"><TextBlock Style="{StaticResource AlignmentDotStyle}" /></ToggleButton>
-                            <ToggleButton Grid.Row="2" Grid.Column="0" Style="{StaticResource AlignmentCellStyle}" Tag="0,2" Click="OnAlignmentCellClicked" AutomationProperties.AutomationId="EditorAlignBottomLeft" AutomationProperties.Name="Bottom-left image alignment" ToolTipService.ToolTip="Bottom left"><TextBlock Style="{StaticResource AlignmentDotStyle}" /></ToggleButton>
-                            <ToggleButton Grid.Row="2" Grid.Column="1" Style="{StaticResource AlignmentCellStyle}" Tag="1,2" Click="OnAlignmentCellClicked" AutomationProperties.AutomationId="EditorAlignBottomCenter" AutomationProperties.Name="Bottom-center image alignment" ToolTipService.ToolTip="Bottom center"><TextBlock Style="{StaticResource AlignmentDotStyle}" /></ToggleButton>
-                            <ToggleButton Grid.Row="2" Grid.Column="2" Style="{StaticResource AlignmentCellStyle}" Tag="2,2" Click="OnAlignmentCellClicked" AutomationProperties.AutomationId="EditorAlignBottomRight" AutomationProperties.Name="Bottom-right image alignment" ToolTipService.ToolTip="Bottom right"><TextBlock Style="{StaticResource AlignmentDotStyle}" /></ToggleButton>
+                            <ToggleButton Grid.Row="0" Grid.Column="0" Style="{StaticResource AlignmentCellStyle}" Tag="0,0" Click="OnAlignmentCellClicked" AutomationProperties.AutomationId="EditorAlignTopLeft" x:Uid="EditorControlTopLeftToolTip"><TextBlock Style="{StaticResource AlignmentDotStyle}" /></ToggleButton>
+                            <ToggleButton Grid.Row="0" Grid.Column="1" Style="{StaticResource AlignmentCellStyle}" Tag="1,0" Click="OnAlignmentCellClicked" AutomationProperties.AutomationId="EditorAlignTopCenter" x:Uid="ShotToolsTopCenter"><TextBlock Style="{StaticResource AlignmentDotStyle}" /></ToggleButton>
+                            <ToggleButton Grid.Row="0" Grid.Column="2" Style="{StaticResource AlignmentCellStyle}" Tag="2,0" Click="OnAlignmentCellClicked" AutomationProperties.AutomationId="EditorAlignTopRight" x:Uid="EditorControlTopRightToolTip"><TextBlock Style="{StaticResource AlignmentDotStyle}" /></ToggleButton>
+                            <ToggleButton Grid.Row="1" Grid.Column="0" Style="{StaticResource AlignmentCellStyle}" Tag="0,1" Click="OnAlignmentCellClicked" AutomationProperties.AutomationId="EditorAlignMiddleLeft" x:Uid="ShotToolsMiddleLeft"><TextBlock Style="{StaticResource AlignmentDotStyle}" /></ToggleButton>
+                            <ToggleButton Grid.Row="1" Grid.Column="1" Style="{StaticResource AlignmentCellStyle}" Tag="1,1" Click="OnAlignmentCellClicked" AutomationProperties.AutomationId="EditorAlignCenter" x:Uid="EditorControlCenterToolTip"><TextBlock Style="{StaticResource AlignmentDotStyle}" /></ToggleButton>
+                            <ToggleButton Grid.Row="1" Grid.Column="2" Style="{StaticResource AlignmentCellStyle}" Tag="2,1" Click="OnAlignmentCellClicked" AutomationProperties.AutomationId="EditorAlignMiddleRight" x:Uid="ShotToolsMiddleRight"><TextBlock Style="{StaticResource AlignmentDotStyle}" /></ToggleButton>
+                            <ToggleButton Grid.Row="2" Grid.Column="0" Style="{StaticResource AlignmentCellStyle}" Tag="0,2" Click="OnAlignmentCellClicked" AutomationProperties.AutomationId="EditorAlignBottomLeft" x:Uid="EditorControlBottomLeftToolTip"><TextBlock Style="{StaticResource AlignmentDotStyle}" /></ToggleButton>
+                            <ToggleButton Grid.Row="2" Grid.Column="1" Style="{StaticResource AlignmentCellStyle}" Tag="1,2" Click="OnAlignmentCellClicked" AutomationProperties.AutomationId="EditorAlignBottomCenter" x:Uid="ShotToolsBottomCenter"><TextBlock Style="{StaticResource AlignmentDotStyle}" /></ToggleButton>
+                            <ToggleButton Grid.Row="2" Grid.Column="2" Style="{StaticResource AlignmentCellStyle}" Tag="2,2" Click="OnAlignmentCellClicked" AutomationProperties.AutomationId="EditorAlignBottomRight" x:Uid="EditorControlBottomRightToolTip"><TextBlock Style="{StaticResource AlignmentDotStyle}" /></ToggleButton>
                         </Grid>
                     </StackPanel>
                     <Slider
                         x:Name="CornerSlider"
                         AutomationProperties.AutomationId="EditorCornerSlider"
-                        AutomationProperties.Name="Corner radius"
-                        Header="Image corners"
+                        x:Uid="EditorControlCornerRadiusNameCornerSlider"
                         Maximum="60"
                         Minimum="0"
                         StepFrequency="1"
@@ -1074,8 +1021,7 @@
                     <Slider
                         x:Name="ShadowSlider"
                         AutomationProperties.AutomationId="EditorShadowSlider"
-                        AutomationProperties.Name="Shadow"
-                        Header="Shadow"
+                        x:Uid="EditorControlShadowName"
                         Maximum="40"
                         Minimum="0"
                         StepFrequency="1"

@@ -105,12 +105,17 @@ public sealed partial class StudioStyleSample : UserControl
     {
         var background = style.Canvas.Background.Style switch
         {
-            StudioBackgroundStyle.None => "black",
-            StudioBackgroundStyle.Gradient => "gradient",
-            _ => "solid color",
+            StudioBackgroundStyle.None => AppText.Get("SavedStyleBlackBackground"),
+            StudioBackgroundStyle.Gradient => AppText.Get("SavedStyleGradientBackground"),
+            _ => AppText.Get("SavedStyleSolidBackground"),
         };
-        return $"Style sample, an illustration with sample content: {background} background, screen card, camera bubble, sample arrow, line, pointer, callout, text and shape, a {style.Clicks.Style.ToString().ToLowerInvariant()} click highlight, and a {style.Captions.Position.ToString().ToLowerInvariant()} caption.";
+        var position = style.Captions.Position == StudioCaptionPosition.Top
+            ? AppText.Get("InspectorCaptionsPositionTop.Content") : AppText.Get("InspectorCaptionsPositionBottom.Content");
+        return AppText.Format("SavedStyleSampleSummary", background, StudioStyleVisuals.ClickName(style.Clicks.Style), position);
     }
+
+    private static string SampleText(StudioResolvedAnnotation mark) =>
+        mark.Kind == StudioAnnotationKinds.Callout ? AppText.Get("SavedStyleSampleClick") : AppText.Get("EditorText");
 
     private void OnDraw(CanvasControl sender, CanvasDrawEventArgs args)
     {
@@ -119,7 +124,8 @@ public sealed partial class StudioStyleSample : UserControl
             return;
         }
 
-        var geometry = StudioStyleSampleLayout.Compute(StudioStyleDraft.Normalize(_style));
+        var geometry = StudioStyleSampleLayout.Compute(StudioStyleDraft.Normalize(_style),
+            (mark, width, height) => StudioAnnotationTextMeasure.LayoutBox(mark with { Text = SampleText(mark) }, width, height));
         var scale = Math.Min(sender.ActualWidth / geometry.CanvasWidth, sender.ActualHeight / geometry.CanvasHeight);
         var session = args.DrawingSession;
         var radius = (float)Math.Max(0, FrameRadius);
@@ -430,7 +436,7 @@ public sealed partial class StudioStyleSample : UserControl
             FontSize = (float)mark.Font,
             WordWrapping = CanvasWordWrapping.NoWrap,
         };
-        session.DrawText(mark.Text, ToRect(box.TextRect), WithOpacity(StudioStyleVisuals.ParseColor(mark.TextColor, Black), mark.Opacity), format);
+        session.DrawText(SampleText(mark), ToRect(box.TextRect), WithOpacity(StudioStyleVisuals.ParseColor(mark.TextColor, Black), mark.Opacity), format);
     }
 
     private static void DrawLine(CanvasDrawingSession session, StudioResolvedAnnotation line)
@@ -478,7 +484,7 @@ public sealed partial class StudioStyleSample : UserControl
             FontWeight = style.IsBold ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.Normal,
             WordWrapping = CanvasWordWrapping.NoWrap,
         };
-        using var layout = new CanvasTextLayout(session, geometry.Caption.Text, format, (float)style.LongestLine, (float)geometry.CanvasHeight);
+        using var layout = new CanvasTextLayout(session, AppText.Get("SavedStyleSampleCaption"), format, (float)style.LongestLine, (float)geometry.CanvasHeight);
         var bounds = layout.LayoutBounds;
         var origin = new Vector2(
             (float)((geometry.CanvasWidth - bounds.Width) / 2 - bounds.X),

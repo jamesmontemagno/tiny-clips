@@ -9,7 +9,6 @@
     xmlns:local="using:TinyClips.App.Views.ClipsLibrary"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:vm="using:TinyClips.App.ViewModels.ClipsLibrary"
-    Title="Tiny Clips — Library"
     mc:Ignorable="d">
     <Window.SystemBackdrop>
         <MicaBackdrop />
@@ -24,11 +23,11 @@
         <!--  Title bar  -->
         <TitleBar
             x:Name="AppTitleBar"
+            x:Uid="LibraryTitleBar"
             Grid.Row="0"
             AutomationProperties.AutomationId="ClipsLibraryTitleBar"
             IsPaneToggleButtonVisible="True"
-            PaneToggleRequested="OnPaneToggleRequested"
-            Title="Library">
+            PaneToggleRequested="OnPaneToggleRequested">
             <TitleBar.IconSource>
                 <ImageIconSource ImageSource="/Assets/AppIcon.ico" />
             </TitleBar.IconSource>
@@ -72,7 +71,7 @@
                     Padding="16,10,16,8"
                     ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" MinWidth="280" MaxWidth="560" />
+                        <ColumnDefinition Width="*" MinWidth="190" MaxWidth="560" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
@@ -88,9 +87,8 @@
                         Grid.Column="0"
                         VerticalAlignment="Center"
                         AutomationProperties.AutomationId="LibrarySearchBox"
-                        AutomationProperties.Name="Search clips"
+                        x:Uid="LibrarySearchBox"
                         ItemsSource="{x:Bind ViewModel.SearchSuggestions, Mode=OneWay}"
-                        PlaceholderText="Search names, tags, notes  (Ctrl+F)"
                         QueryIcon="Find"
                         QuerySubmitted="OnSearchQuerySubmitted"
                         Text="{x:Bind ViewModel.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
@@ -101,51 +99,51 @@
                         Grid.Column="1"
                         AutomationProperties.AutomationId="LibraryFilterButton"
                         AutomationProperties.Name="{x:Bind local:ClipsLibraryWindow.FilterButtonName(ViewModel.FilterSummary), Mode=OneWay}"
-                        ToolTipService.ToolTip="Sort and filter">
+                        x:Uid="LibraryFilterButton">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <FontIcon FontSize="14" Glyph="&#xE71C;" />
-                            <TextBlock Text="{x:Bind ViewModel.FilterSummary, Mode=OneWay}" />
+                            <TextBlock MaxWidth="180" Text="{x:Bind ViewModel.FilterSummary, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                         <DropDownButton.Flyout>
                             <MenuFlyout Placement="BottomEdgeAlignedLeft">
-                                <MenuFlyoutSubItem AutomationProperties.AutomationId="SortSubMenu" Icon="Sort" Text="Sort">
+                                <MenuFlyoutSubItem x:Uid="LibrarySortMenu" AutomationProperties.AutomationId="SortSubMenu" Icon="Sort">
                                     <RadioMenuFlyoutItem
                                         AutomationProperties.AutomationId="SortNewest"
                                         Command="{x:Bind ViewModel.SetSortCommand}"
                                         CommandParameter="NewestFirst"
                                         GroupName="Sort"
                                         IsChecked="{x:Bind local:ClipsLibraryWindow.IsSort(ViewModel.Sort, 'NewestFirst'), Mode=OneWay}"
-                                        Text="Newest first" />
+                                        x:Uid="LibrarySortNewest" />
                                     <RadioMenuFlyoutItem
                                         AutomationProperties.AutomationId="SortOldest"
                                         Command="{x:Bind ViewModel.SetSortCommand}"
                                         CommandParameter="OldestFirst"
                                         GroupName="Sort"
                                         IsChecked="{x:Bind local:ClipsLibraryWindow.IsSort(ViewModel.Sort, 'OldestFirst'), Mode=OneWay}"
-                                        Text="Oldest first" />
+                                        x:Uid="LibrarySortOldest" />
                                     <RadioMenuFlyoutItem
                                         AutomationProperties.AutomationId="SortLargest"
                                         Command="{x:Bind ViewModel.SetSortCommand}"
                                         CommandParameter="Largest"
                                         GroupName="Sort"
                                         IsChecked="{x:Bind local:ClipsLibraryWindow.IsSort(ViewModel.Sort, 'Largest'), Mode=OneWay}"
-                                        Text="Largest first" />
+                                        x:Uid="LibrarySortLargest" />
                                     <RadioMenuFlyoutItem
                                         AutomationProperties.AutomationId="SortName"
                                         Command="{x:Bind ViewModel.SetSortCommand}"
                                         CommandParameter="Name"
                                         GroupName="Sort"
                                         IsChecked="{x:Bind local:ClipsLibraryWindow.IsSort(ViewModel.Sort, 'Name'), Mode=OneWay}"
-                                        Text="Name" />
+                                        x:Uid="LibrarySortName" />
                                     <RadioMenuFlyoutItem
                                         AutomationProperties.AutomationId="SortFavorites"
                                         Command="{x:Bind ViewModel.SetSortCommand}"
                                         CommandParameter="FavoritesFirst"
                                         GroupName="Sort"
                                         IsChecked="{x:Bind local:ClipsLibraryWindow.IsSort(ViewModel.Sort, 'FavoritesFirst'), Mode=OneWay}"
-                                        Text="Favorites first" />
+                                        x:Uid="LibrarySortFavorites" />
                                 </MenuFlyoutSubItem>
-                                <MenuFlyoutSubItem AutomationProperties.AutomationId="TypeSubMenu" Text="Type">
+                                <MenuFlyoutSubItem x:Uid="LibraryTypeMenu" AutomationProperties.AutomationId="TypeSubMenu">
                                     <MenuFlyoutSubItem.Icon>
                                         <FontIcon Glyph="&#xE8B7;" />
                                     </MenuFlyoutSubItem.Icon>
@@ -155,65 +153,65 @@
                                         CommandParameter="All"
                                         GroupName="Type"
                                         IsChecked="{x:Bind local:ClipsLibraryWindow.IsType(ViewModel.TypeFilter, 'All'), Mode=OneWay}"
-                                        Text="All types" />
+                                        x:Uid="LibraryFilterAll" />
                                     <RadioMenuFlyoutItem
                                         AutomationProperties.AutomationId="FilterScreenshot"
                                         Command="{x:Bind ViewModel.SetTypeFilterCommand}"
                                         CommandParameter="Screenshots"
                                         GroupName="Type"
                                         IsChecked="{x:Bind local:ClipsLibraryWindow.IsType(ViewModel.TypeFilter, 'Screenshots'), Mode=OneWay}"
-                                        Text="Screenshots" />
+                                        x:Uid="LibraryFilterScreenshot" />
                                     <RadioMenuFlyoutItem
                                         AutomationProperties.AutomationId="FilterVideo"
                                         Command="{x:Bind ViewModel.SetTypeFilterCommand}"
                                         CommandParameter="Videos"
                                         GroupName="Type"
                                         IsChecked="{x:Bind local:ClipsLibraryWindow.IsType(ViewModel.TypeFilter, 'Videos'), Mode=OneWay}"
-                                        Text="Videos" />
+                                        x:Uid="LibraryFilterVideo" />
                                     <RadioMenuFlyoutItem
                                         AutomationProperties.AutomationId="FilterGif"
                                         Command="{x:Bind ViewModel.SetTypeFilterCommand}"
                                         CommandParameter="Gifs"
                                         GroupName="Type"
                                         IsChecked="{x:Bind local:ClipsLibraryWindow.IsType(ViewModel.TypeFilter, 'Gifs'), Mode=OneWay}"
-                                        Text="GIFs" />
+                                        x:Uid="LibraryFilterGif" />
                                     <RadioMenuFlyoutItem
                                         AutomationProperties.AutomationId="FilterFavorites"
                                         Command="{x:Bind ViewModel.SetTypeFilterCommand}"
                                         CommandParameter="Favorites"
                                         GroupName="Type"
                                         IsChecked="{x:Bind local:ClipsLibraryWindow.IsType(ViewModel.TypeFilter, 'Favorites'), Mode=OneWay}"
-                                        Text="Favorites" />
+                                        x:Uid="LibraryFilterFavorites" />
                                 </MenuFlyoutSubItem>
-                                <MenuFlyoutSubItem AutomationProperties.AutomationId="DateSubMenu" Icon="Calendar" Text="Date">
+                                <MenuFlyoutSubItem x:Uid="LibraryDateMenu" AutomationProperties.AutomationId="DateSubMenu" Icon="Calendar">
                                     <RadioMenuFlyoutItem
                                         AutomationProperties.AutomationId="FilterDateAll"
                                         Command="{x:Bind ViewModel.SetDateFilterCommand}"
                                         CommandParameter="Any"
                                         GroupName="Date"
                                         IsChecked="{x:Bind local:ClipsLibraryWindow.IsDate(ViewModel.DateFilter, 'Any'), Mode=OneWay}"
-                                        Text="Any date" />
+                                        x:Uid="LibraryFilterDateAll" />
                                     <RadioMenuFlyoutItem
                                         AutomationProperties.AutomationId="FilterDateToday"
                                         Command="{x:Bind ViewModel.SetDateFilterCommand}"
                                         CommandParameter="Today"
                                         GroupName="Date"
                                         IsChecked="{x:Bind local:ClipsLibraryWindow.IsDate(ViewModel.DateFilter, 'Today'), Mode=OneWay}"
-                                        Text="Today" />
+                                        x:Uid="LibraryFilterDateToday" />
                                     <RadioMenuFlyoutItem
                                         AutomationProperties.AutomationId="FilterDateWeek"
                                         Command="{x:Bind ViewModel.SetDateFilterCommand}"
                                         CommandParameter="Last7Days"
                                         GroupName="Date"
                                         IsChecked="{x:Bind local:ClipsLibraryWindow.IsDate(ViewModel.DateFilter, 'Last7Days'), Mode=OneWay}"
-                                        Text="Last 7 days" />
+                                        x:Uid="LibraryFilterDateWeek" />
                                     <RadioMenuFlyoutItem
                                         AutomationProperties.AutomationId="FilterDateMonth"
                                         Command="{x:Bind ViewModel.SetDateFilterCommand}"
                                         CommandParameter="Last30Days"
                                         GroupName="Date"
                                         IsChecked="{x:Bind local:ClipsLibraryWindow.IsDate(ViewModel.DateFilter, 'Last30Days'), Mode=OneWay}"
-                                        Text="Last 30 days" />
+                                        x:Uid="LibraryFilterDateMonth" />
                                 </MenuFlyoutSubItem>
                                 <MenuFlyoutSeparator />
                                 <MenuFlyoutItem
@@ -221,7 +219,7 @@
                                     Command="{x:Bind ViewModel.ClearFiltersCommand}"
                                     Icon="ClearSelection"
                                     IsEnabled="{x:Bind ViewModel.HasActiveFilters, Mode=OneWay}"
-                                    Text="Clear filters" />
+                                    x:Uid="LibraryClearMenu" />
                             </MenuFlyout>
                         </DropDownButton.Flyout>
                     </DropDownButton>
@@ -230,9 +228,8 @@
                         Grid.Column="2"
                         Padding="8"
                         AutomationProperties.AutomationId="ClearLibraryFiltersButton"
-                        AutomationProperties.Name="Clear filters"
+                        x:Uid="LibraryClearButton"
                         Command="{x:Bind ViewModel.ClearFiltersCommand}"
-                        ToolTipService.ToolTip="Clear filters"
                         Visibility="{x:Bind ViewModel.HasActiveFilters, Mode=OneWay}">
                         <FontIcon FontSize="14" Glyph="&#xE894;" />
                     </Button>
@@ -242,28 +239,25 @@
                         x:Name="ViewModeBar"
                         Grid.Column="4"
                         AutomationProperties.AutomationId="ViewModeBar"
-                        AutomationProperties.Name="View mode"
+                        x:Uid="LibraryMode"
                         SelectionChanged="OnViewModeChanged">
                         <SelectorBarItem
                             x:Name="GridViewModeItem"
                             AutomationProperties.AutomationId="GridViewToggle"
-                            AutomationProperties.Name="Grid view"
-                            Icon="ViewAll"
-                            ToolTipService.ToolTip="Grid (Ctrl+Shift+G)" />
+                            x:Uid="LibraryGridMode"
+                            Icon="ViewAll" />
                         <SelectorBarItem
                             x:Name="ListViewModeItem"
                             AutomationProperties.AutomationId="ListViewToggle"
-                            AutomationProperties.Name="List view"
-                            Icon="List"
-                            ToolTipService.ToolTip="List (Ctrl+Shift+L)" />
+                            x:Uid="LibraryListMode"
+                            Icon="List" />
                     </SelectorBar>
 
                     <ToggleButton
                         Grid.Column="5"
                         AutomationProperties.AutomationId="SelectModeToggle"
-                        AutomationProperties.Name="Select clips"
-                        IsChecked="{x:Bind ViewModel.IsSelectionMode, Mode=TwoWay}"
-                        ToolTipService.ToolTip="Select multiple clips (Ctrl+Shift+E)">
+                        x:Uid="LibrarySelectMode"
+                        IsChecked="{x:Bind ViewModel.IsSelectionMode, Mode=TwoWay}">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <FontIcon FontSize="14" Glyph="&#xE762;" />
                             <TextBlock Text="{x:Bind local:ClipsLibraryWindow.SelectLabel(ViewModel.IsSelectionMode), Mode=OneWay}" />
@@ -274,9 +268,8 @@
                         Grid.Column="6"
                         Padding="8"
                         AutomationProperties.AutomationId="DetailPaneToggle"
-                        AutomationProperties.Name="Show details pane"
-                        IsChecked="{x:Bind ViewModel.IsDetailPaneOpen, Mode=TwoWay}"
-                        ToolTipService.ToolTip="Details pane (Ctrl+Shift+D)">
+                        x:Uid="LibraryDetailsToggle"
+                        IsChecked="{x:Bind ViewModel.IsDetailPaneOpen, Mode=TwoWay}">
                         <FontIcon FontSize="14" Glyph="&#xE946;" />
                     </ToggleButton>
 
@@ -284,9 +277,8 @@
                         Grid.Column="7"
                         Padding="8"
                         AutomationProperties.AutomationId="RefreshButton"
-                        AutomationProperties.Name="Refresh"
-                        Command="{x:Bind ViewModel.RefreshCommand}"
-                        ToolTipService.ToolTip="Refresh (Ctrl+R)">
+                        x:Uid="LibraryRefreshButton"
+                        Command="{x:Bind ViewModel.RefreshCommand}">
                         <FontIcon FontSize="14" Glyph="&#xE72C;" />
                     </Button>
 
@@ -294,9 +286,8 @@
                         Grid.Column="8"
                         Padding="8"
                         AutomationProperties.AutomationId="LibrarySettingsButton"
-                        AutomationProperties.Name="Library settings"
-                        Command="{x:Bind ViewModel.OpenSettingsCommand}"
-                        ToolTipService.ToolTip="Library settings">
+                        x:Uid="LibrarySettingsButton"
+                        Command="{x:Bind ViewModel.OpenSettingsCommand}">
                         <FontIcon FontSize="14" Glyph="&#xE713;" />
                     </Button>
                 </Grid>
@@ -333,52 +324,46 @@
                         Grid.Column="1"
                         AutomationProperties.AutomationId="BatchSelectAll"
                         Command="{x:Bind ViewModel.SelectAllCommand}"
-                        Content="Select all"
-                        ToolTipService.ToolTip="Select all (Ctrl+A)" />
+                        x:Uid="LibraryBatchAll" />
                     <Button
                         Grid.Column="2"
                         AutomationProperties.AutomationId="BatchFavorite"
-                        AutomationProperties.Name="Favorite selected"
+                        x:Uid="LibraryBatchFavorite"
                         Command="{x:Bind ViewModel.ToggleFavoriteCommand}"
-                        IsEnabled="{x:Bind ViewModel.HasSelection, Mode=OneWay}"
-                        ToolTipService.ToolTip="Favorite selected">
+                        IsEnabled="{x:Bind ViewModel.HasSelection, Mode=OneWay}">
                         <FontIcon FontSize="14" Glyph="&#xE734;" />
                     </Button>
                     <Button
                         Grid.Column="3"
                         AutomationProperties.AutomationId="BatchAddTag"
-                        AutomationProperties.Name="Add tag to selected"
+                        x:Uid="LibraryBatchTag"
                         Command="{x:Bind ViewModel.EditTagsCommand}"
-                        IsEnabled="{x:Bind ViewModel.HasSelection, Mode=OneWay}"
-                        ToolTipService.ToolTip="Add tag to selected">
+                        IsEnabled="{x:Bind ViewModel.HasSelection, Mode=OneWay}">
                         <FontIcon FontSize="14" Glyph="&#xE8EC;" />
                     </Button>
                     <Button
                         Grid.Column="4"
                         AutomationProperties.AutomationId="BatchCopy"
-                        AutomationProperties.Name="Copy selected"
+                        x:Uid="LibraryBatchCopy"
                         app:CopyFeedback.IsSource="True"
                         Command="{x:Bind ViewModel.CopyCommand}"
-                        IsEnabled="{x:Bind ViewModel.HasSelection, Mode=OneWay}"
-                        ToolTipService.ToolTip="Copy selected (Ctrl+C)">
+                        IsEnabled="{x:Bind ViewModel.HasSelection, Mode=OneWay}">
                         <FontIcon FontSize="14" Glyph="&#xE8C8;" />
                     </Button>
                     <Button
                         Grid.Column="5"
                         AutomationProperties.AutomationId="BatchShare"
-                        AutomationProperties.Name="Share selected"
+                        x:Uid="LibraryBatchShare"
                         Command="{x:Bind ViewModel.ShareCommand}"
-                        IsEnabled="{x:Bind ViewModel.HasSelection, Mode=OneWay}"
-                        ToolTipService.ToolTip="Share selected">
+                        IsEnabled="{x:Bind ViewModel.HasSelection, Mode=OneWay}">
                         <FontIcon FontSize="14" Glyph="&#xE72D;" />
                     </Button>
                     <Button
                         Grid.Column="6"
                         AutomationProperties.AutomationId="BatchDelete"
-                        AutomationProperties.Name="Delete selected"
+                        x:Uid="LibraryBatchDelete"
                         Command="{x:Bind ViewModel.DeleteCommand}"
-                        IsEnabled="{x:Bind ViewModel.HasSelection, Mode=OneWay}"
-                        ToolTipService.ToolTip="Move selected to the Recycle Bin (Delete)">
+                        IsEnabled="{x:Bind ViewModel.HasSelection, Mode=OneWay}">
                         <FontIcon
                             FontSize="14"
                             Foreground="{ThemeResource SystemFillColorCriticalBrush}"
@@ -388,9 +373,8 @@
                         Grid.Column="7"
                         AutomationProperties.AutomationId="BatchDone"
                         Command="{x:Bind ViewModel.ExitSelectionModeCommand}"
-                        Content="Done"
-                        Style="{StaticResource AccentButtonStyle}"
-                        ToolTipService.ToolTip="Exit selection (Esc)" />
+                        x:Uid="LibraryBatchDone"
+                        Style="{StaticResource AccentButtonStyle}" />
                 </Grid>
 
                 <!--  Status  -->
@@ -428,7 +412,7 @@
                         <GridView
                             x:Name="ClipsGridView"
                             AutomationProperties.AutomationId="ClipsGridView"
-                            AutomationProperties.Name="Clips grid"
+                            x:Uid="LibraryClipsGrid"
                             CanDragItems="True"
                             DoubleTapped="OnItemsDoubleTapped"
                             DragItemsStarting="OnDragItemsStarting"
@@ -482,7 +466,7 @@
                         <ListView
                             x:Name="ClipsListView"
                             AutomationProperties.AutomationId="ClipsListView"
-                            AutomationProperties.Name="Clips list"
+                            x:Uid="LibraryClipsList"
                             CanDragItems="True"
                             DoubleTapped="OnItemsDoubleTapped"
                             DragItemsStarting="OnDragItemsStarting"
@@ -535,34 +519,31 @@
                           <ColumnDefinition Width="*" />
                           <ColumnDefinition Width="Auto" />
                       </Grid.ColumnDefinitions>
-                      <TextBlock Style="{ThemeResource TitleTextBlockStyle}" Text="Studio Projects" />
-                      <Button Grid.Column="1" Click="OnRefreshStudioProjects" Content="Refresh"
-                              AutomationProperties.AutomationId="RefreshStudioProjects" AutomationProperties.Name="Refresh Studio projects" />
+                      <TextBlock x:Uid="ProjectListTitle" Style="{ThemeResource TitleTextBlockStyle}" TextWrapping="Wrap" />
+                      <Button x:Uid="ProjectListRefresh" Grid.Column="1" Click="OnRefreshStudioProjects"
+                              AutomationProperties.AutomationId="RefreshStudioProjects" />
                   </Grid>
-                  <TextBox x:Name="StudioSearch" Grid.Row="1" AutomationProperties.AutomationId="StudioSearch"
-                           AutomationProperties.Name="Search Studio projects"
-                           PlaceholderText="Search Studio projects" TextChanged="OnStudioSearchChanged" />
-                  <TextBlock x:Name="StudioStatus" Grid.Row="2" TextWrapping="Wrap" />
-                  <ListView x:Name="StudioProjectRows" Grid.Row="3" SelectionMode="None"
+                  <TextBox x:Name="StudioSearch" x:Uid="ProjectListSearch" Grid.Row="1"
+                           AutomationProperties.AutomationId="StudioSearch" TextChanged="OnStudioSearchChanged" />
+                  <TextBlock x:Name="StudioStatus" Grid.Row="2" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                  <ListView x:Name="StudioProjectRows" x:Uid="ProjectListRows" Grid.Row="3" SelectionMode="None"
                             ContainerContentChanging="OnStudioRowContentChanging"
-                            AutomationProperties.AutomationId="StudioProjectList" AutomationProperties.Name="Studio projects">
+                            AutomationProperties.AutomationId="StudioProjectList">
                       <ListView.ItemTemplate>
                           <DataTemplate x:DataType="local:StudioLibraryRow">
                               <StackPanel Spacing="4" Margin="0,4,0,8">
                                   <TextBlock Text="{x:Bind Name}" Style="{ThemeResource BodyStrongTextBlockStyle}" />
                                   <TextBlock Text="{x:Bind Detail}" TextWrapping="Wrap" />
                                   <StackPanel Orientation="Horizontal" Spacing="8">
-                                      <Button Content="Open in Studio" Visibility="{x:Bind CanOpen}"
+                                      <Button x:Uid="ProjectListOpen" Visibility="{x:Bind CanOpen}"
                                               Tag="{x:Bind ProjectId}" Click="OnOpenStudioProject"
                                               AutomationProperties.AutomationId="{x:Bind OpenAutomationId}"
                                               AutomationProperties.Name="{x:Bind OpenAutomationName}" />
-                                      <Button Click="OnOpenStudioFolder" Tag="{x:Bind ProjectId}"
-                                              ToolTipService.ToolTip="Open project folder in File Explorer"
+                                      <Button x:Uid="ProjectListFolder" Click="OnOpenStudioFolder" Tag="{x:Bind ProjectId}"
                                               AutomationProperties.Name="{x:Bind FolderAutomationName}">
                                           <FontIcon Glyph="&#xE8B7;" FontSize="16" />
                                       </Button>
-                                      <Button Click="OnDeleteStudioProject"
-                                              ToolTipService.ToolTip="Delete project from Studio"
+                                      <Button x:Uid="ProjectListDelete" Click="OnDeleteStudioProject"
                                               AutomationProperties.Name="{x:Bind DeleteAutomationName}">
                                           <FontIcon Glyph="&#xE74D;" FontSize="16" />
                                       </Button>

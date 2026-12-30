@@ -5,41 +5,42 @@ struct ScreenshotSettingsSection: View {
     @State private var screenshotOutputRejectionCount = 0
 
     var body: some View {
-        SettingsFormSection("Format", icon: "photo") {
-            Picker("Default format", selection: $settings.screenshotFormat) {
+        SettingsFormSection(L10n.text("ShotPrefFormat"), searchID: "ShotPrefFormat", icon: "photo") {
+            Picker(L10n.text("ShotPrefDefaultFormat"), selection: $settings.screenshotFormat) {
                 ForEach(ImageFormat.allCases, id: \.rawValue) { format in
                     Text(format.label).tag(format.rawValue)
                 }
             }
-            .help("Choose the default file format for screenshots.")
-            .settingsSearchAnchor("Default format")
+            .help(L10n.text("ShotPrefDefaultFormatHelp"))
+            .settingsSearchAnchor("ShotPrefDefaultFormat")
 
             if settings.imageFormat == .jpeg || settings.imageFormat == .webp {
                 SettingsSliderRow(
-                    title: "\(settings.imageFormat.label) quality",
+                    title: L10n.format("ShotPrefQuality", settings.imageFormat.label),
+                    searchID: "ShotPrefQuality",
                     value: $settings.jpegQuality,
                     range: 0.1...1.0,
                     step: 0.05,
-                    valueText: "\(Int(settings.jpegQuality * 100))%",
-                    help: "Adjust compression quality. Higher values keep more detail but create larger files."
+                    valueText: settings.jpegQuality.formatted(.percent.precision(.fractionLength(0))),
+                    help: L10n.text("ShotPrefQualityHelp")
                 )
             }
 
-            Picker("Default scale", selection: $settings.screenshotScale) {
-                Text("100%").tag(100)
-                Text("75%").tag(75)
-                Text("50%").tag(50)
-                Text("25%").tag(25)
+            Picker(L10n.text("ShotPrefDefaultScale"), selection: $settings.screenshotScale) {
+                ForEach([100, 75, 50, 25], id: \.self) { scale in
+                    Text((Double(scale) / 100).formatted(.percent)).tag(scale)
+                }
             }
-            .help("Resize the saved screenshot relative to captured pixels.")
-            .settingsSearchAnchor("Default scale")
+            .help(L10n.text("ShotPrefDefaultScaleHelp"))
+            .settingsSearchAnchor("ShotPrefDefaultScale")
         }
 
-        SettingsFormSection("Before Capture", icon: "camera.aperture") {
+        SettingsFormSection(L10n.text("ShotPrefBefore"), searchID: "ShotPrefBefore", icon: "camera.aperture") {
             SettingsToggleRow(
-                title: "Show capture picker before screenshot",
+                title: L10n.text("ShotPrefPickerBefore"),
+                searchID: "ShotPrefPickerBefore",
                 isOn: $settings.showScreenshotCapturePicker,
-                help: "When disabled, screenshots go straight to region selection."
+                help: L10n.text("ShotPrefPickerBeforeHelp")
             )
             .onChange(of: settings.showScreenshotCapturePicker) { _, isEnabled in
                 if !isEnabled {
@@ -48,106 +49,127 @@ struct ScreenshotSettingsSection: View {
             }
 
             SettingsToggleRow(
-                title: "Countdown before screenshot",
+                title: L10n.text("ShotPrefCountdown"),
+                searchID: "ShotPrefCountdown",
                 isOn: $settings.screenshotCountdownEnabled,
-                help: "Wait before capturing so you can prepare the screen."
+                help: L10n.text("ShotPrefCountdownHelp")
             )
             SettingsToggleRow(
-                title: "Freeze before selecting",
+                title: L10n.text("ShotPrefFreeze"),
+                searchID: "ShotPrefFreeze",
                 isOn: $settings.screenshotFreezeBeforeSelecting,
-                help: "After the countdown, freeze the displays before choosing Region, Screen, or Window area. Requires the countdown to be enabled."
+                help: L10n.text("ShotPrefFreezeHelp")
             )
             if settings.screenshotCountdownEnabled {
                 SettingsSliderRow(
-                    title: "Countdown duration",
+                    title: L10n.text("ShotPrefCountdownDuration"),
+                    searchID: "ShotPrefCountdownDuration",
                     value: $settings.screenshotCountdownDuration.doubleValue,
                     range: 1...10,
                     step: 1,
-                    valueText: "\(settings.screenshotCountdownDuration)s",
-                    help: "Set the countdown duration in seconds."
+                    valueText: L10n.format("ShotPrefSeconds", settings.screenshotCountdownDuration),
+                    help: L10n.text("ShotPrefCountdownDurationHelp")
                 )
             }
         }
 
         SettingsFormSection(
-            "After Capture",
+            L10n.text("ShotPrefAfter"),
+            searchID: "ShotPrefAfter",
             icon: "arrow.right.square",
-            footer: screenshotOutputRejectionCount > 0 ? CaptureSettings.screenshotOutputRequiredMessage : nil
+            footer: screenshotOutputRejectionCount > 0 ? L10n.text("WelcomeOutputRequired") : nil
         ) {
             SettingsToggleRow(
-                title: "Show capture picker after screenshot",
+                title: L10n.text("ShotPrefPickerAfter"),
+                searchID: "ShotPrefPickerAfter",
                 isOn: $settings.showScreenshotCapturePickerAfterCapture,
-                help: "Reopen the capture picker after each screenshot so you can quickly take another.",
+                help: L10n.text("ShotPrefPickerAfterHelp"),
                 disabled: !settings.showScreenshotCapturePicker
             )
 
             SettingsToggleRow(
-                title: "Open editor after capture",
+                title: L10n.text("ShotPrefOpenEditor"),
+                searchID: "ShotPrefOpenEditor",
                 isOn: screenshotOutputBinding(.openEditor),
-                help: "Open the screenshot editor after capture so you can annotate or crop.",
-                accessibilityHint: "Open the screenshot editor after capture. At least one screenshot output must stay on."
+                help: L10n.text("ShotPrefOpenEditorHelp"),
+                accessibilityHint: L10n.text("ShotPrefOpenEditorHint")
             )
 
             SettingsToggleRow(
-                title: "Save file to disk",
+                title: L10n.text("ShotPrefSave"),
+                searchID: "ShotPrefSave",
                 isOn: screenshotOutputBinding(.saveToDisk),
-                help: "Save screenshots to the selected folder after capture.",
-                accessibilityHint: "Save screenshots to the selected folder. At least one screenshot output must stay on."
+                help: L10n.text("ShotPrefSaveHelp"),
+                accessibilityHint: L10n.text("ShotPrefSaveHint")
             )
 
-            Picker("Default editor tool", selection: Binding(get: { settings.screenshotEditorDefaultEditTool.defaultToolChoice },
-                                                             set: { settings.screenshotEditorDefaultEditTool = $0 })) {
+            Picker(L10n.text("ShotPrefDefaultTool"), selection: Binding(
+                get: { settings.screenshotEditorDefaultEditTool.defaultToolChoice },
+                set: { settings.screenshotEditorDefaultEditTool = $0 }
+            )) {
                 ForEach(EditTool.defaultToolChoices, id: \.self) { tool in
                     Text(tool.defaultToolLabel).tag(tool)
                 }
             }
-            .help("Choose the tool selected when the screenshot editor opens.")
-            .settingsSearchAnchor("Default editor tool")
+            .help(L10n.text("ShotPrefDefaultToolHelp"))
+            .settingsSearchAnchor("ShotPrefDefaultTool")
 
             SettingsToggleRow(
-                title: "Copy to clipboard",
+                title: L10n.text("ShotPrefCopy"),
+                searchID: "ShotPrefCopy",
                 isOn: screenshotOutputBinding(.copyToClipboard),
-                help: "Copy screenshots to the clipboard as an image, whether or not they are saved.",
-                accessibilityHint: "Copy screenshots as an image. At least one screenshot output must stay on."
+                help: L10n.text("ShotPrefCopyHelp"),
+                accessibilityHint: L10n.text("ShotPrefCopyHint")
             )
         }
 
-        SettingsFormSection("Floating Preview", icon: "photo.on.rectangle",
-                            footer: "Drag the thumbnail to share it. Pin keeps it visible until you close or unpin it.") {
-            Picker("Show floating preview", selection: $settings.screenshotPreviewMode) {
-                Text("When no editor opens").tag(ScreenshotPreviewMode.whenNoEditor)
-                Text("Always").tag(ScreenshotPreviewMode.always)
-                Text("Never").tag(ScreenshotPreviewMode.never)
+        SettingsFormSection(
+            L10n.text("ShotPrefPreview"),
+            searchID: "ShotPrefPreview",
+            icon: "photo.on.rectangle",
+            footer: L10n.text("ShotPrefPreviewFooter")
+        ) {
+            Picker(L10n.text("ShotPrefShowPreview"), selection: $settings.screenshotPreviewMode) {
+                Text(L10n.text("ShotPrefWhenNoEditor")).tag(ScreenshotPreviewMode.whenNoEditor)
+                Text(L10n.text("ShotPrefAlways")).tag(ScreenshotPreviewMode.always)
+                Text(L10n.text("ShotPrefNever")).tag(ScreenshotPreviewMode.never)
             }
-            .settingsSearchAnchor("Show floating preview")
+            .settingsSearchAnchor("ShotPrefShowPreview")
             .onChange(of: settings.screenshotPreviewMode) { _, mode in
                 if mode == .never { ScreenshotPreviewStack.shared.dismissAll() }
             }
             if settings.screenshotPreviewMode != .never {
                 SettingsSliderRow(
-                    title: "Dismiss after",
+                    title: L10n.text("ShotPrefDismiss"),
+                    searchID: "ShotPrefDismiss",
                     value: $settings.screenshotPreviewTimeout.doubleValue,
                     range: 5...60,
                     step: 1,
-                    valueText: "\(settings.screenshotPreviewTimeout)s",
-                    help: "The timer pauses while you use the preview."
+                    valueText: L10n.format("ShotPrefSeconds", settings.screenshotPreviewTimeout),
+                    help: L10n.text("ShotPrefDismissHelp")
                 )
             }
         }
 
-        SettingsFormSection("Styles", icon: "paintpalette") {
-            SettingsActionRow(title: "Screenshot styles", description: "Create, edit, and delete the styles you choose in the screenshot editor.") {
-                Button("Manage styles…") { SettingsWindowManager.shared.selectedTab = .styles }
+        SettingsFormSection(L10n.text("ShotPrefStyles"), searchID: "ShotPrefStyles", icon: "paintpalette") {
+            SettingsActionRow(
+                title: L10n.text("ShotPrefScreenshotStyles"),
+                searchID: "ShotPrefScreenshotStyles",
+                description: L10n.text("ShotPrefScreenshotStylesDetail")
+            ) {
+                Button(L10n.text("ShotPrefManageStyles")) { SettingsWindowManager.shared.selectedTab = .styles }
+                    .accessibilityLabel(L10n.text("ShotPrefManageStylesLabel"))
             }
         }
 
         SettingsAdvancedSection(startsExpanded: settings.excludeClickLightFromScreenshots) {
             SettingsToggleRow(
-                title: "Exclude ClickLight overlays",
-                description: "Keeps ClickLight rings and other ClickLight overlays out of screenshots. Window captures already include only the selected window.",
+                title: L10n.text("ShotPrefExcludeClickLight"),
+                searchID: "ShotPrefExcludeClickLight",
+                description: L10n.text("ShotPrefExcludeClickLightDetail"),
                 isOn: $settings.excludeClickLightFromScreenshots,
-                help: "Exclude ClickLight from region, screen, and scrolling screenshots without adding a delay. Video and GIF recordings are unchanged.",
-                accessibilityHint: "Hides ClickLight overlays in screenshots only. Does not change video or GIF recordings."
+                help: L10n.text("ShotPrefExcludeClickLightHelp"),
+                accessibilityHint: L10n.text("ShotPrefExcludeClickLightHint")
             )
         }
     }
@@ -158,7 +180,7 @@ struct ScreenshotSettingsSection: View {
             onRejected: {
                 screenshotOutputRejectionCount += 1
                 AccessibilityAnnouncementService.shared.announce(
-                    CaptureSettings.screenshotOutputRequiredMessage,
+                    L10n.text("WelcomeOutputRequired"),
                     priority: .high
                 )
             },

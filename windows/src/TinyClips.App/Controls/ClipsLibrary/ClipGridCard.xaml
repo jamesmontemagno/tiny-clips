@@ -105,20 +105,18 @@
                 <Button
                     Padding="6"
                     AutomationProperties.AutomationId="{x:Bind local:ClipGridCard.Id(Item, 'Copy'), Mode=OneWay}"
-                    AutomationProperties.Name="Copy to clipboard"
+                    x:Uid="LibraryCopyButton"
                     app:CopyFeedback.IsSource="True"
                     Command="{x:Bind Item.Owner.CopyCommand, Mode=OneWay}"
-                    CommandParameter="{x:Bind Item, Mode=OneWay}"
-                    ToolTipService.ToolTip="Copy to clipboard">
+                    CommandParameter="{x:Bind Item, Mode=OneWay}">
                     <FontIcon FontSize="13" Glyph="&#xE8C8;" />
                 </Button>
                 <Button
                     x:Name="MoreButton"
                     Padding="6"
                     AutomationProperties.AutomationId="{x:Bind local:ClipGridCard.Id(Item, 'More'), Mode=OneWay}"
-                    AutomationProperties.Name="More clip actions"
-                    Click="OnMoreClicked"
-                    ToolTipService.ToolTip="More actions">
+                    x:Uid="LibraryMoreButton"
+                    Click="OnMoreClicked">
                     <FontIcon FontSize="13" Glyph="&#xE712;" />
                 </Button>
             </StackPanel>
@@ -153,10 +151,9 @@
                 TextTrimming="CharacterEllipsis"
                 Visibility="{x:Bind local:ClipGridCard.And(Item.HasNotes, Item.Owner.ShowNotesPreview), Mode=OneWay}" />
             <StackPanel
-                AutomationProperties.Name="Has a saved link"
+                x:Uid="LibrarySavedLink"
                 Orientation="Horizontal"
                 Spacing="6"
-                ToolTipService.ToolTip="Saved link from an earlier upload"
                 Visibility="{x:Bind Item.HasUploadedUrl, Mode=OneWay}">
                 <FontIcon
                     AutomationProperties.AccessibilityView="Raw"
@@ -166,7 +163,7 @@
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Style="{StaticResource CaptionTextBlockStyle}"
-                    Text="Link" />
+                    x:Uid="LibraryLinkLabel" />
             </StackPanel>        </StackPanel>
     </Grid>
 </UserControl>

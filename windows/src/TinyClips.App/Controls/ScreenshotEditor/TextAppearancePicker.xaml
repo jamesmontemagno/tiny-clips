@@ -28,55 +28,55 @@
     </UserControl.Resources>
     <StackPanel Spacing="12">
         <StackPanel Spacing="4">
-            <TextBlock Text="Callout" Style="{StaticResource BodyStrongTextBlockStyle}" />
+            <TextBlock x:Uid="ShotToolsCalloutLabel" Style="{StaticResource BodyStrongTextBlockStyle}" />
             <studio:StudioSegmented x:Name="ShapeGroup" HorizontalAlignment="Stretch"
-                AutomationProperties.Name="Callout" SelectionChanged="OnShapeChanged"
+                x:Uid="ShotToolsCalloutGroup" SelectionChanged="OnShapeChanged"
                 studio:StudioSegmentedChoice.KeepsLatestChoice="True" PreviewKeyDown="OnGroupKeyDown"
                 ItemContainerStyle="{StaticResource SmallSegment}">
-                <controls:SegmentedItem Tag="None" AutomationProperties.Name="None" ToolTipService.ToolTip="None — text without a tail">
+                <controls:SegmentedItem Tag="None" x:Uid="ShotToolsNone">
                     <StackPanel Spacing="2">
                         <FontIcon FontSize="17" Glyph="&#xE8D2;" />
-                        <TextBlock Text="None" FontSize="12" HorizontalAlignment="Center" />
+                        <TextBlock x:Uid="ShotToolsNoneLabel" FontSize="12" HorizontalAlignment="Center" />
                     </StackPanel>
                 </controls:SegmentedItem>
-                <controls:SegmentedItem Tag="Rectangle" AutomationProperties.Name="Rectangle" ToolTipService.ToolTip="Rectangle">
+                <controls:SegmentedItem Tag="Rectangle" x:Uid="ShotToolsRectangle">
                     <StackPanel Spacing="2">
                         <Path Width="22" Height="18" Stretch="Uniform" Stroke="{ThemeResource TextFillColorPrimaryBrush}" StrokeThickness="1.5" StrokeLineJoin="Round"
                               Data="M3,2 H19 Q21,2 21,4 V12 Q21,14 19,14 H11 L6,18 L7,14 H3 Q1,14 1,12 V4 Q1,2 3,2 Z" />
-                        <TextBlock Text="Rectangle" FontSize="12" HorizontalAlignment="Center" />
+                        <TextBlock x:Uid="ShotToolsRectangleLabel" TextWrapping="Wrap" TextAlignment="Center" FontSize="12" HorizontalAlignment="Center" />
                     </StackPanel>
                 </controls:SegmentedItem>
-                <controls:SegmentedItem Tag="Oval" AutomationProperties.Name="Oval" ToolTipService.ToolTip="Oval">
+                <controls:SegmentedItem Tag="Oval" x:Uid="ShotToolsOval">
                     <StackPanel Spacing="2">
                         <Path Width="22" Height="18" Stretch="Uniform" Stroke="{ThemeResource TextFillColorPrimaryBrush}" StrokeThickness="1.5" StrokeLineJoin="Round"
                               Data="M7,14 C-3,11 0,1 11,1 C25,1 26,15 12,15 L5,18 Z" />
-                        <TextBlock Text="Oval" FontSize="12" HorizontalAlignment="Center" />
+                        <TextBlock x:Uid="ShotToolsOvalLabel" FontSize="12" HorizontalAlignment="Center" />
                     </StackPanel>
                 </controls:SegmentedItem>
-                <controls:SegmentedItem Tag="Thought" AutomationProperties.Name="Thought bubble" ToolTipService.ToolTip="Thought bubble">
+                <controls:SegmentedItem Tag="Thought" x:Uid="ShotToolsThought">
                     <StackPanel Spacing="2">
                         <Path Width="23" Height="19" Stretch="Uniform" Stroke="{ThemeResource TextFillColorPrimaryBrush}" StrokeThickness="1.5" StrokeLineJoin="Round"
                               Data="M4,11 C0,11 0,5 4,5 C4,2 7,1 10,3 C12,-1 17,0 18,3 C23,1 25,8 21,10 C22,14 17,16 14,13 C11,16 7,14 7,12 Q5,13 4,11 Z M6,15 A1.3,1.3 0 1 1 5.99,15 Z M2,18 A.65,.65 0 1 1 1.99,18 Z" />
-                        <TextBlock Text="Thought bubble" TextWrapping="Wrap" TextAlignment="Center" FontSize="12" HorizontalAlignment="Center" />
+                        <TextBlock x:Uid="ShotToolsThoughtLabel" TextWrapping="Wrap" TextAlignment="Center" FontSize="12" HorizontalAlignment="Center" />
                     </StackPanel>
                 </controls:SegmentedItem>
             </studio:StudioSegmented>
         </StackPanel>
         <StackPanel Spacing="4">
             <Grid>
-                <TextBlock Text="Style" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                <TextBlock x:Name="CustomLabel" Text="Custom" Visibility="Collapsed" HorizontalAlignment="Right"
+                <TextBlock x:Uid="EditorControlStyleText" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <TextBlock x:Name="CustomLabel" x:Uid="InspectorAnnotationCustomNote" Visibility="Collapsed" HorizontalAlignment="Right"
                            VerticalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </Grid>
-            <studio:StudioSegmented x:Name="StyleGroup" HorizontalAlignment="Stretch" AutomationProperties.Name="Text style"
+            <studio:StudioSegmented x:Name="StyleGroup" HorizontalAlignment="Stretch" x:Uid="ShotToolsTextStyle"
                 ItemContainerStyle="{StaticResource SmallSegment}" IsItemClickEnabled="True"
                 ItemClick="OnStyleClick" SelectionChanged="OnStyleChanged" PreviewKeyDown="OnGroupKeyDown">
-                <controls:SegmentedItem Tag="Plain" AutomationProperties.Name="Plain style" ToolTipService.ToolTip="Plain" />
-                <controls:SegmentedItem Tag="Solid" AutomationProperties.Name="Solid style" ToolTipService.ToolTip="Solid" />
-                <controls:SegmentedItem Tag="Outline" AutomationProperties.Name="Outline style" ToolTipService.ToolTip="Outline" />
-                <controls:SegmentedItem Tag="Dark" AutomationProperties.Name="Dark style" ToolTipService.ToolTip="Dark" />
-                <controls:SegmentedItem Tag="Light" AutomationProperties.Name="Light style" ToolTipService.ToolTip="Light" />
+                <controls:SegmentedItem Tag="Plain" x:Uid="ShotToolsPlainStyle" />
+                <controls:SegmentedItem Tag="Solid" x:Uid="ShotToolsSolidStyle" />
+                <controls:SegmentedItem Tag="Outline" x:Uid="ShotToolsOutlineStyle" />
+                <controls:SegmentedItem Tag="Dark" x:Uid="ShotToolsDarkStyle" />
+                <controls:SegmentedItem Tag="Light" x:Uid="ShotToolsLightStyle" />
             </studio:StudioSegmented>
         </StackPanel>
     </StackPanel>

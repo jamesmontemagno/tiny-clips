@@ -18,7 +18,7 @@
             <TextBlock
                 Margin="4,8,0,4"
                 Style="{StaticResource SubtitleTextBlockStyle}"
-                Text="Teleprompter" />
+                x:Uid="NavTeleprompterLabel" />
 
             <InfoBar
                 AutomationProperties.AutomationId="TeleprompterTranscriptLoadError"
@@ -26,16 +26,16 @@
                 IsOpen="{x:Bind sections:TeleprompterSettingsSection.HasError(ViewModel.TeleprompterTranscriptLoadError), Mode=OneWay}"
                 Message="{x:Bind ViewModel.TeleprompterTranscriptLoadError, Mode=OneWay}"
                 Severity="Error"
-                Title="Transcript unavailable" />
+                x:Uid="PromptUnavailableBar" />
 
             <controls:SettingsCard
-                Description="Show an auto-scrolling transcript overlay while recording video. The overlay is never captured."
-                Header="Teleprompter overlay"
+                x:Name="PromptOverlayCard"
+                x:Uid="PromptOverlayCard"
                 HeaderIcon="{ui:FontIcon Glyph=&#xE8F1;}">
                 <ToggleSwitch
                     VerticalAlignment="Center"
                     AutomationProperties.AutomationId="TeleprompterEnabledToggle"
-                    AutomationProperties.Name="Enable teleprompter overlay"
+                    x:Uid="PromptEnableNameControl"
                     IsOn="{x:Bind ViewModel.TeleprompterEnabled, Mode=TwoWay}" />
             </controls:SettingsCard>
 
@@ -49,28 +49,26 @@
                     <TextBlock
                         VerticalAlignment="Center"
                         Style="{StaticResource BodyStrongTextBlockStyle}"
-                        Text="Transcript" />
+                        x:Uid="PromptTranscriptLabel" />
                     <Button
                         Grid.Column="1"
                         AutomationProperties.AutomationId="LoadTeleprompterTranscriptButton"
-                        AutomationProperties.Name="Load teleprompter transcript from text file"
+                        x:Uid="PromptLoadWindowsOption"
                         Click="OnLoadTranscriptClicked"
-                        Content="Load text file…"
                         IsEnabled="{x:Bind ViewModel.TeleprompterEnabled, Mode=OneWay}" />
                 </Grid>
                 <TextBox
                     MinHeight="160"
                     AcceptsReturn="True"
                     AutomationProperties.AutomationId="TeleprompterTranscriptTextBox"
-                    AutomationProperties.Name="Teleprompter transcript"
+                    x:Uid="PromptScriptControl"
                     IsEnabled="{x:Bind ViewModel.TeleprompterTranscriptEditorEnabled, Mode=OneWay}"
-                    PlaceholderText="Paste or type the script to scroll during video recordings…"
                     Text="{x:Bind ViewModel.TeleprompterTranscript, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                     TextWrapping="Wrap" />
                 <TextBlock
                     Style="{StaticResource CaptionTextBlockStyle}"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="Paste or type a script, or load a plain-text file up to 1 MB. Shown for video recordings only — never for GIFs or screenshots."
+                    x:Uid="PromptFileDetailLabel"
                     TextWrapping="Wrap" />
             </StackPanel>
         </Border>
@@ -85,7 +83,7 @@
                     <TextBlock
                         VerticalAlignment="Center"
                         Style="{StaticResource BodyStrongTextBlockStyle}"
-                        Text="Scroll speed" />
+                        x:Uid="PromptSpeedLabel" />
                     <TextBlock
                         Grid.Column="1"
                         VerticalAlignment="Center"
@@ -95,7 +93,7 @@
                 </Grid>
                 <Slider
                     AutomationProperties.AutomationId="TeleprompterScrollSpeedSlider"
-                    AutomationProperties.Name="Teleprompter scroll speed"
+                    x:Uid="PromptSpeedNameControl"
                     IsEnabled="{x:Bind ViewModel.TeleprompterEnabled, Mode=OneWay}"
                     Maximum="200"
                     Minimum="10"
@@ -104,34 +102,34 @@
         </Border>
 
             <controls:SettingsCard
-                Description="Size of the transcript text in the overlay."
-                Header="Text size"
+                x:Name="PromptSizeCard"
+                x:Uid="PromptSizeCard"
                 HeaderIcon="{ui:FontIcon Glyph=&#xE8D2;}">
                 <ComboBox
                     MinWidth="160"
                     AutomationProperties.AutomationId="TeleprompterFontSizeCombo"
-                    AutomationProperties.Name="Teleprompter text size"
+                    x:Uid="PromptSizeNameControl"
                     IsEnabled="{x:Bind ViewModel.TeleprompterEnabled, Mode=OneWay}"
                     SelectedIndex="{x:Bind ViewModel.TeleprompterFontSizeIndex, Mode=TwoWay}">
-                    <ComboBoxItem Content="Small" />
-                    <ComboBoxItem Content="Medium" />
-                    <ComboBoxItem Content="Large" />
+                    <ComboBoxItem x:Uid="SetupSmallOption" />
+                    <ComboBoxItem x:Uid="SetupMediumOption" />
+                    <ComboBoxItem x:Uid="SetupLargeOption" />
                 </ComboBox>
             </controls:SettingsCard>
 
             <controls:SettingsCard
-                Description="How tall the overlay panel is, which controls how many lines are visible at once."
-                Header="Panel height"
+                x:Name="PromptHeightCard"
+                x:Uid="PromptHeightCard"
                 HeaderIcon="{ui:FontIcon Glyph=&#xE745;}">
                 <ComboBox
                     MinWidth="160"
                     AutomationProperties.AutomationId="TeleprompterPanelHeightCombo"
-                    AutomationProperties.Name="Teleprompter panel height"
+                    x:Uid="PromptHeightNameControl"
                     IsEnabled="{x:Bind ViewModel.TeleprompterEnabled, Mode=OneWay}"
                     SelectedIndex="{x:Bind ViewModel.TeleprompterPanelHeightIndex, Mode=TwoWay}">
-                    <ComboBoxItem Content="Small" />
-                    <ComboBoxItem Content="Medium" />
-                    <ComboBoxItem Content="Large" />
+                    <ComboBoxItem x:Uid="SetupSmallOption" />
+                    <ComboBoxItem x:Uid="SetupMediumOption" />
+                    <ComboBoxItem x:Uid="SetupLargeOption" />
                 </ComboBox>
             </controls:SettingsCard>
 
@@ -142,7 +140,7 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Preview" />
+                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" x:Uid="StudioLabelPreviewLabel" />
                         <TextBlock
                             Grid.Column="1"
                             Style="{StaticResource CaptionTextBlockStyle}"
@@ -152,8 +150,7 @@
                     <Border
                         Height="{x:Bind ViewModel.TeleprompterPreviewPanelHeight, Mode=OneWay}"
                         Padding="16,12"
-                        AutomationProperties.HelpText="Shows how quickly the transcript will move during a recording, at the selected text size and panel height."
-                        AutomationProperties.Name="Teleprompter scroll speed preview"
+                        x:Uid="PromptPreviewNameControl"
                         Background="#99000000"
                         CornerRadius="{StaticResource OverlayCornerRadius}">
                         <ScrollViewer
@@ -176,14 +173,13 @@
                         x:Name="PreviewToggleButton"
                         HorizontalAlignment="Left"
                         AutomationProperties.AutomationId="TeleprompterPreviewToggleButton"
-                        AutomationProperties.Name="Start teleprompter preview"
+                        x:Uid="PromptStartOption"
                         Click="OnPreviewToggleClicked"
-                        Content="Start Preview"
                         IsEnabled="{x:Bind ViewModel.TeleprompterEnabled, Mode=OneWay}" />
                     <TextBlock
                         Style="{StaticResource CaptionTextBlockStyle}"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="Start the preview to test the same scroll speed used by the recording overlay."
+                        x:Uid="PromptTestLabel"
                         TextWrapping="Wrap" />
                 </StackPanel>
             </Border>

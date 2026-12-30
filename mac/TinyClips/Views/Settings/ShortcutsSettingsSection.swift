@@ -8,114 +8,123 @@ struct ShortcutsSettingsSection: View {
 
     var body: some View {
         if let error = shortcutError ?? captureManager.hotKeyRegistrationError {
-            SettingsFormSection("Shortcut status", icon: "exclamationmark.triangle") {
+            SettingsFormSection(L10n.text("KeyPrefStatus"), searchID: "KeyPrefStatus", icon: "exclamationmark.triangle") {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.red)
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Shortcut error: \(error)")
+                    .accessibilityLabel(L10n.format("WelcomeShortcutError", error))
             }
         }
 
         SettingsFormSection(
-            "Screenshots",
+            L10n.text("KeyPrefScreenshots"),
+            searchID: "KeyPrefScreenshots",
             icon: "camera",
-            footer: "Only Screenshot is assigned by default. Other screenshot shortcuts skip the picker. With the countdown off, Screenshot Region freezes the screen before you select, so you can capture menus and tooltips. Include at least one modifier (⌃ ⌥ ⇧ ⌘)."
+            footer: L10n.text("KeyPrefScreenshotsFooter")
         ) {
             shortcutRows([.screenshot, .screenshotRegion, .screenshotScreen, .screenshotWindow])
         }
 
         SettingsFormSection(
-            "Recording",
+            L10n.text("KeyPrefRecording"),
+            searchID: "KeyPrefRecording",
             icon: "video",
-            footer: "Optional global shortcuts, not assigned by default. Record Video makes an ordinary recording; Studio Recording keeps editable layers and opens Studio. Stop Recording is active only during recording; the floating Stop button is always available."
+            footer: L10n.text("KeyPrefRecordingFooter")
         ) {
             shortcutRows([.recordVideo, .studioRecording, .recordGif, .stopRecording])
         }
 
         SettingsFormSection(
-            "Precision tools and text recognition",
+            L10n.text("KeyPrefPrecision"),
+            searchID: "KeyPrefPrecision",
             icon: "text.viewfinder",
-            footer: "Optional global shortcuts, not assigned by default. Pick Screen Color copies HEX."
+            footer: L10n.text("KeyPrefPrecisionFooter")
         ) {
             shortcutRows([.copyTextFromRegion, .pickScreenColor])
         }
 
         SettingsFormSection(
-            "Screenshot editor",
+            L10n.text("KeyPrefEditor"),
+            searchID: "KeyPrefEditor",
             icon: "pencil",
-            footer: "Reference only. These fixed shortcuts apply in the screenshot editor, not in other apps."
+            footer: L10n.text("KeyPrefEditorFooter")
         ) {
-            fixedShortcutRow(label: "Save / Save As", iconName: "square.and.arrow.down", keys: "⌘S / ⇧⌘S")
-            fixedShortcutRow(label: "Copy / pan", iconName: "doc.on.doc", keys: "⌘C / Hold Space")
-            fixedShortcutRow(label: "Undo / Redo", iconName: "arrow.uturn.backward", keys: "⌘Z / ⇧⌘Z")
-            fixedShortcutRow(label: "Text with rectangle callout", iconName: "text.bubble", keys: "C")
-            fixedShortcutRow(label: "Zoom in / out / fit", iconName: "magnifyingglass", keys: "⌘+ / ⌘− / ⌘0")
-            fixedShortcutRow(label: "Move / resize crop", iconName: "crop", keys: "Arrows / ⌥Arrows; ⇧ for 10 px")
-            fixedShortcutRow(label: "Apply crop / delete annotation", iconName: "checkmark", keys: "Return / Delete")
+            fixedShortcutRow(label: L10n.text("KeyPrefSave"), iconName: "square.and.arrow.down", keys: "⌘S / ⇧⌘S")
+            fixedShortcutRow(label: L10n.text("KeyPrefCopyPan"), iconName: "doc.on.doc", keys: L10n.text("KeyPrefCopyPanKeys"))
+            fixedShortcutRow(label: L10n.text("KeyPrefUndo"), iconName: "arrow.uturn.backward", keys: "⌘Z / ⇧⌘Z")
+            fixedShortcutRow(label: L10n.text("KeyPrefCallout"), iconName: "text.bubble", keys: "C")
+            fixedShortcutRow(label: L10n.text("KeyPrefZoom"), iconName: "magnifyingglass", keys: "⌘+ / ⌘− / ⌘0")
+            fixedShortcutRow(label: L10n.text("KeyPrefCrop"), iconName: "crop", keys: L10n.text("KeyPrefCropKeys"))
+            fixedShortcutRow(label: L10n.text("KeyPrefApplyCrop"), iconName: "checkmark", keys: "Return / Delete")
         }
 
         SettingsFormSection(
-            "Studio playback",
+            L10n.text("KeyPrefPlayback"),
+            searchID: "KeyPrefPlayback",
             icon: "square.stack.3d.up",
-            footer: "Reference only. Fixed shortcuts apply in Studio when the focused control is not using the key."
+            footer: L10n.text("KeyPrefPlaybackFooter")
         ) {
-            fixedShortcutRow(label: "Play / pause", iconName: "playpause", keys: "Space")
-            fixedShortcutRow(label: "Step frame / second", iconName: "forward.frame", keys: "← → / ⇧← ⇧→")
-            fixedShortcutRow(label: "Trim start / end", iconName: "scissors", keys: "I / O; Home / End to seek")
-            fixedShortcutRow(label: "Highlight In / Out / loop", iconName: "highlighter", keys: "⇧I / ⇧O / L")
+            fixedShortcutRow(label: L10n.text("KeyPrefPlay"), iconName: "playpause", keys: "Space")
+            fixedShortcutRow(label: L10n.text("KeyPrefStep"), iconName: "forward.frame", keys: "← → / ⇧← ⇧→")
+            fixedShortcutRow(label: L10n.text("KeyPrefTrim"), iconName: "scissors", keys: L10n.text("KeyPrefTrimKeys"))
+            fixedShortcutRow(label: L10n.text("KeyPrefHighlight"), iconName: "highlighter", keys: "⇧I / ⇧O / L")
         }
 
         SettingsFormSection(
-            "Studio editing & projects",
+            L10n.text("KeyPrefProjects"),
+            searchID: "KeyPrefProjects",
             icon: "square.stack.3d.up",
-            footer: "Reference only. Fixed shortcuts apply in Studio when you are not typing or dragging."
+            footer: L10n.text("KeyPrefProjectsFooter")
         ) {
-            fixedShortcutRow(label: "Scene / cut / speed / zoom", iconName: "timeline.selection", keys: "S / X / R / Z")
-            fixedShortcutRow(label: "Arrow / callout / text / box / ellipse / redact / emoji", iconName: "pencil", keys: "A / C / T / H / E / B / M")
-            fixedShortcutRow(label: "Layouts", iconName: "rectangle.3.group", keys: "1 / 2 / 3 / 4")
-            fixedShortcutRow(label: "Open / save / Save As / export", iconName: "square.and.arrow.up", keys: "⌘O / ⌘S / ⇧⌘S / ⌘E")
-            fixedShortcutRow(label: "Undo / redo / duplicate / delete", iconName: "arrow.uturn.backward", keys: "⌘Z / ⇧⌘Z / ⌘D / Delete")
-            fixedShortcutRow(label: "Copy / paste annotation", iconName: "doc.on.clipboard", keys: "⌘C / ⌘V")
+            fixedShortcutRow(label: L10n.text("KeyPrefScene"), iconName: "timeline.selection", keys: "S / X / R / Z")
+            fixedShortcutRow(label: L10n.text("KeyPrefAnnotations"), iconName: "pencil", keys: "A / C / T / H / E / B / M")
+            fixedShortcutRow(label: L10n.text("KeyPrefLayouts"), iconName: "rectangle.3.group", keys: "1 / 2 / 3 / 4")
+            fixedShortcutRow(label: L10n.text("KeyPrefProjectFiles"), iconName: "square.and.arrow.up", keys: "⌘O / ⌘S / ⇧⌘S / ⌘E")
+            fixedShortcutRow(label: L10n.text("KeyPrefProjectEdits"), iconName: "arrow.uturn.backward", keys: "⌘Z / ⇧⌘Z / ⌘D / Delete")
+            fixedShortcutRow(label: L10n.text("KeyPrefCopyAnnotation"), iconName: "doc.on.clipboard", keys: "⌘C / ⌘V")
         }
 
         SettingsFormSection(
-            "Video & GIF trimmers",
+            L10n.text("KeyPrefTrimmers"),
+            searchID: "KeyPrefTrimmers",
             icon: "scissors",
-            footer: "Reference only. Fixed shortcuts apply in the active trimmer; focused controls keep their normal keys."
+            footer: L10n.text("KeyPrefTrimmersFooter")
         ) {
-            fixedShortcutRow(label: "Video: previous / next frame", iconName: "forward.frame", keys: "← / →")
-            fixedShortcutRow(label: "Close trimmer", iconName: "xmark.circle", keys: "Esc")
+            fixedShortcutRow(label: L10n.text("KeyPrefVideoFrames"), iconName: "forward.frame", keys: "← / →")
+            fixedShortcutRow(label: L10n.text("KeyPrefCloseTrimmer"), iconName: "xmark.circle", keys: "Esc")
         }
 
         SettingsFormSection(
-            "Clips Library",
+            L10n.text("KeyPrefLibrary"),
+            searchID: "KeyPrefLibrary",
             icon: "photo.on.rectangle",
-            footer: "Reference only. These fixed shortcuts apply in the Clips Library; ⌘⌫ works when you are not typing."
+            footer: L10n.text("KeyPrefLibraryFooter")
         ) {
-            fixedShortcutRow(label: "Show / hide details", iconName: "info.circle", keys: "⌥⌘I")
-            fixedShortcutRow(label: "Move to Trash", iconName: "trash", keys: "⌘⌫")
+            fixedShortcutRow(label: L10n.text("KeyPrefDetails"), iconName: "info.circle", keys: "⌥⌘I")
+            fixedShortcutRow(label: L10n.text("KeyPrefTrash"), iconName: "trash", keys: "⌘⌫")
         }
 
         SettingsFormSection(
-            "Navigation & application",
+            L10n.text("KeyPrefNavigation"),
+            searchID: "KeyPrefNavigation",
             icon: "keyboard",
-            footer: "Reference only. Fixed shortcuts apply to the active picker, panel, or app menu. Escape closes editors using your confirmation preference."
+            footer: L10n.text("KeyPrefNavigationFooter")
         ) {
-            fixedShortcutRow(label: "Picker: region / screen / window / scroll", iconName: "viewfinder", keys: "R / S / W / P")
-            fixedShortcutRow(label: "Region selection: magnify", iconName: "magnifyingglass", keys: "M")
-            fixedShortcutRow(label: "Region selection: move 1 / 10 pixels", iconName: "arrow.up.left.and.arrow.down.right", keys: "Arrows / Shift+Arrows")
-            fixedShortcutRow(label: "Region selection: start / finish", iconName: "viewfinder", keys: "Space / Space or click")
+            fixedShortcutRow(label: L10n.text("KeyPrefPicker"), iconName: "viewfinder", keys: "R / S / W / P")
+            fixedShortcutRow(label: L10n.text("KeyPrefMagnify"), iconName: "magnifyingglass", keys: "M")
+            fixedShortcutRow(label: L10n.text("KeyPrefMoveRegion"), iconName: "arrow.up.left.and.arrow.down.right", keys: "Arrows / Shift+Arrows")
+            fixedShortcutRow(label: L10n.text("KeyPrefSelectRegion"), iconName: "viewfinder", keys: L10n.text("KeyPrefSelectRegionKeys"))
             if settings.confirmRegionSelection {
-                fixedShortcutRow(label: "Region selection: confirm", iconName: "checkmark.circle", keys: "Return")
+                fixedShortcutRow(label: L10n.text("KeyPrefConfirmRegion"), iconName: "checkmark.circle", keys: "Return")
             }
-            fixedShortcutRow(label: "Dragging a region: nudge / slow pointer", iconName: "scope", keys: "Arrows / hold ⌘")
-            fixedShortcutRow(label: "Dragging a region: move / lock ratio / from center", iconName: "rectangle.dashed", keys: "hold Space / ⇧ / C")
-            fixedShortcutRow(label: "Region selection: ratio for ⇧", iconName: "aspectratio", keys: "1–5")
-            fixedShortcutRow(label: "Scrolling capture: done / cancel", iconName: "scroll", keys: "Return / Esc")
-            fixedShortcutRow(label: "Recording panel: pause / restart / discard", iconName: "record.circle", keys: "P / R / Delete")
-            fixedShortcutRow(label: "Close / cancel", iconName: "xmark.circle", keys: "Esc")
-            fixedShortcutRow(label: "Settings", iconName: "gearshape", keys: "⌘,")
-            fixedShortcutRow(label: "Close active window / quit from menu", iconName: "power", keys: "⌘Q")
+            fixedShortcutRow(label: L10n.text("KeyPrefNudge"), iconName: "scope", keys: L10n.text("KeyPrefNudgeKeys"))
+            fixedShortcutRow(label: L10n.text("KeyPrefDrag"), iconName: "rectangle.dashed", keys: L10n.text("KeyPrefDragKeys"))
+            fixedShortcutRow(label: L10n.text("KeyPrefRatio"), iconName: "aspectratio", keys: "1–5")
+            fixedShortcutRow(label: L10n.text("KeyPrefScroll"), iconName: "scroll", keys: "Return / Esc")
+            fixedShortcutRow(label: L10n.text("KeyPrefRecordingPanel"), iconName: "record.circle", keys: "P / R / Delete")
+            fixedShortcutRow(label: L10n.text("KeyPrefClose"), iconName: "xmark.circle", keys: "Esc")
+            fixedShortcutRow(label: L10n.text("KeyPrefSettings"), iconName: "gearshape", keys: "⌘,")
+            fixedShortcutRow(label: L10n.text("KeyPrefQuit"), iconName: "power", keys: "⌘Q")
         }
     }
 
@@ -128,8 +137,8 @@ struct ShortcutsSettingsSection: View {
                 defaultBinding: HotKeyBinding.defaultBinding(for: action),
                 onBindingRecorded: { apply($0, for: action) }
             )
-            .accessibilityLabel("\(action.displayName) keyboard shortcut")
-            .settingsSearchAnchor(action.displayName)
+            .accessibilityLabel(L10n.format("KeyPrefActionLabel", action.displayName))
+            .settingsSearchAnchor("KeyPrefAction\(action.rawValue)")
         }
     }
 
@@ -151,7 +160,7 @@ struct ShortcutsSettingsSection: View {
                 .foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(label), \(keys)")
+        .accessibilityLabel(L10n.format("KeyPrefReferenceLabel", label, keys))
     }
 
     private func apply(_ binding: HotKeyBinding, for action: HotKeyAction) {

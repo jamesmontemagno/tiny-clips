@@ -42,17 +42,17 @@ public sealed partial class StudioClipStripView : UserControl
         {
             if (_track.SelectedItem is { } clip) _track.FillClipMenu(menu, clip);
         };
-        _clipButton = new DropDownButton { Content = "Clip", Flyout = menu };
-        AutomationProperties.SetName(_clipButton, "Clip");
+        _clipButton = new DropDownButton { Content = AppText.Get("LaneUIClip"), Flyout = menu };
+        AutomationProperties.SetName(_clipButton, AppText.Get("LaneUIClip"));
         AutomationProperties.SetAutomationId(_clipButton, "StudioClipMenuButton");
-        AutomationProperties.SetHelpText(_clipButton, "Split, move or remove the selected clip.");
-        ToolTipService.SetToolTip(_clipButton, "Split, move or remove the selected clip");
+        AutomationProperties.SetHelpText(_clipButton, AppText.Get("LaneUIClipHelp"));
+        ToolTipService.SetToolTip(_clipButton, AppText.Get("LaneUIClipHelp"));
 
-        _addButton = new DropDownButton { Content = "Add clip", Flyout = BuildAddMenu() };
-        AutomationProperties.SetName(_addButton, "Add clip");
+        _addButton = new DropDownButton { Content = AppText.Get("LaneUIAddClip"), Flyout = BuildAddMenu() };
+        AutomationProperties.SetName(_addButton, AppText.Get("LaneUIAddClip"));
         AutomationProperties.SetAutomationId(_addButton, "StudioAddClipButton");
-        AutomationProperties.SetHelpText(_addButton, "Add a video to the end of the timeline, or at the playhead.");
-        ToolTipService.SetToolTip(_addButton, "Add a video, or record another segment");
+        AutomationProperties.SetHelpText(_addButton, AppText.Get("LaneUIAddClipHelp"));
+        ToolTipService.SetToolTip(_addButton, AppText.Get("LaneUIAddClipTip"));
 
         _trackToggle = new Button { Style = (Style)Application.Current.Resources["SubtleButtonStyle"] };
         AutomationProperties.SetAutomationId(_trackToggle, "StudioClipTrackToggle");
@@ -63,7 +63,7 @@ public sealed partial class StudioClipStripView : UserControl
         };
 
         _progress = new ProgressBar { IsIndeterminate = true, Visibility = Visibility.Collapsed };
-        AutomationProperties.SetName(_progress, "Adding clips");
+        AutomationProperties.SetName(_progress, AppText.Get("LaneUIAddingClips"));
         AutomationProperties.SetAutomationId(_progress, "StudioClipAddProgress");
 
         _playhead = new Slider
@@ -75,9 +75,9 @@ public sealed partial class StudioClipStripView : UserControl
             LargeChange = 1,
             ThumbToolTipValueConverter = SecondsConverter.Instance,
         };
-        AutomationProperties.SetName(_playhead, "Project playhead");
+        AutomationProperties.SetName(_playhead, AppText.Get("LaneUIProjectPlayhead"));
         AutomationProperties.SetAutomationId(_playhead, "StudioProjectPlayheadSlider");
-        AutomationProperties.SetHelpText(_playhead, "Move the playhead along the whole timeline, across clips.");
+        AutomationProperties.SetHelpText(_playhead, AppText.Get("LaneUIProjectPlayheadHelp"));
         _playhead.ValueChanged += OnPlayheadChanged;
         StudioTimeline.AddTrackIcon(_playheadRow, "\uE916", AutomationProperties.GetName(_playhead));
         Grid.SetColumn(_playhead, 1);
@@ -131,7 +131,7 @@ public sealed partial class StudioClipStripView : UserControl
         menu.Opening += (_, _) => UpdateAddMenu();
         AddItems(menu.Items, atPlayhead: false);
         menu.Items.Add(new MenuFlyoutSeparator());
-        var insert = new MenuFlyoutSubItem { Text = "Insert at playhead" };
+        var insert = new MenuFlyoutSubItem { Text = AppText.Get("LaneUIInsert") };
         AutomationProperties.SetAutomationId(insert, "StudioClipInsertMenuItem");
         AddItems(insert.Items, atPlayhead: true);
         menu.Items.Add(insert);
@@ -141,9 +141,9 @@ public sealed partial class StudioClipStripView : UserControl
     private void AddItems(IList<MenuFlyoutItemBase> items, bool atPlayhead)
     {
         var prefix = atPlayhead ? "StudioClipInsert" : "StudioClipAdd";
-        items.Add(CreateItem("Video file\u2026", prefix + "File", StudioClipAddSource.Files, atPlayhead));
-        items.Add(CreateItem("From Clips Library\u2026", prefix + "Library", StudioClipAddSource.Library, atPlayhead));
-        var record = CreateItem("Record another segment\u2026", prefix + "Record", StudioClipAddSource.Recording, atPlayhead);
+        items.Add(CreateItem(AppText.Get("LaneUIFile"), prefix + "File", StudioClipAddSource.Files, atPlayhead));
+        items.Add(CreateItem(AppText.Get("LaneUILibrary"), prefix + "Library", StudioClipAddSource.Library, atPlayhead));
+        var record = CreateItem(AppText.Get("LaneUIRecord"), prefix + "Record", StudioClipAddSource.Recording, atPlayhead);
         if (atPlayhead)
         {
             _recordAtPlayheadItem = record;
@@ -216,9 +216,9 @@ public sealed partial class StudioClipStripView : UserControl
 
         if (!simple && _trackToggle.FocusState != FocusState.Unfocused) _track.FocusSelected();
         _trackToggle.Visibility = simple ? Visibility.Visible : Visibility.Collapsed;
-        _trackToggle.Content = compact ? "Show track" : "Hide track";
-        AutomationProperties.SetName(_trackToggle, compact ? "Show clip track" : "Hide clip track");
-        ToolTipService.SetToolTip(_trackToggle, compact ? "Show the clip track and project playhead" : "Show only the clip name");
+        _trackToggle.Content = compact ? AppText.Get("LaneUIShowTrack") : AppText.Get("LaneUIHideTrack");
+        AutomationProperties.SetName(_trackToggle, compact ? AppText.Get("LaneUIShowClipTrack") : AppText.Get("LaneUIHideClipTrack"));
+        ToolTipService.SetToolTip(_trackToggle, compact ? AppText.Get("LaneUIShowTrackHelp") : AppText.Get("LaneUIHideTrackHelp"));
         if (compact) StudioFocus.Move(_playhead.FocusState, _trackToggle);
         _playheadRow.Visibility = !compact && _viewModel.ProjectDuration > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdatePlayhead();

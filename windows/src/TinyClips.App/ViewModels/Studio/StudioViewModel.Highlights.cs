@@ -1,4 +1,3 @@
-using System.Globalization;
 using TinyClips.Core.Models;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
@@ -85,7 +84,7 @@ public sealed partial class StudioViewModel
         }
     }
 
-    public string HighlightLaneToggleHelp => IsHighlightLaneShown ? "Hide Highlights lane" : "Show Highlights lane";
+    public string HighlightLaneToggleHelp => IsHighlightLaneShown ? AppText.Get("StudioHideHighlights") : AppText.Get("StudioShowHighlights");
 
     private void RaiseHighlightLaneVisibility()
     {
@@ -124,8 +123,8 @@ public sealed partial class StudioViewModel
 
     /// <summary>What the empty lane says, or the reason no highlight can be added.</summary>
     public string HighlightLaneHint => HasHighlights
-        ? "No highlight in this clip. Drag across here or press Shift+I"
-        : "Drag across here or press Shift+I to mark a highlight";
+        ? AppText.Get("LaneUINoClipHighlight")
+        : AppText.Get("LaneUIEmptyHighlights");
 
     // Selection
 
@@ -203,7 +202,7 @@ public sealed partial class StudioViewModel
             if (SelectedHighlight is not { } item || value == item.Name) return;
             if (string.IsNullOrWhiteSpace(value))
             {
-                ShowError("Enter a highlight name.");
+                ShowError(AppText.Get("PlanningVMHighlightName"));
                 ResyncHighlightBar();
                 return;
             }
@@ -241,7 +240,7 @@ public sealed partial class StudioViewModel
 
     /// <summary>How long the selected highlight is in the finished video, such as "12.4 s".</summary>
     public string SelectedHighlightLengthText => SelectedHighlight?.Range is { } range
-        ? string.Create(CultureInfo.CurrentCulture, $"{range.Duration:0.0} s")
+        ? AppText.Format("PlanningVMHighlightLength", range.Duration)
         : string.Empty;
 
     /// <summary>The selected highlight as a screen reader says it.</summary>
@@ -272,11 +271,11 @@ public sealed partial class StudioViewModel
     /// <summary>What Make GIF does, or why it cannot now.</summary>
     public string MakeGifToolTip => SelectedHighlight switch
     {
-        null => "Make a GIF of the scene at the playhead, and keep it as a highlight",
-        { NeedsReview: true } => "Fix this highlight's In and Out to make a GIF",
+        null => AppText.Get("StudioGifHelp"),
+        { NeedsReview: true } => AppText.Get("StudioGifReview"),
         { Range: { } range } when range.Duration > StudioProjectHighlights.MaxGifSeconds + 1e-6 =>
-            "A GIF can be at most 30 seconds. Shorten the highlight, or export it as a video",
-        _ => "Open this highlight in the GIF editor",
+            AppText.Get("StudioGifTooLong"),
+        _ => AppText.Get("StudioGifOpen"),
     };
 
     /// <summary>Whether the selected highlight can be exported as a movie of its own.</summary>
@@ -285,9 +284,9 @@ public sealed partial class StudioViewModel
     /// <summary>What Export highlight video does, or why it cannot now.</summary>
     public string ExportHighlightToolTip => SelectedHighlight switch
     {
-        null => "Select a highlight on the timeline to export it as a video",
-        { NeedsReview: true } => "Fix this highlight's In and Out to export it",
-        _ => "Export this highlight as a video of any length",
+        null => AppText.Get("StudioSelectHighlight"),
+        { NeedsReview: true } => AppText.Get("StudioHighlightReview"),
+        _ => AppText.Get("StudioExportHighlightHelp"),
     };
 
     // Adding
@@ -337,7 +336,7 @@ public sealed partial class StudioViewModel
         if (!CanAddHighlight || IsInGesture) return false;
         if (!(range.Duration > 0))
         {
-            ShowError("Choose an In before the Out to mark a highlight.");
+            ShowError(AppText.Get("PlanningVMHighlightRangeError"));
             return false;
         }
 
@@ -353,7 +352,8 @@ public sealed partial class StudioViewModel
         Raise(HighlightSelectionPropertyNames);
         if (SelectedHighlight is { } added)
         {
-            Announce($"{added.Name} added, {DescribeRange(added)}.", HighlightActivityId, StudioAnnouncementKind.Information);
+            Announce(AppText.Format("PlanningVMHighlightAdded", added.Name, DescribeRange(added)),
+                HighlightActivityId, StudioAnnouncementKind.Information);
         }
 
         return true;
@@ -375,7 +375,7 @@ public sealed partial class StudioViewModel
         if (!CanAddHighlight || IsInGesture) return false;
         if (HighlightChapters.FirstOrDefault(chapter => chapter.SegmentId == segmentId) is not { } chapter)
         {
-            ShowError("Include and record this step before marking a highlight in it.");
+            ShowError(AppText.Get("PlanningVMRecordStep"));
             return false;
         }
 
@@ -384,7 +384,8 @@ public sealed partial class StudioViewModel
         ShowStepHighlight(segmentId, id);
         if (SelectedHighlight is { } added)
         {
-            Announce($"{added.Name} added, {DescribeRange(added)}. Adjust it on the timeline.", HighlightActivityId, StudioAnnouncementKind.Information);
+            Announce(AppText.Format("PlanningVMStepHighlightAdded", added.Name, DescribeRange(added)),
+                HighlightActivityId, StudioAnnouncementKind.Information);
         }
 
         return true;
@@ -413,7 +414,8 @@ public sealed partial class StudioViewModel
         if (SelectedHighlight is { Range: { } range } item)
         {
             var end = playhead < range.End ? range.End : Math.Min(ProjectDuration, playhead + range.Duration);
-            if (SaveRange(item, new(playhead, end))) Announce($"In at {FormatSeconds(playhead)}.", HighlightActivityId, StudioAnnouncementKind.Information);
+            if (SaveRange(item, new(playhead, end)))
+                Announce(AppText.Format("PlanningVMHighlightIn", FormatSeconds(playhead)), HighlightActivityId, StudioAnnouncementKind.Information);
             return;
         }
 
@@ -431,7 +433,8 @@ public sealed partial class StudioViewModel
         if (SelectedHighlight is { Range: { } range } item)
         {
             var start = playhead > range.Start ? range.Start : Math.Max(0, playhead - range.Duration);
-            if (SaveRange(item, new(start, playhead))) Announce($"Out at {FormatSeconds(playhead)}.", HighlightActivityId, StudioAnnouncementKind.Information);
+            if (SaveRange(item, new(start, playhead)))
+                Announce(AppText.Format("PlanningVMHighlightOut", FormatSeconds(playhead)), HighlightActivityId, StudioAnnouncementKind.Information);
             return;
         }
 
@@ -528,12 +531,13 @@ public sealed partial class StudioViewModel
         if (SelectedHighlight is not { NeedsReview: true } item || _session.Model is not { } model) return false;
         if (model.GetHighlightRepair(item) is not { } range)
         {
-            ShowError("This highlight can't be placed again. Remove it, or mark a new one.");
+            ShowError(AppText.Get("PlanningVMHighlightLost"));
             return false;
         }
 
         if (!SaveRange(item, range)) return false;
-        Announce($"{item.Name} placed at {DescribeRange(SelectedHighlight ?? item)}.", HighlightActivityId, StudioAnnouncementKind.Information);
+        Announce(AppText.Format("PlanningVMHighlightPlaced", item.Name, DescribeRange(SelectedHighlight ?? item)),
+            HighlightActivityId, StudioAnnouncementKind.Information);
         return true;
     }
 
@@ -544,7 +548,7 @@ public sealed partial class StudioViewModel
         if (!_session.RemoveHighlight(item.Id, item.SegmentId)) return false;
         _highlightSelection = null;
         Raise(HighlightSelectionPropertyNames);
-        Announce($"{item.Name} removed.", HighlightActivityId, StudioAnnouncementKind.Information);
+        Announce(AppText.Format("PlanningVMHighlightRemoved", item.Name), HighlightActivityId, StudioAnnouncementKind.Information);
         return true;
     }
 
@@ -555,7 +559,8 @@ public sealed partial class StudioViewModel
         if (_session.DuplicateHighlight(item.Id, item.SegmentId) is not { } copy) return false;
         _highlightSelection = (copy, item.SegmentId);
         Raise(HighlightSelectionPropertyNames);
-        Announce($"{SelectedHighlight?.Name ?? item.Name} added.", HighlightActivityId, StudioAnnouncementKind.Information);
+        Announce(AppText.Format("PlanningVMHighlightDuplicated", SelectedHighlight?.Name ?? item.Name),
+            HighlightActivityId, StudioAnnouncementKind.Information);
         return true;
     }
 
@@ -571,7 +576,8 @@ public sealed partial class StudioViewModel
     {
         if (SelectedHighlight is not { Range: { } range })
         {
-            if (!HasSelectedHighlight) Announce("Select a highlight first.", HighlightActivityId, StudioAnnouncementKind.Information);
+            if (!HasSelectedHighlight)
+                Announce(AppText.Get("PlanningVMSelectHighlight"), HighlightActivityId, StudioAnnouncementKind.Information);
             return;
         }
 
@@ -603,13 +609,13 @@ public sealed partial class StudioViewModel
         if (SelectedHighlight is not { } item) return null;
         if (item.Range is not { } range)
         {
-            ShowError("Fix this highlight's In and Out to make a GIF.");
+            ShowError(AppText.Get("PlanningVMGifReview"));
             return null;
         }
 
         if (range.Duration > StudioProjectHighlights.MaxGifSeconds + 1e-6)
         {
-            ShowError("A GIF can be at most 30 seconds. Shorten the highlight, or export it as a video.");
+            ShowError(AppText.Get("PlanningVMGifTooLong"));
             return null;
         }
 
@@ -623,7 +629,7 @@ public sealed partial class StudioViewModel
         if (SelectedHighlight is not { } item || !_exportFlow.IsIdle || !_session.CanExport) return StudioExportOutcome.NotStarted;
         if (item.NeedsReview)
         {
-            ShowExportError("Fix this highlight's In and Out to export it.");
+            ShowExportError(AppText.Get("PlanningVMExportReview"));
             return StudioExportOutcome.NotStarted;
         }
 
@@ -637,20 +643,20 @@ public sealed partial class StudioViewModel
                 var saved = SavedProjectFile;
                 var folder = saved is not null ? Path.GetDirectoryName(saved)! : _storage.OutputDirectory(CaptureType.Video);
                 if (saved is not null && !Directory.Exists(folder)) folder = _storage.OutputDirectory(CaptureType.Video);
-                if (ChooseExportFile is null) throw new InvalidOperationException("The Studio export file picker is not available.");
+                if (ChooseExportFile is null) throw new InvalidOperationException(AppText.Get("PlanningVMNoExportPicker"));
                 var name = StudioPlanChapters.PublicTitle(item.Name) ?? ClipName;
                 var path = await ChooseExportFile(folder, StudioProjectFolder.FolderName(name) + ".mp4");
                 if (path is null) return StudioExportOutcome.Cancelled;
                 target = StudioExportTarget.Capture(path);
                 if (target.Length.HasValue)
                 {
-                    ShowExportError("Choose a new filename: a highlight export can't replace an existing file.");
+                    ShowExportError(AppText.Get("PlanningVMHighlightFileExists"));
                     return StudioExportOutcome.NotStarted;
                 }
             }
             catch (Exception ex)
             {
-                ShowExportError($"The export destination could not be chosen: {ex.Message}");
+                ShowExportError(AppText.Format("HandoffExportDestination", ex.Message));
                 return StudioExportOutcome.Failed;
             }
 
@@ -660,13 +666,13 @@ public sealed partial class StudioViewModel
                 new StudioExportChoice(_settings.StudioExportResolution, _settings.StudioExportQuality));
             if (!wasExporting && _session.IsExporting)
             {
-                Announce("Exporting highlight.", "StudioExportStarted", StudioAnnouncementKind.Information);
+                Announce(AppText.Get("PlanningVMExportingHighlight"), "StudioExportStarted", StudioAnnouncementKind.Information);
             }
 
             var outcome = await export;
             if (outcome == StudioExportOutcome.Cancelled && !_session.IsClosed)
             {
-                Announce("Export cancelled.", "StudioExportCancelled", StudioAnnouncementKind.Stopped);
+                Announce(AppText.Get("HandoffExportStop"), "StudioExportCancelled", StudioAnnouncementKind.Stopped);
             }
 
             return outcome;
@@ -684,7 +690,7 @@ public sealed partial class StudioViewModel
         CommitCaptionText();
         if (!(range.Duration > 0))
         {
-            ShowError("Choose an In before the Out.");
+            ShowError(AppText.Get("PlanningVMRangeError"));
             ResyncHighlightBar();
             return false;
         }
@@ -699,17 +705,13 @@ public sealed partial class StudioViewModel
 
     private void RaiseHighlightPlayback() => Raise(HighlightPlaybackPropertyNames);
 
-    internal static string DescribeHighlight(StudioHighlightItem item)
-    {
-        var kind = item.IsStep ? $"Step {item.Tag} highlight" : $"Highlight {item.Tag}";
-        return item.Range is null
-            ? $"{kind}, {item.Name}, needs review"
-            : $"{kind}, {item.Name}, {DescribeRange(item)}";
-    }
+    internal static string DescribeHighlight(StudioHighlightItem item) => item.IsStep
+        ? AppText.Format("LaneUIStepHighlight", item.Tag, item.Name, DescribeRange(item))
+        : AppText.Format("LaneUIHighlightDescription", item.Tag, item.Name, DescribeRange(item));
 
     private static string DescribeRange(StudioHighlightItem item) => item.Range is { } range
-        ? $"{FormatSeconds(range.Start)} to {FormatSeconds(range.End)}"
-        : "needs review";
+        ? AppText.Format("LaneUIHighlightInterval", FormatSeconds(range.Start), FormatSeconds(range.End))
+        : AppText.Get("LaneUIReview");
 
     private static string FormatSeconds(double seconds) => StudioEditorModel.FormatTime(seconds);
 }

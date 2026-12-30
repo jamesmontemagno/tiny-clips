@@ -40,7 +40,7 @@ final class CopyFeedback: ObservableObject {
 
     /// Flips the copy button identified by `key`. Pass a nil announcement where the surface
     /// already announces its own status, so VoiceOver hears the copy once.
-    func didCopy(_ key: String = "", announcement: String? = String(localized: "Copied")) {
+    func didCopy(_ key: String = "", announcement: String? = L10n.text("MenuCopied")) {
         let generation = copied.show(key)
         announce(announcement)
         Task { [weak self] in
@@ -50,7 +50,7 @@ final class CopyFeedback: ObservableObject {
     }
 
     /// Shows a toast for a copy that has no button to flip.
-    func showToast(_ message: String = String(localized: "Copied"), announce shouldAnnounce: Bool = true) {
+    func showToast(_ message: String = L10n.text("MenuCopied"), announce shouldAnnounce: Bool = true) {
         let generation = toast.show(message)
         if shouldAnnounce { announce(message) }
         Task { [weak self] in
@@ -128,7 +128,7 @@ struct CopyFeedbackText: View {
         ZStack(alignment: alignment) {
             title
                 .opacity(isCopied ? 0 : 1)
-            Text("Copied")
+            Text(L10n.text("MenuCopied"))
                 .opacity(isCopied ? 1 : 0)
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isCopied)

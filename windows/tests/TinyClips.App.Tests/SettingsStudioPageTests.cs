@@ -196,7 +196,8 @@ public sealed partial class SettingsStudioPageTests
         // The page asks the app, which owns the picker and says why a project was not opened.
         var code = SettingsMarkup.Read(StudioPage + ".cs");
         Assert.Contains("app.ChooseAndOpenStudioProjectFromSettingsAsync()", code, StringComparison.Ordinal);
-        Assert.Contains("Title = \"The project was not opened\"", code, StringComparison.Ordinal);
+        Assert.Contains("Title = AppText.Get(\"ExtraPrefOpenFailed\")", code, StringComparison.Ordinal);
+        Assert.Equal("The project was not opened", AppText.Get("ExtraPrefOpenFailed"));
 
         // Where the page says that uninstalling deletes the projects, it says how to keep one.
         var note = elements.Single(element => element.Attr(Id) == "StudioUninstallNoteText").Attr("Text");

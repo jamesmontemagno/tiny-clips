@@ -262,7 +262,7 @@ private struct ScreenPickerView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Text("Choose Display")
+            Text(L10n.text("PickerChooseDisplay"))
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.white)
 
@@ -286,14 +286,18 @@ private struct ScreenPickerView: View {
                     .onHover { hovering in
                         hoveredIndex = hovering ? screen.index : nil
                     }
-                    .help(screen.isMain ? "Capture the main display." : "Capture display \(screen.displayNumber).")
-                    .accessibilityLabel("Display \(screen.displayNumber)")
-                    .accessibilityValue(screen.isMain ? "\(screen.resolution), main display" : screen.resolution)
-                    .accessibilityHint("Selects this display for capture.")
+                    .help(screen.isMain
+                        ? L10n.text("PickerMainDisplayTip")
+                        : L10n.format("PickerDisplayTip", screen.displayNumber))
+                    .accessibilityLabel(L10n.format("PickerDisplay", screen.displayNumber))
+                    .accessibilityValue(screen.isMain
+                        ? L10n.format("PickerMainResolution", screen.resolution)
+                        : screen.resolution)
+                    .accessibilityHint(L10n.text("PickerDisplayHint"))
                 }
             }
 
-            Text("Click a display or press 1-9 · Esc to cancel")
+            Text(L10n.text("PickerDisplayShortcuts"))
                 .font(.system(size: 11))
                 .foregroundStyle(.white.opacity(0.7))
         }
@@ -326,10 +330,11 @@ private struct ScreenCard: View {
                     .resizable()
                     .scaledToFit()
             } else {
-                Text(preview == nil ? "Loading preview..." : "Preview unavailable")
+                Text(preview == nil ? L10n.text("PickerLoadingPreview") : L10n.text("PickerPreviewUnavailable"))
                     .font(.system(size: 10))
                     .foregroundStyle(.white.opacity(0.8))
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
                     .minimumScaleFactor(0.75)
                     .padding(.horizontal, 4)
                     .padding(.bottom, 30)
@@ -340,10 +345,10 @@ private struct ScreenCard: View {
         .overlay(alignment: .bottom) {
             VStack(spacing: 2) {
                 HStack(spacing: 4) {
-                    Text("Display \(info.displayNumber)")
+                    Text(L10n.format("PickerDisplay", info.displayNumber))
                         .font(.system(size: 11, weight: .semibold))
                     if info.isMain {
-                        Text("Main")
+                        Text(L10n.text("PickerMain"))
                             .font(.system(size: 9, weight: .medium))
                             .padding(.horizontal, 4)
                             .padding(.vertical, 1)
@@ -357,6 +362,7 @@ private struct ScreenCard: View {
             }
             .foregroundStyle(.white)
             .lineLimit(1)
+            .minimumScaleFactor(0.8)
             .padding(.horizontal, 6)
             .padding(.vertical, 4)
             .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 5))

@@ -8,11 +8,13 @@ struct GeneralSettingsSection: View {
     let showInDockBinding: Binding<Bool>
     @State private var notificationPermission: NotificationPermissionState?
     @State private var isRequestingNotifications = false
+    @AppStorage(L10n.preferenceKey) private var language = ""
 
     var body: some View {
-        SettingsFormSection("Startup", icon: "power") {
+        SettingsFormSection(L10n.text("GeneralStartup"), searchID: "GeneralStartup", icon: "power") {
             SettingsToggleRow(
-                title: "Launch at login",
+                title: L10n.text("GeneralLogin"),
+                searchID: "GeneralLogin",
                 isOn: Binding(
                     get: { launchAtLogin.isEnabled },
                     set: { launchAtLogin.setEnabled($0) }
@@ -20,62 +22,83 @@ struct GeneralSettingsSection: View {
             )
         }
 
-        SettingsFormSection("App Behavior", icon: "macwindow") {
+        SettingsFormSection(L10n.text("GeneralBehavior"), searchID: "GeneralBehavior", icon: "macwindow") {
+            Picker(selection: Binding(get: { L10n.validated(language) }, set: { language = $0 })) {
+                Text(L10n.text("GeneralSystem")).tag("")
+                ForEach(L10n.languages, id: \.self) { tag in
+                    Text(verbatim: L10n.name(tag)).tag(tag)
+                }
+            } label: {
+                Text(L10n.text("GeneralLanguage"))
+                if L10n.validated(language) != L10n.launchPreference {
+                    Text(L10n.text("GeneralRestart")).settingsDescription()
+                }
+            }
+            .settingsSearchAnchor("GeneralLanguage")
+            .onChange(of: language) { _, value in
+                if L10n.validated(value) != L10n.launchPreference {
+                    AccessibilityAnnouncementService.shared.announce(L10n.text("GeneralRestart"), priority: .medium)
+                }
+            }
             SettingsToggleRow(
-                title: "Show TinyClips in Dock",
-                description: "Also adds TinyClips to the ⌘⇥ app switcher.",
+                title: L10n.text("GeneralDock"),
+                searchID: "GeneralDock",
+                description: L10n.text("GeneralDockDetail"),
                 isOn: showInDockBinding,
-                help: "When enabled, TinyClips appears in Command-Tab and can participate in normal app/window switching."
+                help: L10n.text("GeneralDockHelp")
             )
             Stepper(value: $settings.recentCapturesLimit, in: 5...30) {
-                Text("Recent captures to show (\(settings.recentCapturesLimit))")
+                Text(L10n.format("GeneralRecentCount", settings.recentCapturesLimit))
             }
-            .accessibilityLabel("Recent captures to show")
+            .accessibilityLabel(L10n.text("GeneralRecent"))
             .accessibilityValue("\(settings.recentCapturesLimit)")
-            .help("Choose how many saved captures and Studio drafts appear in the menu bar’s Recent Captures popover.")
-            .settingsSearchAnchor("Recent captures to show")
+            .help(L10n.text("GeneralRecentHelp"))
+            .settingsSearchAnchor("GeneralRecent")
             SettingsToggleRow(
-                title: "Confirm before closing editors with Esc",
-                description: "Ask before Esc closes an editor with unsaved work.",
+                title: L10n.text("GeneralEscape"),
+                searchID: "GeneralEscape",
+                description: L10n.text("GeneralEscapeDetail"),
                 isOn: $settings.confirmEditorEscape,
-                help: "Ask before Esc closes the screenshot editor, video trimmer, or GIF trimmer. Turn off to close them right away, discarding unsaved edits. An unsaved video recording always asks before it is discarded."
+                help: L10n.text("GeneralEscapeHelp")
             )
         }
 
         SettingsFormSection(
-            "Notifications",
+            L10n.text("GeneralNotifications"),
+            searchID: "GeneralNotifications",
             icon: "bell",
-            footer: "System permission allows notifications for saved captures and background tasks, including Studio captions. macOS controls how they are delivered."
+            footer: L10n.text("GeneralNotificationFooter")
         ) {
             SettingsActionRow(
-                title: "System notifications",
-                description: notificationPermission?.summary ?? "Checking…"
+                title: L10n.text("GeneralSystemNotifications"),
+                searchID: "GeneralSystemNotifications",
+                description: notificationPermission?.summary ?? L10n.text("GeneralChecking")
             ) {
                 if let notificationPermission {
                     if notificationPermission.canRequest {
-                        Button("Enable…") {
+                        Button(L10n.text("GeneralEnable")) {
                             isRequestingNotifications = true
                             Task {
                                 defer { isRequestingNotifications = false }
                                 _ = await PermissionManager.shared.requestNotificationPermission()
                                 await refreshNotificationPermission()
                                 if self.notificationPermission?.canRequest == true {
-                                    SaveService.shared.showError("Could not request notification permission. Please try again or enable TinyClips notifications in macOS System Settings.")
+                                    SaveService.shared.showError(L10n.text("GeneralPermissionError"))
                                 }
                             }
                         }
                         .disabled(isRequestingNotifications)
-                        .accessibilityLabel("Enable notifications")
-                        .accessibilityHint("Requests macOS permission for TinyClips notifications.")
+                        .accessibilityLabel(L10n.text("GeneralEnableNotifications"))
+                        .accessibilityHint(L10n.text("GeneralEnableHint"))
                     } else {
-                        Button("Open Settings…") {
+                        Button(L10n.text("GeneralOpenSettings")) {
                             guard PermissionManager.shared.openNotificationSettings() else {
-                                SaveService.shared.showError("Could not open macOS Notification Settings.")
+                                SaveService.shared.showError(L10n.text("GeneralOpenError"))
                                 return
                             }
                         }
-                        .accessibilityLabel("Open notification settings")
-                        .accessibilityHint("Opens macOS notification settings to manage TinyClips alerts.")
+                        .accessibilityLabel(L10n.text("GeneralOpenNotifications"))
+                        .accessibilityHint(L10n.text("GeneralOpenHint"))
                     }
                 }
             }
@@ -87,12 +110,12 @@ struct GeneralSettingsSection: View {
             Task { await refreshNotificationPermission() }
         }
 
-        SettingsFormSection("Maintenance", icon: "wrench.and.screwdriver") {
-            SettingsActionRow(title: "Reset all settings", description: "Return every setting to its default.") {
-                Button("Reset…") {
+        SettingsFormSection(L10n.text("GeneralMaintenance"), searchID: "GeneralMaintenance", icon: "wrench.and.screwdriver") {
+            SettingsActionRow(title: L10n.text("GeneralResetAll"), searchID: "GeneralResetAll", description: L10n.text("GeneralResetDetail")) {
+                Button(L10n.text("GeneralResetButton")) {
                     resetAllSettings()
                 }
-                .accessibilityLabel("Reset all settings to defaults")
+                .accessibilityLabel(L10n.text("GeneralResetDefaults"))
             }
         }
     }

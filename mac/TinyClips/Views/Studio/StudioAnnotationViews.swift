@@ -2,6 +2,140 @@ import AppKit
 import Foundation
 import SwiftUI
 
+private enum AnnotationText {
+    static func kindName(_ kind: String) -> String {
+        if let shape = StudioAnnotationKind.shapeKind(kind) { return shape.label }
+        switch kind {
+        case StudioAnnotationKind.arrow: return L10n.text("EditorArrow")
+        case StudioAnnotationKind.line: return L10n.text("EditorLine")
+        case StudioAnnotationKind.pointer: return L10n.text("MarkUIMousePointer")
+        case StudioAnnotationKind.callout: return L10n.text("EditorCallout")
+        case StudioAnnotationKind.text: return L10n.text("StudioLabelText")
+        case StudioAnnotationKind.redact: return L10n.text("MarkUIRedaction")
+        case StudioAnnotationKind.emoji: return L10n.text("StudioLabelEmoji")
+        case StudioAnnotationKind.magnify: return L10n.text("EditorMagnify")
+        case StudioAnnotationKind.image: return L10n.text("StudioLabelImage")
+        case StudioAnnotationKind.video: return L10n.text("LibraryVideo")
+        default: return L10n.text("MarkUIAnnotation")
+        }
+    }
+
+    static func label(_ annotation: StudioAnnotation) -> String {
+        let kind = annotation.kind
+        let name = kindName(kind)
+        if kind == StudioAnnotationKind.magnify {
+            return L10n.format("MarkUILensLabel", name, zoom(Double(annotation.lens.zoom)))
+        }
+        guard !StudioAnnotationKind.isStroke(kind), kind != StudioAnnotationKind.pointer,
+              !StudioAnnotationKind.isArea(kind) else { return name }
+        let words = annotation.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !words.isEmpty else { return name }
+        let snippet = words.count > 24 ? String(words.prefix(24)).trimmingCharacters(in: .whitespaces) + "…" : words
+        return L10n.format("AgentPrefScopeName", name, snippet)
+    }
+
+    static func description(_ annotation: StudioAnnotation) -> String {
+        L10n.format("MarkUIAnnotationRange", label(annotation), annotation.start.isFinite ? annotation.start : 0,
+                    annotation.end.isFinite ? annotation.end : 0)
+    }
+
+    static func zoom(_ scale: Double) -> String {
+        let value = scale.isFinite ? min(5, max(1, scale)) : 1
+        return value.formatted(.number.precision(.fractionLength(0...2))) + "×"
+    }
+
+    static func seconds(_ value: Double) -> String {
+        L10n.format("LaneUISeconds", value.isFinite ? value : 0)
+    }
+
+    static func selection(_ selected: Bool) -> String {
+        selected ? L10n.text("EditorSelected") : L10n.text("EditorNotSelected")
+    }
+
+    static func laneValue(selected: Bool, count: Int) -> String {
+        guard count > 1 else { return selection(selected) }
+        let overlap = L10n.count("MarkUIOverlap", count - 1)
+        return L10n.format("KeyPrefReferenceLabel", selection(selected), overlap)
+    }
+
+    static func callout(_ style: StudioCalloutStyle) -> String {
+        switch style {
+        case .plain: L10n.text("StudioLabelNone")
+        case .rectangle: L10n.text("EditorRectangle")
+        case .oval: L10n.text("ShotToolsOval")
+        case .thought: L10n.text("MarkUIThought")
+        }
+    }
+
+    static func pointer(_ style: PointerAnnotationStyle) -> String {
+        switch style {
+        case .arrow: L10n.text("EditorArrow")
+        case .hand: L10n.text("ShotToolsHand")
+        case .text: L10n.text("ShotToolsIBeam")
+        }
+    }
+
+    static func color(_ style: StudioAnnotationStyle) -> String {
+        switch style {
+        case .red: L10n.text("ShotToolsColorRed")
+        case .blue: L10n.text("ShotToolsColorBlue")
+        case .yellow: L10n.text("ShotToolsColorYellow")
+        case .white: L10n.text("ShotToolsColorWhite")
+        case .dark: L10n.text("MarkUIDark")
+        case .lagoon: L10n.text("ShotToolsColorLagoon")
+        case .berry: L10n.text("ShotToolsColorBerry")
+        case .sunrise: L10n.text("ShotToolsColorSunrise")
+        case .sticker: L10n.text("MarkUISticker")
+        case .neon: L10n.text("ShotToolsColorNeon")
+        }
+    }
+
+    static func styleName(_ style: StudioAnnotationStyle) -> String {
+        switch style {
+        case .red: L10n.text("MarkUIRedStyle")
+        case .blue: L10n.text("MarkUIBlueStyle")
+        case .yellow: L10n.text("MarkUIYellowStyle")
+        case .white: L10n.text("MarkUIWhiteStyle")
+        case .dark: L10n.text("ShotToolsDarkStyle")
+        case .lagoon: L10n.text("MarkUILagoonStyle")
+        case .berry: L10n.text("MarkUIBerryStyle")
+        case .sunrise: L10n.text("MarkUISunriseStyle")
+        case .sticker: L10n.text("MarkUIStickerStyle")
+        case .neon: L10n.text("MarkUINeonStyle")
+        }
+    }
+
+    static func emojiName(_ emoji: String, fallback: String) -> String {
+        switch emoji {
+        case "👍": L10n.text("MarkUIThumbsUp")
+        case "👎": L10n.text("MarkUIThumbsDown")
+        case "👏": L10n.text("MarkUIClap")
+        case "🙌": L10n.text("MarkUIHands")
+        case "🎉": L10n.text("MarkUIParty")
+        case "🔥": L10n.text("MarkUIFire")
+        case "✅": L10n.text("MarkUICheckButton")
+        case "❌": L10n.text("MarkUICross")
+        case "⚠️": L10n.text("MarkUIWarning")
+        case "❗": L10n.text("MarkUIExclamation")
+        case "❓": L10n.text("MarkUIQuestion")
+        case "💡": L10n.text("MarkUIBulb")
+        case "⭐": L10n.text("EditorStar")
+        case "❤️": L10n.text("MarkUIRedHeart")
+        case "😂": L10n.text("MarkUIJoy")
+        case "😮": L10n.text("MarkUIOpenMouth")
+        case "🤔": L10n.text("MarkUIThinking")
+        case "😎": L10n.text("MarkUISunglasses")
+        case "👀": L10n.text("MarkUIEyes")
+        case "👉": L10n.text("MarkUIPointRight")
+        case "👈": L10n.text("MarkUIPointLeft")
+        case "👆": L10n.text("MarkUIPointUp")
+        case "👇": L10n.text("MarkUIPointDown")
+        case "🚀": L10n.text("MarkUIRocket")
+        default: fallback
+        }
+    }
+}
+
 // MARK: - Annotation Timeline
 
 /// The annotations as blocks along the recording, in source time, lined up with the other timeline
@@ -219,12 +353,12 @@ struct StudioAnnotationLane: View {
                             Image(systemName: Self.symbol(for: annotation.kind))
                         }
                         if width >= (overlap.overlapsOthers ? 84 : 56) {
-                            Text(StudioEditorModel.annotationLabel(annotation))
+                            Text(AnnotationText.label(annotation))
                                 .font(.caption2.weight(.semibold))
                                 .lineLimit(1)
                         }
                         if overlap.overlapsOthers, width >= 44 {
-                            Text("\(overlap.count)")
+                            Text(overlap.count.formatted())
                                 .font(.caption2.weight(.bold).monospacedDigit())
                                 .padding(.horizontal, 4)
                                 .background(Capsule().fill(foreground.opacity(0.18)))
@@ -238,23 +372,19 @@ struct StudioAnnotationLane: View {
             .contentShape(Rectangle())
             .help(
                 StudioEditorModel.laneBlockHasInsideHandles(blockWidth: Double(width)) || isSelected
-                    ? "Drag to move this annotation. Drag the handle at either end to change when it starts or stops."
-                    : "Drag to move this annotation. Select it to show the handles that change when it starts or stops."
+                    ? L10n.text("MarkUIDragHandles")
+                    : L10n.text("MarkUIDragSelect")
             )
             .accessibilityElement()
-            .accessibilityLabel(StudioEditorModel.annotationDescription(annotation))
-            .accessibilityValue(
-                [isSelected ? "Selected" : "Not selected", StudioEditorModel.laneOverlapText(count: overlap.count)]
-                    .compactMap { $0 }
-                    .joined(separator: ", ")
-            )
+            .accessibilityLabel(AnnotationText.description(annotation))
+            .accessibilityValue(AnnotationText.laneValue(selected: isSelected, count: overlap.count))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction {
                 _ = viewModel.selectAndShowAnnotation(index)
             }
             .accessibilityActions {
                 if overlap.overlapsOthers {
-                    Button("Show overlapping annotations", action: showOverlaps)
+                    Button(L10n.text("MarkUIShowOverlap"), action: showOverlaps)
                 }
             }
     }
@@ -363,7 +493,7 @@ struct StudioAnnotationOverlapList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("\(indices.count) annotations here")
+            Text(L10n.format("MarkUIAnnotationsHere", indices.count))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
@@ -387,7 +517,7 @@ struct StudioAnnotationOverlapList: View {
             HStack(spacing: 8) {
                 Image(systemName: StudioAnnotationLane.symbol(for: annotation.kind))
                     .frame(width: 16)
-                Text(StudioEditorModel.annotationLabel(annotation))
+                Text(AnnotationText.label(annotation))
                     .lineLimit(1)
                 Spacer(minLength: 12)
                 Text(times)
@@ -402,8 +532,8 @@ struct StudioAnnotationOverlapList: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(StudioEditorModel.annotationDescription(annotation))
-        .accessibilityValue(isSelected ? "Selected, \(times)" : times)
+        .accessibilityLabel(AnnotationText.description(annotation))
+        .accessibilityValue(isSelected ? L10n.format("KeyPrefReferenceLabel", AnnotationText.selection(true), times) : times)
     }
 }
 
@@ -416,10 +546,10 @@ private struct StudioAnnotationCopyButton: View {
 
     var body: some View {
         Button(action: action) {
-            CopyFeedbackLabel("Copy", isCopied: feedback.isCopied())
+            CopyFeedbackLabel(LocalizedStringKey(L10n.text("EditorCopy")), isCopied: feedback.isCopied())
         }
-        .accessibilityLabel("Copy annotation")
-        .help("Copy the selected annotation (⌘C)")
+        .accessibilityLabel(L10n.text("StudioLabelCopyAnnotation"))
+        .help(L10n.text("MarkUICopyHelp"))
     }
 }
 
@@ -439,10 +569,10 @@ struct StudioAnnotationInspectorSection: View {
                 viewModel.copySelectedAnnotation()
             }
             .disabled(!viewModel.canCopySelectedAnnotation)
-            Button("Paste", systemImage: "doc.on.clipboard") { viewModel.pasteAnnotation() }
+            Button(L10n.text("StudioLabelPaste"), systemImage: "doc.on.clipboard") { viewModel.pasteAnnotation() }
                 .disabled(!viewModel.canPasteAnnotation)
-                .accessibilityLabel("Paste annotation")
-                .help("Paste an annotation at the playhead (⌘V)")
+                .accessibilityLabel(L10n.text("StudioLabelPasteAnnotation"))
+                .help(L10n.text("MarkUIPasteHelp"))
         }
         .onAppear { viewModel.refreshAnnotationClipboard() }
         .onReceive(Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()) { _ in
@@ -463,10 +593,10 @@ struct StudioAnnotationInspectorSection: View {
 
     private var toolGrid: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
-            StudioAnnotationToolTile(title: "Arrow", name: "Add arrow", help: "Add an arrow at the playhead (A)", symbol: StudioSymbol.addArrow) {
+            StudioAnnotationToolTile(title: L10n.text("EditorArrow"), name: L10n.text("MarkUIAddArrow"), help: L10n.text("MarkUIArrowHelp"), symbol: StudioSymbol.addArrow) {
                 viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.arrow)
             }
-            StudioAnnotationToolTile(title: "Line", name: "Add line", help: "Add a line at the playhead", symbol: "line.diagonal") {
+            StudioAnnotationToolTile(title: L10n.text("EditorLine"), name: L10n.text("MarkUIAddLine"), help: L10n.text("MarkUILineHelp"), symbol: "line.diagonal") {
                 viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.line)
             }
             StudioAnnotationTextTile { kind in
@@ -478,19 +608,19 @@ struct StudioAnnotationInspectorSection: View {
             StudioAnnotationShapeTile { kind in
                 viewModel.addAnnotationAtPlayhead(kind: kind)
             }
-            StudioAnnotationToolTile(title: "Redact", name: "Add redaction", help: "Hide part of the picture at the playhead (B)", symbol: StudioSymbol.addRedaction) {
+            StudioAnnotationToolTile(title: L10n.text("EditorRedact"), name: L10n.text("MarkUIAddRedaction"), help: L10n.text("MarkUIRedactHelp"), symbol: StudioSymbol.addRedaction) {
                 viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.redact)
             }
-            StudioAnnotationToolTile(title: "Emoji", name: "Add emoji", help: "Add an emoji at the playhead (M)", symbol: StudioSymbol.addEmoji) {
+            StudioAnnotationToolTile(title: L10n.text("StudioLabelEmoji"), name: L10n.text("MarkUIAddEmoji"), help: L10n.text("MarkUIEmojiHelp"), symbol: StudioSymbol.addEmoji) {
                 viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.emoji)
             }
-            StudioAnnotationToolTile(title: "Magnify", name: "Add magnifying lens", help: "Magnify a detail at the playhead", symbol: StudioSymbol.addMagnify) {
+            StudioAnnotationToolTile(title: L10n.text("EditorMagnify"), name: L10n.text("MarkUIAddLens"), help: L10n.text("MarkUILensHelp"), symbol: StudioSymbol.addMagnify) {
                 viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.magnify)
             }
-            StudioAnnotationToolTile(title: "Image", name: "Add image overlay", help: "Add an image overlay at the playhead", symbol: "photo") {
+            StudioAnnotationToolTile(title: L10n.text("StudioLabelImage"), name: L10n.text("MarkUIAddImage"), help: L10n.text("MarkUIImageHelp"), symbol: "photo") {
                 viewModel.chooseAnnotationImage()
             }
-            StudioAnnotationToolTile(title: "Video", name: "Add video overlay", help: "Add a muted video overlay at the playhead", symbol: "film") {
+            StudioAnnotationToolTile(title: L10n.text("LibraryVideo"), name: L10n.text("MarkUIAddVideo"), help: L10n.text("MarkUIVideoHelp"), symbol: "film") {
                 viewModel.chooseAnnotationVideo()
             }
         }
@@ -507,20 +637,20 @@ struct StudioAnnotationInspectorSection: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             if let index = viewModel.selectedAnnotationIndex, viewModel.selectedAnnotation != nil {
-                headerButton("Bring forward", symbol: StudioSymbol.bringForward, help: "Draw this annotation over the one above it in the list",
+                headerButton(L10n.text("MarkUIForward"), symbol: StudioSymbol.bringForward, help: L10n.text("MarkUIForwardHelp"),
                              isEnabled: StudioAnnotationGeometry.layerNeighbor(viewModel.annotations, index: index, direction: 1) != nil) {
                     viewModel.bringSelectedAnnotationForward()
                 }
-                headerButton("Send back", symbol: StudioSymbol.sendBack, help: "Draw this annotation under the one below it in the list",
+                headerButton(L10n.text("MarkUIBack"), symbol: StudioSymbol.sendBack, help: L10n.text("MarkUIBackHelp"),
                              isEnabled: StudioAnnotationGeometry.layerNeighbor(viewModel.annotations, index: index, direction: -1) != nil) {
                     viewModel.sendSelectedAnnotationBack()
                 }
                 Divider().frame(height: 14).padding(.horizontal, 2)
             }
-            headerButton("Previous annotation", symbol: "chevron.left", help: "Previous annotation", isEnabled: viewModel.canSelectPreviousAnnotation) {
+            headerButton(L10n.text("MarkUIPrevious"), symbol: "chevron.left", help: L10n.text("MarkUIPrevious"), isEnabled: viewModel.canSelectPreviousAnnotation) {
                 viewModel.showPreviousAnnotation()
             }
-            headerButton("Next annotation", symbol: "chevron.right", help: "Next annotation", isEnabled: viewModel.canSelectNextAnnotation) {
+            headerButton(L10n.text("MarkUINext"), symbol: "chevron.right", help: L10n.text("MarkUINext"), isEnabled: viewModel.canSelectNextAnnotation) {
                 viewModel.showNextAnnotation()
             }
         }
@@ -542,9 +672,9 @@ struct StudioAnnotationInspectorSection: View {
     @ViewBuilder
     private var hint: some View {
         if viewModel.annotations.isEmpty {
-            note(StudioEditorModel.annotationEmptyHint)
+            note(L10n.text("MarkUIEmptyHint"))
         } else if viewModel.selectedAnnotation == nil {
-            note(StudioEditorModel.selectAnnotationHint)
+            note(L10n.text("MarkUISelectHint"))
         }
     }
 
@@ -571,7 +701,7 @@ struct StudioAnnotationInspectorSection: View {
             .frame(maxHeight: 132)
             .fixedSize(horizontal: false, vertical: viewModel.annotations.count <= 4)
             .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
-            .accessibilityLabel("Annotations, top first")
+            .accessibilityLabel(L10n.text("StudioLabelAnnotationsTopFirst"))
         }
     }
 
@@ -590,7 +720,7 @@ struct StudioAnnotationInspectorSection: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .frame(width: 14)
-                Text(StudioEditorModel.annotationLabel(annotation))
+                Text(AnnotationText.label(annotation))
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
@@ -600,8 +730,8 @@ struct StudioAnnotationInspectorSection: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(StudioEditorModel.annotationDescription(annotation))
-        .accessibilityValue(isSelected ? "Selected" : "Not selected")
+        .accessibilityLabel(AnnotationText.description(annotation))
+        .accessibilityValue(AnnotationText.selection(isSelected))
     }
 
     // MARK: Selected annotation
@@ -611,7 +741,7 @@ struct StudioAnnotationInspectorSection: View {
         if viewModel.selectedAnnotationIndex != nil, let annotation = viewModel.selectedAnnotation {
             let isKnown = StudioAnnotationKind.isKnown(annotation.kind)
             if !isKnown {
-                note(StudioEditorModel.annotationNotDrawnNote)
+                note(L10n.text("MarkUINewerAnnotation"))
             }
             if annotation.kind == StudioAnnotationKind.callout || annotation.kind == StudioAnnotationKind.text {
                 calloutStyle(annotation)
@@ -642,13 +772,13 @@ struct StudioAnnotationInspectorSection: View {
             }
             if isKnown, annotation.kind != StudioAnnotationKind.magnify {
                 if annotation.kind == StudioAnnotationKind.arrow {
-                    slider("Curve", annotation.resolvedArrowBend, -1...1, accessibilityTitle: "Arrow curve") {
+                    slider(L10n.text("MarkUICurve"), annotation.resolvedArrowBend, -1...1, accessibilityTitle: L10n.text("MarkUIArrowCurve")) {
                         viewModel.setSelectedAnnotationArrowBend($0)
                     }
-                    .help("Bend the arrow or drag its middle handle. Set to zero for a straight arrow.")
+                    .help(L10n.text("StudioLabelBendTheArrowOrDragItsMiddle"))
                 }
                 let rotation = StudioAnnotationGeometry.normalizeRotation(annotation.rotation)
-                slider("Rotation", rotation, -180...180, step: 1, accessibilityTitle: "Annotation rotation", valueText: "\(Int(rotation.rounded()))°") {
+                slider(L10n.text("EditorLabelRotation"), rotation, -180...180, step: 1, accessibilityTitle: L10n.text("MarkUIRotation"), valueText: "\(Int(rotation.rounded()))°") {
                     viewModel.setSelectedAnnotationRotation($0)
                 }
             }
@@ -656,16 +786,16 @@ struct StudioAnnotationInspectorSection: View {
                 fades(annotation)
             }
             advanced(annotation, isKnown: isKnown)
-            Button("Delete Annotation", systemImage: StudioSymbol.delete, role: .destructive) {
+            Button(L10n.text("StudioLabelDeleteAnnotation"), systemImage: StudioSymbol.delete, role: .destructive) {
                 viewModel.removeSelectedAnnotation()
             }
-            .help("Delete this annotation (Delete)")
+            .help(L10n.text("StudioLabelDeleteThisAnnotationDelete"))
         }
     }
 
     private var textField: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Text")
+            Text(L10n.text("StudioLabelText"))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
             // A field of its own for each annotation: what one held can't be written into the next.
@@ -674,7 +804,7 @@ struct StudioAnnotationInspectorSection: View {
                 .textFieldStyle(.roundedBorder)
                 .lineLimit(1...4)
                 .focused($isTextFocused)
-                .accessibilityLabel("Annotation text")
+                .accessibilityLabel(L10n.text("ShotToolsAnnotationText"))
                 .onChange(of: isTextFocused) { _, isFocused in
                     if !isFocused { viewModel.endAnnotationTyping() }
                 }
@@ -713,7 +843,7 @@ struct StudioAnnotationInspectorSection: View {
             styleChips(annotation)
             let colors = StudioAnnotationGeometry.effectiveColors(annotation)
             SwatchColorPicker(
-                label: annotation.kind == StudioAnnotationKind.arrow ? "Color" : "Fill",
+                label: annotation.kind == StudioAnnotationKind.arrow ? L10n.text("ClicksColor") : L10n.text("StudioLabelFill"),
                 color: Binding(get: { Self.color(colors.fill) }, set: { viewModel.setSelectedAnnotationFill($0) }),
                 supportsOpacity: false,
                 gradient: gradientBinding(annotation), onGradientEditing: editingGradient,
@@ -721,21 +851,21 @@ struct StudioAnnotationInspectorSection: View {
                 onClosed: { viewModel.endAnnotationColorChoice() }
             )
             if annotation.kind == StudioAnnotationKind.text {
-                slider("Fill opacity", annotation.resolvedFillOpacity, 0...1) {
+                slider(L10n.text("ShotToolsFillOpacity"), annotation.resolvedFillOpacity, 0...1) {
                     viewModel.setSelectedAnnotationFillOpacity($0)
                 }
-                .help("How see-through the box behind the text is. The text stays solid.")
+                .help(L10n.text("MarkUIFillOpacityHelp"))
             }
             if annotation.kind != StudioAnnotationKind.arrow {
                 SwatchColorPicker(
-                    label: "Text color",
+                    label: L10n.text("ShotToolsTextColor"),
                     color: Binding(get: { Self.color(colors.text) }, set: { viewModel.setSelectedAnnotationTextColor($0) }),
                     supportsOpacity: false,
                     colorName: Self.styleName(colors.text),
                     onClosed: { viewModel.endAnnotationColorChoice() }
                 )
             }
-            slider("Size", annotation.scale, StudioAnnotationGeometry.minimumScale...StudioAnnotationGeometry.maximumScale, step: 0.05) {
+            slider(L10n.text("StudioLabelSize"), annotation.scale, StudioAnnotationGeometry.minimumScale...StudioAnnotationGeometry.maximumScale, step: 0.05) {
                 viewModel.setSelectedAnnotationScale($0)
             }
         }
@@ -745,24 +875,24 @@ struct StudioAnnotationInspectorSection: View {
     /// same four choices as the screenshot editor's "Callout style".
     private func calloutStyle(_ annotation: StudioAnnotation) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Callout style")
+            Text(L10n.text("StudioLabelCalloutStyle"))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-            Picker("Callout style", selection: Binding(
+            Picker(L10n.text("StudioLabelCalloutStyle"), selection: Binding(
                 get: { StudioCalloutStyle(kind: annotation.kind, shape: annotation.calloutShape) },
                 set: { viewModel.setSelectedAnnotationCalloutStyle($0) }
             )) {
                 ForEach(StudioCalloutStyle.allCases) { style in
                     Image(systemName: style == .plain ? "textformat" : style.shape.symbolName)
-                        .accessibilityLabel(style.label)
-                        .help(style == .plain ? "No callout" : style.label)
+                        .accessibilityLabel(AnnotationText.callout(style))
+                        .help(style == .plain ? L10n.text("EditorLabelNoCallout") : AnnotationText.callout(style))
                         .tag(style)
                 }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .accessibilityLabel("Callout style")
-            .help("A callout has a pointer from its box to what it is about. Rectangle, oval and thought are the shapes of its box.")
+            .accessibilityLabel(L10n.text("StudioLabelCalloutStyle"))
+            .help(L10n.text("MarkUICalloutHelp"))
         }
     }
 
@@ -770,39 +900,39 @@ struct StudioAnnotationInspectorSection: View {
     private func pointerAppearance(_ annotation: StudioAnnotation) -> some View {
         let colors = StudioAnnotationGeometry.effectiveColors(annotation)
         return VStack(alignment: .leading, spacing: 10) {
-            Picker("Pointer", selection: Binding(
+            Picker(L10n.text("StudioLabelPointer"), selection: Binding(
                 get: { annotation.pointerStyle },
                 set: { viewModel.setSelectedAnnotationPointerStyle($0) }
             )) {
                 ForEach(PointerAnnotationStyle.allCases) { style in
-                    Text(style.label).tag(style)
+                    Text(AnnotationText.pointer(style)).tag(style)
                 }
             }
             .pickerStyle(.segmented)
-            .accessibilityLabel("Pointer style")
-            slider("Size", annotation.scale, StudioAnnotationGeometry.minimumScale...StudioAnnotationGeometry.maximumScale, step: 0.05, accessibilityTitle: "Pointer size") {
+            .accessibilityLabel(L10n.text("StudioLabelPointerStyle"))
+            slider(L10n.text("StudioLabelSize"), annotation.scale, StudioAnnotationGeometry.minimumScale...StudioAnnotationGeometry.maximumScale, step: 0.05, accessibilityTitle: L10n.text("ShotToolsPointerSize")) {
                 viewModel.setSelectedAnnotationScale($0)
             }
             SwatchColorPicker(
-                label: "Fill",
+                label: L10n.text("StudioLabelFill"),
                 color: Binding(get: { Self.color(colors.fill) }, set: { viewModel.setSelectedAnnotationFill($0) }),
                 supportsOpacity: false,
                 colorName: Self.styleName(colors.fill),
                 onClosed: { viewModel.endAnnotationColorChoice() }
             )
             SwatchColorPicker(
-                label: "Outline",
+                label: L10n.text("ShotToolsOutline"),
                 color: Binding(get: { Self.color(colors.text) }, set: { viewModel.setSelectedAnnotationTextColor($0) }),
                 supportsOpacity: false,
                 colorName: Self.styleName(colors.text),
                 onClosed: { viewModel.endAnnotationColorChoice() }
             )
-            slider("Opacity", annotation.resolvedFillOpacity, 0...1, accessibilityTitle: "Pointer opacity") {
+            slider(L10n.text("StudioLabelOpacity"), annotation.resolvedFillOpacity, 0...1, accessibilityTitle: L10n.text("SavedStylePointerOpacity")) {
                 viewModel.setSelectedAnnotationFillOpacity($0)
             }
-            Toggle("Shadow", isOn: Binding(get: { annotation.shadow }, set: { viewModel.setSelectedAnnotationShadow($0) }))
-                .help("A soft shadow under the pointer")
-                .accessibilityLabel("Pointer shadow")
+            Toggle(L10n.text("StudioLabelShadow"), isOn: Binding(get: { annotation.shadow }, set: { viewModel.setSelectedAnnotationShadow($0) }))
+                .help(L10n.text("MarkUIPointerShadowHelp"))
+                .accessibilityLabel(L10n.text("MarkUIPointerShadow"))
         }
     }
 
@@ -812,17 +942,17 @@ struct StudioAnnotationInspectorSection: View {
         return VStack(alignment: .leading, spacing: 10) {
             styleChips(annotation)
             SwatchColorPicker(
-                label: "Color",
+                label: L10n.text("ClicksColor"),
                 color: Binding(get: { Self.color(colors.fill) }, set: { viewModel.setSelectedAnnotationFill($0) }),
                 supportsOpacity: false,
                 gradient: gradientBinding(annotation), onGradientEditing: editingGradient,
                 colorName: Self.styleName(colors.fill),
                 onClosed: { viewModel.endAnnotationColorChoice() }
             )
-            slider("Thickness", annotation.scale, StudioAnnotationGeometry.minimumScale...StudioAnnotationGeometry.maximumScale, step: 0.05, accessibilityTitle: "Line thickness") {
+            slider(L10n.text("MarkUIThickness"), annotation.scale, StudioAnnotationGeometry.minimumScale...StudioAnnotationGeometry.maximumScale, step: 0.05, accessibilityTitle: L10n.text("MarkUILineThickness")) {
                 viewModel.setSelectedAnnotationScale($0)
             }
-            slider("Opacity", annotation.resolvedFillOpacity, 0...1, accessibilityTitle: "Line opacity") {
+            slider(L10n.text("StudioLabelOpacity"), annotation.resolvedFillOpacity, 0...1, accessibilityTitle: L10n.text("MarkUILineOpacity")) {
                 viewModel.setSelectedAnnotationFillOpacity($0)
             }
         }
@@ -842,81 +972,81 @@ struct StudioAnnotationInspectorSection: View {
         return VStack(alignment: .leading, spacing: 10) {
             styleChips(annotation)
             SwatchColorPicker(
-                label: isFillable ? "Outline" : "Color",
+                label: isFillable ? L10n.text("ShotToolsOutline") : L10n.text("ClicksColor"),
                 color: Binding(get: { Self.color(colors.fill) }, set: { viewModel.setSelectedAnnotationFill($0) }),
                 supportsOpacity: false,
                 gradient: gradientBinding(annotation), onGradientEditing: editingGradient,
                 colorName: Self.styleName(colors.fill),
                 onClosed: { viewModel.endAnnotationColorChoice() }
             )
-            slider("Thickness", annotation.scale, StudioAnnotationGeometry.minimumScale...StudioAnnotationGeometry.maximumScale, step: 0.05, accessibilityTitle: "Outline thickness") {
+            slider(L10n.text("MarkUIThickness"), annotation.scale, StudioAnnotationGeometry.minimumScale...StudioAnnotationGeometry.maximumScale, step: 0.05, accessibilityTitle: L10n.text("MarkUIOutlineThickness")) {
                 viewModel.setSelectedAnnotationScale($0)
             }
             if annotation.kind == StudioAnnotationKind.star {
-                slider("Points", starPoints, starPointsRange, step: 1, accessibilityTitle: "Star points", valueText: "\(Int(starPoints))") {
+                slider(L10n.text("ShotToolsPoints"), starPoints, starPointsRange, step: 1, accessibilityTitle: L10n.text("MarkUIStarPoints"), valueText: Int(starPoints).formatted()) {
                     viewModel.setSelectedAnnotationStarPoints($0)
                 }
-                slider("Pointiness", 1 - starInnerRatio, pointinessRange, step: 0.05, accessibilityTitle: "Star pointiness") {
+                slider(L10n.text("ShotToolsPointiness"), 1 - starInnerRatio, pointinessRange, step: 0.05, accessibilityTitle: L10n.text("MarkUIStarPointiness")) {
                     viewModel.setSelectedAnnotationStarInnerRatio(1 - $0)
                 }
             }
             if annotation.kind == StudioAnnotationKind.polygon {
-                slider("Sides", polygonSides, polygonSidesRange, step: 1, accessibilityTitle: "Polygon sides", valueText: "\(Int(polygonSides))") {
+                slider(L10n.text("ShotToolsSides"), polygonSides, polygonSidesRange, step: 1, accessibilityTitle: L10n.text("MarkUIPolygonSides"), valueText: Int(polygonSides).formatted()) {
                     viewModel.setSelectedAnnotationPolygonSides($0)
                 }
             }
             if isFillable {
-                Toggle("Fill", isOn: Binding(
+                Toggle(L10n.text("StudioLabelFill"), isOn: Binding(
                     get: { insideFill != nil },
                     set: { isOn in
                         viewModel.setSelectedAnnotationShapeFill(isOn ? Self.color(colors.fill) : nil)
                         viewModel.endAnnotationColorChoice()
                     }
                 ))
-                .help("Fill the inside of this shape with a see-through color")
-                .accessibilityLabel("Fill inside")
+                .help(L10n.text("MarkUIFillHelp"))
+                .accessibilityLabel(L10n.text("StudioLabelFillInside"))
             }
             if isFillable, let insideFill {
                 SwatchColorPicker(
-                    label: "Fill color",
+                    label: L10n.text("MarkUIFillColor"),
                     color: Binding(get: { Self.color(insideFill) }, set: { viewModel.setSelectedAnnotationShapeFill($0) }),
                     supportsOpacity: false,
                     gradient: gradientBinding(annotation, inside: true), onGradientEditing: editingGradient,
                     colorName: Self.styleName(insideFill),
                     onClosed: { viewModel.endAnnotationColorChoice() }
                 )
-                slider("Fill opacity", annotation.shapeFillOpacity, 0...1) {
+                slider(L10n.text("ShotToolsFillOpacity"), annotation.shapeFillOpacity, 0...1) {
                     viewModel.setSelectedAnnotationShapeFillOpacity($0)
                 }
             }
             if annotation.kind == StudioAnnotationKind.rectangle {
-                slider("Corner radius", annotation.cornerRadius, 0...StudioAnnotationGeometry.maximumCornerRadius, step: 0.005) {
+                slider(L10n.text("StudioLabelCornerRadius"), annotation.cornerRadius, 0...StudioAnnotationGeometry.maximumCornerRadius, step: 0.005) {
                     viewModel.setSelectedAnnotationCornerRadius($0)
                 }
             }
         }
     }
 
-    static let redactionNote = "Only Solid reliably hides text. Blur and Pixelate can leave large or bold text readable."
+    static let redactionNote = L10n.text("MarkUIRedactionNote")
 
     /// A redaction: how it hides what is under it, and how strongly.
     private func redactAppearance(_ annotation: StudioAnnotation) -> some View {
         let colors = StudioAnnotationGeometry.effectiveColors(annotation)
         return VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Style").accessibilityHidden(true)
-                Picker("Redaction style", selection: Binding(get: { annotation.redactStyle }, set: { viewModel.setSelectedAnnotationRedactStyle($0) })) {
-                    Text("Blur").tag(StudioRedactStyle.blur)
-                    Text("Pixelate").tag(StudioRedactStyle.pixelate)
-                    Text("Solid").tag(StudioRedactStyle.solid)
+                Text(L10n.text("StudioLabelStyle")).accessibilityHidden(true)
+                Picker(L10n.text("StudioLabelRedactionStyle"), selection: Binding(get: { annotation.redactStyle }, set: { viewModel.setSelectedAnnotationRedactStyle($0) })) {
+                    Text(L10n.text("StudioLabelBlur")).tag(StudioRedactStyle.blur)
+                    Text(L10n.text("StudioLabelPixelate")).tag(StudioRedactStyle.pixelate)
+                    Text(L10n.text("StudioLabelSolid")).tag(StudioRedactStyle.solid)
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .help("How the redaction hides what is under it")
+                .help(L10n.text("MarkUIRedactStyleHelp"))
             }
             if annotation.redactStyle == .solid {
                 SwatchColorPicker(
-                    label: "Color",
+                    label: L10n.text("ClicksColor"),
                     color: Binding(get: { Self.color(colors.fill) }, set: { viewModel.setSelectedAnnotationFill($0) }),
                     supportsOpacity: false,
                     colorName: Self.styleName(colors.fill),
@@ -924,15 +1054,15 @@ struct StudioAnnotationInspectorSection: View {
                 )
             } else {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Strength").accessibilityHidden(true)
-                    Picker("Redaction strength", selection: Binding(get: { annotation.redactLevel }, set: { viewModel.setSelectedAnnotationRedactLevel($0) })) {
-                        Text("Light").tag(StudioRedactLevel.light)
-                        Text("Medium").tag(StudioRedactLevel.medium)
-                        Text("Heavy").tag(StudioRedactLevel.heavy)
+                    Text(L10n.text("StudioLabelStrength")).accessibilityHidden(true)
+                    Picker(L10n.text("StudioLabelRedactionStrength"), selection: Binding(get: { annotation.redactLevel }, set: { viewModel.setSelectedAnnotationRedactLevel($0) })) {
+                        Text(L10n.text("StudioLabelLight")).tag(StudioRedactLevel.light)
+                        Text(L10n.text("StudioLabelMedium")).tag(StudioRedactLevel.medium)
+                        Text(L10n.text("StudioLabelHeavy")).tag(StudioRedactLevel.heavy)
                     }
                     .labelsHidden()
                     .pickerStyle(.segmented)
-                    .help("How strongly the redaction hides what is under it")
+                    .help(L10n.text("MarkUIRedactStrengthHelp"))
                 }
             }
             note(Self.redactionNote)
@@ -942,60 +1072,60 @@ struct StudioAnnotationInspectorSection: View {
     private func lensAppearance(_ annotation: StudioAnnotation) -> some View {
         let zoom = Double(annotation.lens.zoom)
         return VStack(alignment: .leading, spacing: 10) {
-            slider("Zoom", zoom, 1...5, step: 0.1, accessibilityTitle: "Lens zoom", valueText: StudioEditorModel.zoomScaleText(zoom)) {
+            slider(L10n.text("StudioLabelZoom"), zoom, 1...5, step: 0.1, accessibilityTitle: L10n.text("MarkUILensZoom"), valueText: AnnotationText.zoom(zoom)) {
                 viewModel.setSelectedAnnotationLens(zoom: $0)
             }
-            slider("Size", annotation.lensDiameter, StudioAnnotation.minimumLensDiameter...1,
-                   accessibilityTitle: "Lens diameter as a percentage of the shorter frame side") {
+            slider(L10n.text("StudioLabelSize"), annotation.lensDiameter, StudioAnnotation.minimumLensDiameter...1,
+                   accessibilityTitle: L10n.text("MarkUILensSize")) {
                 viewModel.setSelectedAnnotationLens(diameter: $0)
             }
-            note("Size is a share of the shorter frame side. Lenses sit below other annotations.")
-            Toggle("Glass optics", isOn: Binding(get: { annotation.lens.glassOptics },
+            note(L10n.text("MarkUILensSizeNote"))
+            Toggle(L10n.text("StudioLabelGlassOptics"), isOn: Binding(get: { annotation.lens.glassOptics },
                                                  set: { viewModel.setSelectedAnnotationLens(glassOptics: $0) }))
                 .toggleStyle(.switch)
-                .help("Bend light at the rim. Turn off for a plain lens.")
+                .help(L10n.text("StudioLabelBendLightAtTheRimTurnOff"))
         }
     }
 
     /// An emoji: which one, how large, and whether it has a shadow. It is drawn in its own colors.
     private func emojiAppearance(_ annotation: StudioAnnotation) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Emoji")
+            Text(L10n.text("StudioLabelEmoji"))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 8), spacing: 4) {
                 ForEach(StudioEditorModel.emojiChoices, id: \.emoji) { choice in
-                    emojiButton(choice.emoji, name: choice.name, isSelected: annotation.text == choice.emoji)
+                    emojiButton(choice.emoji, name: AnnotationText.emojiName(choice.emoji, fallback: choice.name), isSelected: annotation.text == choice.emoji)
                 }
             }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Emoji")
+            .accessibilityLabel(L10n.text("StudioLabelEmoji"))
             HStack(spacing: 8) {
                 // A field of its own for each annotation, as with text.
-                TextField("Type or paste an emoji", text: textBinding)
+                TextField(L10n.text("MarkUIEmojiPlaceholder"), text: textBinding)
                     .id(viewModel.selectedAnnotationIndex)
                     .textFieldStyle(.roundedBorder)
                     .focused($isEmojiFocused)
-                    .accessibilityLabel("Emoji text")
-                    .help("Type or paste any emoji")
+                    .accessibilityLabel(L10n.text("MarkUIEmojiText"))
+                    .help(L10n.text("StudioLabelTypeOrPasteAnyEmoji"))
                     .onChange(of: isEmojiFocused) { _, isFocused in
                         if !isFocused { viewModel.endAnnotationTyping() }
                     }
-                Button("More Emoji…") {
+                Button(L10n.text("StudioLabelMoreEmoji")) {
                     // The Character Viewer types into the focused field.
                     isEmojiFocused = true
                     DispatchQueue.main.async {
                         NSApp.orderFrontCharacterPalette(nil)
                     }
                 }
-                .help("Choose any emoji from the Character Viewer")
+                .help(L10n.text("MarkUIEmojiViewer"))
             }
-            slider("Size", annotation.scale, StudioAnnotationGeometry.minimumScale...StudioAnnotationGeometry.maximumScale, step: 0.05, accessibilityTitle: "Emoji size") {
+            slider(L10n.text("StudioLabelSize"), annotation.scale, StudioAnnotationGeometry.minimumScale...StudioAnnotationGeometry.maximumScale, step: 0.05, accessibilityTitle: L10n.text("MarkUIEmojiSize")) {
                 viewModel.setSelectedAnnotationScale($0)
             }
-            Toggle("Shadow", isOn: Binding(get: { annotation.shadow }, set: { viewModel.setSelectedAnnotationShadow($0) }))
-                .help("A soft shadow under the emoji")
-                .accessibilityLabel("Emoji shadow")
+            Toggle(L10n.text("StudioLabelShadow"), isOn: Binding(get: { annotation.shadow }, set: { viewModel.setSelectedAnnotationShadow($0) }))
+                .help(L10n.text("MarkUIEmojiShadowHelp"))
+                .accessibilityLabel(L10n.text("MarkUIEmojiShadow"))
         }
     }
 
@@ -1016,26 +1146,27 @@ struct StudioAnnotationInspectorSection: View {
         .buttonStyle(.plain)
         .help(name)
         .accessibilityLabel(name)
-        .accessibilityValue(isSelected ? "Selected" : "Not selected")
+        .accessibilityValue(AnnotationText.selection(isSelected))
     }
 
     /// The width and height of an area, for changing it without dragging.
     private func areaSize(_ annotation: StudioAnnotation) -> some View {
-        StudioInspectorSection(title: "Size") {
+        StudioInspectorSection(title: L10n.text("StudioLabelSize")) {
             if StudioAnnotationKind.isMedia(annotation.kind), let aspectRatio = viewModel.selectedImageNormalizedHeightPerWidth {
-                let noun = annotation.kind == StudioAnnotationKind.video ? "video" : "image"
+                let video = annotation.kind == StudioAnnotationKind.video
                 let maximumWidth = StudioEditorModel.mediaWidthMaximum(aspectRatio)
-                slider("Width", annotation.width, StudioEditorModel.minimumAreaSize...maximumWidth, accessibilityTitle: "\(noun.capitalized) overlay width") {
+                slider(L10n.text("OverlayUIWidth"), annotation.width, StudioEditorModel.minimumAreaSize...maximumWidth,
+                       accessibilityTitle: video ? L10n.text("MarkUIVideoWidth") : L10n.text("MarkUIImageWidth")) {
                     viewModel.setSelectedImageWidth($0)
                 }
-                Text("Height stays proportional to the \(noun).")
+                Text(video ? L10n.text("MarkUIVideoHeightNote") : L10n.text("MarkUIImageHeightNote"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
-                slider("Width", annotation.width, StudioEditorModel.minimumAreaSize...1, accessibilityTitle: "Area width") {
+                slider(L10n.text("OverlayUIWidth"), annotation.width, StudioEditorModel.minimumAreaSize...1, accessibilityTitle: L10n.text("MarkUIAreaWidth")) {
                     viewModel.setSelectedAnnotationSize(width: $0, height: annotation.height)
                 }
-                slider("Height", annotation.height, StudioEditorModel.minimumAreaSize...1, accessibilityTitle: "Area height") {
+                slider(L10n.text("OverlayUIHeight"), annotation.height, StudioEditorModel.minimumAreaSize...1, accessibilityTitle: L10n.text("MarkUIAreaHeight")) {
                     viewModel.setSelectedAnnotationSize(width: annotation.width, height: $0)
                 }
             }
@@ -1043,15 +1174,17 @@ struct StudioAnnotationInspectorSection: View {
     }
 
     private func imageAppearance(_ annotation: StudioAnnotation) -> some View {
-        let noun = annotation.kind == StudioAnnotationKind.video ? "Video" : "Image"
-        return StudioInspectorSection(title: noun) {
-            slider("Opacity", annotation.mediaOpacity, 0...1, accessibilityTitle: "\(noun) overlay opacity") {
+        let video = annotation.kind == StudioAnnotationKind.video
+        return StudioInspectorSection(title: AnnotationText.kindName(annotation.kind)) {
+            slider(L10n.text("StudioLabelOpacity"), annotation.mediaOpacity, 0...1,
+                   accessibilityTitle: video ? L10n.text("MarkUIVideoOpacity") : L10n.text("MarkUIImageOpacity")) {
                 viewModel.setSelectedAnnotationMediaOpacity($0)
             }
-            slider("Corner radius", annotation.cornerRadius, 0...StudioAnnotationGeometry.maximumCornerRadius, accessibilityTitle: "\(noun) overlay corner radius") {
+            slider(L10n.text("StudioLabelCornerRadius"), annotation.cornerRadius, 0...StudioAnnotationGeometry.maximumCornerRadius,
+                   accessibilityTitle: video ? L10n.text("MarkUIVideoCorners") : L10n.text("MarkUIImageCorners")) {
                 viewModel.setSelectedAnnotationCornerRadius($0)
             }
-            Toggle("Drop shadow", isOn: Binding(
+            Toggle(L10n.text("StudioLabelDropShadow"), isOn: Binding(
                 get: { annotation.shadow },
                 set: { viewModel.setSelectedAnnotationShadow($0) }
             ))
@@ -1061,32 +1194,32 @@ struct StudioAnnotationInspectorSection: View {
 
     /// Where a muted video starts in its file, and what it does when it ends (section 6.10).
     private func videoPlayback(_ annotation: StudioAnnotation) -> some View {
-        StudioInspectorSection(title: "Playback") {
+        StudioInspectorSection(title: L10n.text("TrimPlayback")) {
             if let duration = viewModel.selectedVideoDuration {
                 let latest = max(0, duration - StudioEditorModel.minimumAnnotationDuration)
-                slider("Start in video", min(annotation.mediaStart, latest), 0...max(latest, 0.01), step: 0.1,
-                       accessibilityTitle: "Video start in file", valueText: StudioEditorModel.formattedTime(annotation.mediaStart)) {
+                slider(L10n.text("MarkUIStartInVideo"), min(annotation.mediaStart, latest), 0...max(latest, 0.01), step: 0.1,
+                       accessibilityTitle: L10n.text("MarkUIVideoStartFile"), valueText: StudioEditorModel.formattedTime(annotation.mediaStart)) {
                     viewModel.setSelectedAnnotationMediaStart($0)
                 }
                 .disabled(latest <= 0)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text("When the video ends")
+                Text(L10n.text("StudioLabelWhenTheVideoEnds"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                Picker("When the video ends", selection: Binding(
+                Picker(L10n.text("StudioLabelWhenTheVideoEnds"), selection: Binding(
                     get: { annotation.mediaLoop },
                     set: { viewModel.setSelectedAnnotationMediaLoop($0) }
                 )) {
-                    Text("Hold last frame").tag(false)
-                    Text("Loop").tag(true)
+                    Text(L10n.text("StudioLabelHoldLastFrame")).tag(false)
+                    Text(L10n.text("StudioLabelLoop")).tag(true)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .accessibilityLabel("When the video ends")
-                .help("Hold the last frame, or play again from the start point, until the overlay ends")
+                .accessibilityLabel(L10n.text("StudioLabelWhenTheVideoEnds"))
+                .help(L10n.text("MarkUIVideoLoopHelp"))
             }
-            Text("Video overlays play without sound.")
+            Text(L10n.text("MarkUIVideoMuteNote"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -1098,12 +1231,12 @@ struct StudioAnnotationInspectorSection: View {
             || StudioAnnotationGeometry.customColor(annotation.textColor) != nil
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Style")
+                Text(L10n.text("StudioLabelStyle"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 if isCustom {
-                    Text("Custom")
+                    Text(L10n.text("StudioStyleCustom"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -1122,7 +1255,7 @@ struct StudioAnnotationInspectorSection: View {
 
     private func styleChip(_ style: StudioAnnotationStyle, kind: String, isSelected: Bool) -> some View {
         let colors = StudioAnnotationGeometry.colors(style)
-        let name = style.rawValue.capitalized + (style.gradientEnd != nil ? " gradient" : style.outline != nil ? " outline" : "")
+        let name = AnnotationText.styleName(style)
         return Button {
             viewModel.setSelectedAnnotationStyle(style)
         } label: {
@@ -1139,7 +1272,7 @@ struct StudioAnnotationInspectorSection: View {
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(Self.color(colors.text))
                 } else {
-                    Text("Aa")
+                    Text(verbatim: "Aa")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Self.color(colors.text))
                 }
@@ -1152,23 +1285,23 @@ struct StudioAnnotationInspectorSection: View {
             .contentShape(RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain)
-        .help("\(name) style")
-        .accessibilityLabel("\(name) style")
-        .accessibilityValue(isSelected ? "Selected" : "Not selected")
+        .help(name)
+        .accessibilityLabel(name)
+        .accessibilityValue(AnnotationText.selection(isSelected))
     }
 
     /// What most annotations never need: dragging on the preview does the same as Position, and the
     /// lane the same as Timing. These are also how the keyboard does both.
     private func advanced(_ annotation: StudioAnnotation, isKnown: Bool) -> some View {
-        DisclosureGroup("Advanced", isExpanded: $isAdvancedExpanded) {
+        DisclosureGroup(L10n.text("EditorLabelAdvanced"), isExpanded: $isAdvancedExpanded) {
             VStack(alignment: .leading, spacing: 12) {
                 if isKnown {
-                    Picker("Attach to", selection: Binding(get: { annotation.attach }, set: { viewModel.setSelectedAnnotationAttach($0) })) {
-                        Text("Screen").tag(StudioAnnotationAttach.screen)
-                        Text("Frame").tag(StudioAnnotationAttach.frame)
+                    Picker(L10n.text("StudioLabelAttachTo"), selection: Binding(get: { annotation.attach }, set: { viewModel.setSelectedAnnotationAttach($0) })) {
+                        Text(L10n.text("StudioLabelScreen")).tag(StudioAnnotationAttach.screen)
+                        Text(L10n.text("StudioLabelFrame")).tag(StudioAnnotationAttach.frame)
                     }
                     .pickerStyle(.segmented)
-                    .help("Screen follows zooms and crops. Frame stays in one place in the video.")
+                    .help(L10n.text("StudioLabelScreenFollowsZoomsAndCropsFrameStays"))
                     position(annotation)
                 }
                 timing(annotation)
@@ -1178,14 +1311,22 @@ struct StudioAnnotationInspectorSection: View {
     }
 
     private func position(_ annotation: StudioAnnotation) -> some View {
-        StudioInspectorSection(title: "Position") {
-            slider("Horizontal", annotation.x, 0...1) { viewModel.setSelectedAnnotationPoint(x: $0, y: annotation.y) }
-            slider("Vertical", annotation.y, 0...1) { viewModel.setSelectedAnnotationPoint(x: annotation.x, y: $0) }
+        StudioInspectorSection(title: L10n.text("StudioLabelPosition")) {
+            slider(L10n.text("LaneUIHorizontal"), annotation.x, 0...1) { viewModel.setSelectedAnnotationPoint(x: $0, y: annotation.y) }
+            slider(L10n.text("LaneUIVertical"), annotation.y, 0...1) { viewModel.setSelectedAnnotationPoint(x: annotation.x, y: $0) }
             if annotation.kind == StudioAnnotationKind.arrow || annotation.kind == StudioAnnotationKind.line || annotation.kind == StudioAnnotationKind.callout {
-                let name = annotation.kind == StudioAnnotationKind.callout ? "Box" : (annotation.kind == StudioAnnotationKind.line ? "Other end" : "Tail")
-                slider("\(name) horizontal", annotation.offsetX, -1...1) { viewModel.setSelectedAnnotationOffset(x: $0, y: annotation.offsetY) }
-                slider("\(name) vertical", annotation.offsetY, -1...1) { viewModel.setSelectedAnnotationOffset(x: annotation.offsetX, y: $0) }
+                let labels = offsetLabels(for: annotation.kind)
+                slider(labels.horizontal, annotation.offsetX, -1...1) { viewModel.setSelectedAnnotationOffset(x: $0, y: annotation.offsetY) }
+                slider(labels.vertical, annotation.offsetY, -1...1) { viewModel.setSelectedAnnotationOffset(x: annotation.offsetX, y: $0) }
             }
+        }
+    }
+
+    private func offsetLabels(for kind: String) -> (horizontal: String, vertical: String) {
+        switch kind {
+        case StudioAnnotationKind.callout: (L10n.text("MarkUIBoxX"), L10n.text("MarkUIBoxY"))
+        case StudioAnnotationKind.line: (L10n.text("MarkUIOtherEndX"), L10n.text("MarkUIOtherEndY"))
+        default: (L10n.text("MarkUITailX"), L10n.text("MarkUITailY"))
         }
     }
 
@@ -1204,7 +1345,7 @@ struct StudioAnnotationInspectorSection: View {
             value: value,
             range: range,
             step: step,
-            valueText: valueText ?? "\(Int((value * 100).rounded()))%",
+            valueText: valueText ?? value.formatted(.percent.precision(.fractionLength(0))),
             onChange: onChange,
             onEditingChanged: { isEditing in
                 if isEditing {
@@ -1217,15 +1358,15 @@ struct StudioAnnotationInspectorSection: View {
     }
 
     private func timing(_ annotation: StudioAnnotation) -> some View {
-        StudioInspectorSection(title: "Timing") {
+        StudioInspectorSection(title: L10n.text("LaneUITiming")) {
             timeRow(
-                title: "Start",
+                isStart: true,
                 time: annotation.start,
                 nudge: { viewModel.nudgeSelectedAnnotationStart(by: $0) },
                 setAtPlayhead: { viewModel.setSelectedAnnotationStartAtPlayhead() }
             )
             timeRow(
-                title: "End",
+                isStart: false,
                 time: annotation.end,
                 nudge: { viewModel.nudgeSelectedAnnotationEnd(by: $0) },
                 setAtPlayhead: { viewModel.setSelectedAnnotationEndAtPlayhead() }
@@ -1236,17 +1377,19 @@ struct StudioAnnotationInspectorSection: View {
     /// How the annotation fades in from its start and out to its end (section 6.10). A redaction
     /// never fades, so it has none. Paused, the selected annotation is drawn in full to edit it.
     private func fades(_ annotation: StudioAnnotation) -> some View {
-        StudioInspectorSection(title: "Fade") {
-            fadeRow("Fade in", seconds: annotation.fadeIn, startingLength: viewModel.newAnnotationFadeIn,
-                    help: "Fade this annotation in from its start") {
+        StudioInspectorSection(title: L10n.text("MarkUIFade")) {
+            fadeRow(L10n.text("StudioLabelFadeIn"), lengthTitle: L10n.text("StudioLabelFadeInLength"),
+                    seconds: annotation.fadeIn, startingLength: viewModel.newAnnotationFadeIn,
+                    help: L10n.text("MarkUIFadeInHelp")) {
                 viewModel.setSelectedAnnotationFadeIn($0)
             }
-            fadeRow("Fade out", seconds: annotation.fadeOut, startingLength: viewModel.newAnnotationFadeOut,
-                    help: "Fade this annotation out to its end") {
+            fadeRow(L10n.text("StudioLabelFadeOut"), lengthTitle: L10n.text("StudioLabelFadeOutLength"),
+                    seconds: annotation.fadeOut, startingLength: viewModel.newAnnotationFadeOut,
+                    help: L10n.text("MarkUIFadeOutHelp")) {
                 viewModel.setSelectedAnnotationFadeOut($0)
             }
             if annotation.fadeIn > 0 || annotation.fadeOut > 0 {
-                note("Fades play in the video. While paused, the selected annotation shows in full.")
+                note(L10n.text("MarkUIFadeNote"))
             }
         }
     }
@@ -1256,6 +1399,7 @@ struct StudioAnnotationInspectorSection: View {
     @ViewBuilder
     private func fadeRow(
         _ title: String,
+        lengthTitle: String,
         seconds: Double,
         startingLength: Double,
         help: String,
@@ -1270,12 +1414,12 @@ struct StudioAnnotationInspectorSection: View {
         .help(help)
         if length > 0 {
             StudioSliderRow(
-                title: "\(title) length",
+                title: lengthTitle,
                 value: length,
                 range: StudioAnnotationFade.minimumSetting...StudioAnnotationFade.maximum,
                 step: StudioAnnotationFade.step,
-                valueText: StudioAnnotationFade.lengthText(length),
-                accessibilityValueText: StudioEditorModel.secondsText(length),
+                valueText: L10n.format("LaneUIDuration", length),
+                accessibilityValueText: AnnotationText.seconds(length),
                 onChange: apply,
                 onEditingChanged: { isEditing in
                     if isEditing {
@@ -1288,38 +1432,38 @@ struct StudioAnnotationInspectorSection: View {
         }
     }
 
-    private func timeRow(title: String, time: Double, nudge: @escaping (Double) -> Void, setAtPlayhead: @escaping () -> Void) -> some View {
+    private func timeRow(isStart: Bool, time: Double, nudge: @escaping (Double) -> Void, setAtPlayhead: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
-            Text(title)
+            Text(isStart ? L10n.text("LaneUIStart") : L10n.text("LaneUIEnd"))
             Spacer()
-            Text(StudioEditorModel.secondsText(time))
+            Text(AnnotationText.seconds(time))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
             Stepper("", onIncrement: { nudge(0.1) }, onDecrement: { nudge(-0.1) })
                 .labelsHidden()
-                .accessibilityLabel("Annotation \(title.lowercased())")
-                .accessibilityValue(StudioEditorModel.secondsText(time))
-            Button("At Playhead", action: setAtPlayhead)
+                .accessibilityLabel(isStart ? L10n.text("MarkUIAnnotationStart") : L10n.text("MarkUIAnnotationEnd"))
+                .accessibilityValue(AnnotationText.seconds(time))
+            Button(L10n.text("StudioLabelAtPlayhead"), action: setAtPlayhead)
                 .controlSize(.small)
-                .help("\(title) this annotation at the playhead")
-                .accessibilityLabel("\(title) annotation at playhead")
+                .help(isStart ? L10n.text("MarkUIStartHelp") : L10n.text("MarkUIEndHelp"))
+                .accessibilityLabel(isStart ? L10n.text("MarkUIStartHere") : L10n.text("MarkUIEndHere"))
         }
     }
 
     private var selectionTitle: String {
         if let index = viewModel.selectedAnnotationIndex, viewModel.selectedAnnotation != nil {
-            return StudioEditorModel.annotationPositionText(index: index, count: viewModel.annotations.count)
+            return L10n.format("MarkUIPosition", index + 1, viewModel.annotations.count)
         }
         switch viewModel.annotations.count {
-        case 0: return "No annotations yet"
-        case 1: return "1 annotation"
-        default: return "\(viewModel.annotations.count) annotations"
+        case 0: return L10n.text("MarkUINoAnnotations")
+        case 1: return L10n.text("MarkUIOneAnnotation")
+        default: return L10n.format("MarkUIAnnotations", viewModel.annotations.count)
         }
     }
 
     /// The style a color comes from, as the pickers call it. Nil for one chosen by hand.
     private static func styleName(_ hex: String) -> String? {
-        StudioAnnotationStyle.allCases.first { StudioAnnotationGeometry.colors($0).fill == hex }?.rawValue.capitalized
+        StudioAnnotationStyle.allCases.first { StudioAnnotationGeometry.colors($0).fill == hex }.map(AnnotationText.color)
     }
 
     /// `#RRGGBB` as sRGB, which is what the format says it is, so a picker shows what is drawn.
@@ -1374,13 +1518,13 @@ private struct StudioAnnotationTextTile: View {
     @State private var isChoosing = false
 
     var body: some View {
-        StudioAnnotationToolTile(title: "Text", name: "Add text", help: "Add text (T) or a callout (C) at the playhead", symbol: StudioSymbol.addText) {
+        StudioAnnotationToolTile(title: L10n.text("StudioLabelText"), name: L10n.text("MarkUIAddText"), help: L10n.text("MarkUITextMenuHelp"), symbol: StudioSymbol.addText) {
             isChoosing.toggle()
         }
         .popover(isPresented: $isChoosing, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 2) {
-                choice("Add text", symbol: StudioSymbol.addText, help: "Add text at the playhead (T)", kind: StudioAnnotationKind.text)
-                choice("Add callout", symbol: StudioSymbol.addCallout, help: "Add a callout at the playhead (C)", kind: StudioAnnotationKind.callout)
+                choice(L10n.text("MarkUIAddText"), symbol: StudioSymbol.addText, help: L10n.text("MarkUITextHelp"), kind: StudioAnnotationKind.text)
+                choice(L10n.text("MarkUIAddCallout"), symbol: StudioSymbol.addCallout, help: L10n.text("MarkUIAddCalloutHelp"), kind: StudioAnnotationKind.callout)
             }
             .padding(8)
             .frame(minWidth: 160)
@@ -1411,29 +1555,38 @@ private struct StudioAnnotationPointerTile: View {
     @State private var isChoosing = false
 
     var body: some View {
-        StudioAnnotationToolTile(title: "Pointer", name: "Add mouse pointer", help: "Add a mouse pointer at the playhead", symbol: "cursorarrow") {
+        StudioAnnotationToolTile(title: L10n.text("StudioLabelPointer"), name: L10n.text("MarkUIAddPointer"), help: L10n.text("MarkUIPointerHelp"), symbol: "cursorarrow") {
             isChoosing.toggle()
         }
         .popover(isPresented: $isChoosing, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(PointerAnnotationStyle.allCases) { style in
+                    let labels = Self.labels(style)
                     Button {
                         isChoosing = false
                         add(style)
                     } label: {
-                        Label(style.label, systemImage: Self.symbol(style))
+                        Label(AnnotationText.pointer(style), systemImage: Self.symbol(style))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .help("Add a \(style.label.lowercased()) pointer at the playhead")
-                    .accessibilityLabel("Add \(style.label.lowercased()) pointer")
+                    .help(labels.help)
+                    .accessibilityLabel(labels.name)
                 }
             }
             .padding(8)
             .frame(minWidth: 160)
+        }
+    }
+
+    private static func labels(_ style: PointerAnnotationStyle) -> (name: String, help: String) {
+        switch style {
+        case .arrow: (L10n.text("MarkUIAddArrowPointer"), L10n.text("MarkUIArrowPointerHelp"))
+        case .hand: (L10n.text("MarkUIAddHandPointer"), L10n.text("MarkUIHandPointerHelp"))
+        case .text: (L10n.text("MarkUIAddBeam"), L10n.text("MarkUIBeamHelp"))
         }
     }
 
@@ -1453,7 +1606,7 @@ private struct StudioAnnotationShapeTile: View {
     @State private var isChoosing = false
 
     var body: some View {
-        StudioAnnotationToolTile(title: "Shapes", name: "Add shape", help: "Add a rectangle (H), an ellipse (E), a star, or another shape at the playhead", symbol: "star") {
+        StudioAnnotationToolTile(title: L10n.text("MarkUIShapes"), name: L10n.text("MarkUIAddShape"), help: L10n.text("MarkUIShapesHelp"), symbol: "star") {
             isChoosing.toggle()
         }
         .popover(isPresented: $isChoosing, arrowEdge: .bottom) {
@@ -1468,7 +1621,8 @@ private struct StudioAnnotationShapeTile: View {
     }
 
     private func shapeButton(_ kind: ShapeKind) -> some View {
-        Button {
+        let labels = shapeLabels(kind)
+        return Button {
             isChoosing = false
             add(kind.rawValue)
         } label: {
@@ -1479,16 +1633,21 @@ private struct StudioAnnotationShapeTile: View {
         .buttonStyle(.plain)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .help(shortcutHelp(for: kind))
-        .accessibilityLabel("Add \(kind.label.lowercased())")
+        .help(labels.help)
+        .accessibilityLabel(labels.name)
     }
 
-    private func shortcutHelp(for kind: ShapeKind) -> String {
+    private func shapeLabels(_ kind: ShapeKind) -> (name: String, help: String) {
         switch kind {
-        case .rectangle: return "Add a rectangle at the playhead (H)"
-        case .ellipse: return "Add an ellipse at the playhead (E)"
-        case .star, .triangle, .diamond, .polygon, .heart, .checkmark, .xmark:
-            return "Add \(kind.label.lowercased()) at the playhead"
+        case .rectangle: (L10n.text("MarkUIAddRect"), L10n.text("MarkUIRectHelp"))
+        case .ellipse: (L10n.text("MarkUIAddEllipse"), L10n.text("MarkUIEllipseHelp"))
+        case .star: (L10n.text("MarkUIAddStar"), L10n.text("MarkUIStarHelp"))
+        case .triangle: (L10n.text("MarkUIAddTriangle"), L10n.text("MarkUITriangleHelp"))
+        case .diamond: (L10n.text("MarkUIAddDiamond"), L10n.text("MarkUIDiamondHelp"))
+        case .polygon: (L10n.text("MarkUIAddPolygon"), L10n.text("MarkUIPolygonHelp"))
+        case .heart: (L10n.text("MarkUIAddHeart"), L10n.text("MarkUIHeartHelp"))
+        case .checkmark: (L10n.text("MarkUIAddCheck"), L10n.text("MarkUICheckHelp"))
+        case .xmark: (L10n.text("MarkUIAddX"), L10n.text("MarkUIXHelp"))
         }
     }
 }
@@ -1696,7 +1855,7 @@ struct StudioAnnotationPreviewLayer: View {
                hypot(handle.tip.x - tail.x, handle.tip.y - tail.y) >= 2 * Self.handleSize * geometry.canvasPixelsPerViewPoint {
                 let midpoint = ArrowGeometry.handle(start: tail.point, end: handle.tip.point, bend: CGFloat(handle.arrowBend))
                 dot(handle, part: .bend, at: handle.rotated(StudioAnnotationPoint(x: midpoint.x, y: midpoint.y)))
-                    .help("Drag to curve the arrow")
+                    .help(L10n.text("MarkUIDragCurve"))
             }
         }
     }
@@ -1721,7 +1880,7 @@ struct StudioAnnotationPreviewLayer: View {
             .contentShape(Rectangle())
             .offset(x: center.x - target / 2, y: center.y - target / 2)
             .pointerStyle(.frameResize(position: position))
-            .help(StudioAnnotationKind.isShape(handle.kind) ? "Drag to resize. Hold Shift for a perfect shape." : "Drag to resize")
+            .help(StudioAnnotationKind.isShape(handle.kind) ? L10n.text("MarkUIDragShape") : L10n.text("MarkUIDragResize"))
             .gesture(dragGesture(handle, part: part, gripPoint: point))
     }
 

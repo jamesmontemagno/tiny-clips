@@ -11,6 +11,22 @@ public sealed record BackgroundGalleryItem(string Id, string Name, string Studio
     public string ThumbnailPath => Path.Combine(DirectoryPath, "thumbnails", Id + ".jpg");
     public Uri? ThumbnailUri => IsCustom ? null : new Uri(ThumbnailPath);
     public bool IsPreset => !IsCustom;
+    public string DisplayName => Id switch
+    {
+        "custom" => AppText.Get("BackdropChoose"),
+        "porcelain-fold" => AppText.Get("BackdropPorcelain"),
+        "cobalt-silk" => AppText.Get("BackdropCobalt"),
+        "apricot-dunes" => AppText.Get("BackdropApricot"),
+        "jade-glass" => AppText.Get("BackdropJade"),
+        "lavender-mist" => AppText.Get("BackdropLavender"),
+        "obsidian-flow" => AppText.Get("BackdropObsidian"),
+        "rose-petal" => AppText.Get("BackdropRose"),
+        "arctic-tide" => AppText.Get("BackdropArctic"),
+        "sage-linen" => AppText.Get("BackdropSage"),
+        "prism-bloom" => AppText.Get("BackdropPrism"),
+        "midnight-aurora" => AppText.Get("BackdropMidnight"),
+        _ => Name,
+    };
 
     private static readonly Lazy<IReadOnlyList<BackgroundGalleryItem>> Catalog = new(() =>
     {

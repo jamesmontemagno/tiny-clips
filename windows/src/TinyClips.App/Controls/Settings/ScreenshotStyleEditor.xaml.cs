@@ -34,17 +34,17 @@ public sealed partial class ScreenshotStyleEditor : UserControl
         _draft = EditorController.CreateStyleDraft(DispatcherQueue, original?.Style ?? Starter);
         Inspector.Attach(_draft);
         // Match the toolbar. Shape and Text use the very same variant pickers as the editor.
-        AddTool(EditTool.Background, "Canvas", "\uE7F4");
-        AddTool(EditTool.Shape, "Shape", null);
-        AddTool(EditTool.Arrow, "Arrow", "\uE72A");
-        AddTool(EditTool.Line, "Line", "\uE738");
-        AddTool(EditTool.Pen, "Draw", "\uE70F");
-        AddTool(EditTool.Text, "Text", "\uE8D2");
-        AddTool(EditTool.Counter, "Number", null);
-        AddTool(EditTool.Emoji, "Emoji", "\uE76E");
-        AddTool(EditTool.Pointer, "Pointer", "\uE7C9");
-        AddTool(EditTool.Magnify, "Magnify", "\uE721");
-        AddTool(EditTool.Redact, "Redact", "\uED1A");
+        AddTool(EditTool.Background, AppText.Get("StudioCanvas"), "\uE7F4");
+        AddTool(EditTool.Shape, AppText.Get("InspectorShapeLabel.Text"), null);
+        AddTool(EditTool.Arrow, AppText.Get("EditorArrow"), "\uE72A");
+        AddTool(EditTool.Line, AppText.Get("EditorLine"), "\uE738");
+        AddTool(EditTool.Pen, AppText.Get("EditorDraw"), "\uE70F");
+        AddTool(EditTool.Text, AppText.Get("EditorText"), "\uE8D2");
+        AddTool(EditTool.Counter, AppText.Get("SavedStyleNumber"), null);
+        AddTool(EditTool.Emoji, AppText.Get("EditorEmoji"), "\uE76E");
+        AddTool(EditTool.Pointer, AppText.Get("EditorPointer"), "\uE7C9");
+        AddTool(EditTool.Magnify, AppText.Get("EditorMagnify"), "\uE721");
+        AddTool(EditTool.Redact, AppText.Get("EditorRedact"), "\uED1A");
         ToolChoice.SelectedIndex = 0;
         _draft.ToolChanged += (_, _) => UpdateSampleHint();
         _draft.LookDefaultsChanged += (_, _) => _sample?.Invalidate();
@@ -121,10 +121,10 @@ public sealed partial class ScreenshotStyleEditor : UserControl
     private void UpdateSampleHint()
     {
         SampleHint.Text = _draft.Tool != EditTool.Background
-            ? "Close-up of a new mark. Each tool and variant keeps its own settings."
+            ? AppText.Get("SavedStyleToolHint")
             : _draft.BgStyle == ExportBackgroundStyle.Image
-                ? "The sample uses a neutral backdrop. Your current background stays in place."
-                : "Styles never replace a background image. Placement still applies.";
+                ? AppText.Get("SavedStyleImageHint")
+                : AppText.Get("SavedStylePlacementHint");
         _sample?.Invalidate();
     }
 
@@ -154,7 +154,7 @@ public sealed partial class ScreenshotStyleEditor : UserControl
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
         {
-            ShowError(ex.Message);
+            ShowError(ScreenshotStylesPanel.ErrorMessage(ex));
             return;
         }
         CloseDraft();

@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 
 namespace TinyClips.App.Views.Studio;
@@ -76,7 +77,22 @@ public sealed partial class StudioSaveProjectDialog : ContentDialog
 
         // The dialog stays, with the reason under the name, and the focus where it is mended.
         args.Cancel = true;
-        ShowProblem(target.Message);
+        ShowProblem(target.Kind switch
+        {
+            StudioSaveTargetKind.UnusableName when string.IsNullOrWhiteSpace(NameBox.Text) =>
+                AppText.Get("ProjectUINameRequired"),
+            StudioSaveTargetKind.UnusableName =>
+                AppText.Format("ProjectUINameSuggestion", StudioProjectFolder.FolderName(NameBox.Text.Trim())),
+            StudioSaveTargetKind.NoPlace when target.Folder.Length == 0 =>
+                AppText.Get("ProjectUIPlaceRequired"),
+            StudioSaveTargetKind.NoPlace =>
+                AppText.Format("ProjectUIPlaceMissing", Path.GetDirectoryName(target.Folder) ?? _place),
+            StudioSaveTargetKind.Taken =>
+                target.IsUnreadableProject ? AppText.Get("FolderReadConflict") : AppText.Get("FolderExists"),
+            StudioSaveTargetKind.SavedProjectWithOtherFiles when target.UnrelatedFileName is { } file =>
+                AppText.Format("FolderOtherFiles", file),
+            _ => target.Message,
+        });
         if (target.Kind == StudioSaveTargetKind.NoPlace)
         {
             ChooseFolderButton.Focus(FocusState.Programmatic);
@@ -107,7 +123,7 @@ public sealed partial class StudioSaveProjectDialog : ContentDialog
         }
         catch (Exception ex)
         {
-            ShowProblem($"The folder could not be chosen: {ex.Message}");
+            ShowProblem(AppText.Format("ProjectUIFolderError", ex.Message));
         }
         finally
         {
@@ -121,7 +137,7 @@ public sealed partial class StudioSaveProjectDialog : ContentDialog
     private void ShowPlace()
     {
         PlaceText.Text = _place;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PlaceText, $"In {_place}");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PlaceText, AppText.Format("ProjectUIInFolder", _place));
     }
 
     private void ShowProblem(string message)

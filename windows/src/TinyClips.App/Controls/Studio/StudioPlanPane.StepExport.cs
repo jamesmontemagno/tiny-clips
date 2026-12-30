@@ -74,7 +74,7 @@ public sealed partial class StudioPlanPane
             Height = Math.Max(1, Math.Round(size.Height * fit)),
             HorizontalAlignment = HorizontalAlignment.Center,
         };
-        AutomationProperties.SetName(surface, "Step preview");
+        AutomationProperties.SetName(surface, AppText.Get("PlanUIStepPreview"));
         var surfaceFrame = new Grid { Height = StepPreviewMaxHeight, Children = { surface } };
         surface.VerticalAlignment = VerticalAlignment.Center;
         var surfaceHost = new Border
@@ -85,7 +85,7 @@ public sealed partial class StudioPlanPane
         };
         var playIcon = new FontIcon { Glyph = PlayGlyph, FontSize = 14 };
         var play = new Button { Content = playIcon, IsEnabled = false };
-        AutomationProperties.SetName(play, "Play step");
+        AutomationProperties.SetName(play, AppText.Get("PlanUIPlayStep"));
         AutomationProperties.SetAutomationId(play, "StudioStepExportPlay");
         var positionText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] };
         var previewStatus = new TextBlock { TextWrapping = TextWrapping.Wrap };
@@ -93,7 +93,7 @@ public sealed partial class StudioPlanPane
 
         var heading = new TextBlock
         {
-            Text = $"{(string.IsNullOrWhiteSpace(step.Title) ? "Untitled segment" : step.Title)} · {StudioPlanChapters.FormatTime(step.Duration)}",
+            Text = $"{(string.IsNullOrWhiteSpace(step.Title) ? AppText.Get("PlanUIUntitled") : step.Title)} · {StudioPlanChapters.FormatTime(step.Duration)}",
             TextWrapping = TextWrapping.Wrap,
         };
         var content = new StackPanel { Width = StepPreviewWidth, Spacing = 12 };
@@ -104,14 +104,14 @@ public sealed partial class StudioPlanPane
         content.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { play, positionText } });
         content.Children.Add(previewStatus);
         var updatingPosition = false;
-        var seek = new Slider { Header = "Step position", Minimum = 0, Maximum = step.Duration, StepFrequency = 0.001, SmallChange = 0.1, LargeChange = 1 };
+        var seek = new Slider { Header = AppText.Get("PlanUIStepPosition"), Minimum = 0, Maximum = step.Duration, StepFrequency = 0.001, SmallChange = 0.1, LargeChange = 1 };
         content.Children.Add(seek);
 
         // Range: the whole step or one of its highlights that still lands on this take. A
         // highlight is marked and adjusted on the timeline's Highlights lane, not here.
         var rangeText = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var rangeChoices = new List<StudioStepHighlight?> { null };
-        var rangePicker = new ComboBox { Header = "Range", HorizontalAlignment = HorizontalAlignment.Stretch };
+        var rangePicker = new ComboBox { Header = AppText.Get("PlanUIRange"), HorizontalAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetAutomationId(rangePicker, "StudioStepExportRange");
         if (isLoop)
         {
@@ -119,7 +119,7 @@ public sealed partial class StudioPlanPane
         }
         else
         {
-            rangePicker.Items.Add("Entire step");
+            rangePicker.Items.Add(AppText.Get("PlanUIEntireStep"));
             foreach (var item in ViewModel.StepHighlights(segmentId))
             {
                 if (ViewModel.HighlightRange(segmentId, item) is not { } range) continue;
@@ -132,7 +132,7 @@ public sealed partial class StudioPlanPane
         }
         content.Children.Add(new TextBlock
         {
-            Text = "Only this step's clips, with their own transitions. Transitions into and out of other steps are left out.",
+            Text = AppText.Get("PlanUIStepTransitions"),
             TextWrapping = TextWrapping.Wrap,
             Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
         });
@@ -142,21 +142,21 @@ public sealed partial class StudioPlanPane
         if (step.OverlappingNarration.Count > 0)
         {
             var narrationPanel = new StackPanel { Spacing = 4 };
-            narrationPanel.Children.Add(new TextBlock { Text = "Narration", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
+            narrationPanel.Children.Add(new TextBlock { Text = AppText.Get("InspectorAudioClipHeading.Text"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
             narrationPanel.Children.Add(new TextBlock
             {
-                Text = "Narration that overlaps this step is left out unless you include it.",
+                Text = AppText.Get("PlanUIOverlappingNarration"),
                 TextWrapping = TextWrapping.Wrap,
                 Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
             });
             foreach (var clip in step.OverlappingNarration)
             {
-                var name = string.IsNullOrWhiteSpace(clip.Name) ? "Narration" : clip.Name;
-                var include = new CheckBox { Content = clip.Muted ? $"{name} (muted)" : name, Tag = clip.Id, MinWidth = 0 };
-                AutomationProperties.SetName(include, clip.Muted ? $"Include {name}, muted" : $"Include {name}");
+                var name = string.IsNullOrWhiteSpace(clip.Name) ? AppText.Get("InspectorAudioClipHeading.Text") : clip.Name;
+                var include = new CheckBox { Content = clip.Muted ? AppText.Format("PlanUIMuted", name) : name, Tag = clip.Id, MinWidth = 0 };
+                AutomationProperties.SetName(include, clip.Muted ? AppText.Format("PlanUIIncludeMuted", name) : AppText.Format("PlanUIIncludeName", name));
                 var listen = new Button { Content = new FontIcon { Glyph = PlayGlyph, FontSize = 12 } };
-                AutomationProperties.SetName(listen, $"Preview {name}");
-                ToolTipService.SetToolTip(listen, $"Play this step from where {name} starts, with it included");
+                AutomationProperties.SetName(listen, AppText.Format("PlanUIPreviewName", name));
+                ToolTipService.SetToolTip(listen, AppText.Format("PlanUIPlayWith", name));
                 var row = new Grid { ColumnSpacing = 8 };
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new(1, GridUnitType.Star) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -170,17 +170,17 @@ public sealed partial class StudioPlanPane
             content.Children.Add(narrationPanel);
         }
 
-        var reviewBox = new CheckBox { Content = "Captions reviewed for this step", MinWidth = 0 };
+        var reviewBox = new CheckBox { Content = AppText.Get("PlanUICaptionsReviewed"), MinWidth = 0 };
         AutomationProperties.SetAutomationId(reviewBox, "StudioStepExportCaptionsReviewed");
         var captionPanel = new StackPanel
         {
             Spacing = 6,
             Children =
             {
-                new TextBlock { Text = "Review captions for this step", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] },
+                new TextBlock { Text = AppText.Get("PlanUIReviewStep"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] },
                 new TextBlock
                 {
-                    Text = "The finished captions were reviewed for the full video. Watch this step with its sound, then mark them reviewed to include them, or export without captions.",
+                    Text = AppText.Get("PlanUIWatchStep"),
                     TextWrapping = TextWrapping.Wrap,
                 },
                 reviewBox,
@@ -195,11 +195,20 @@ public sealed partial class StudioPlanPane
         };
         content.Children.Add(captionWarning);
 
-        var resolution = new ComboBox { Header = "Resolution", HorizontalAlignment = HorizontalAlignment.Stretch };
-        foreach (var option in options.Resolutions) resolution.Items.Add(StudioExportPresets.GetOptionText(option));
+        var resolution = new ComboBox { Header = AppText.Get("PlanUIResolution"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        foreach (var option in options.Resolutions)
+            resolution.Items.Add(StudioExportPresets.GetOptionText(option.Resolution == StudioExportResolution.Source
+                ? option with { Label = AppText.Get("PlanUISource") } : option));
         resolution.SelectedIndex = Math.Max(0, options.Resolutions.ToList().FindIndex(option => option.Resolution == options.Choice.Resolution));
-        var quality = new ComboBox { Header = "Quality", HorizontalAlignment = HorizontalAlignment.Stretch };
-        foreach (var option in options.Qualities) quality.Items.Add(option.Label);
+        var quality = new ComboBox { Header = AppText.Get("PlanUIQuality"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        foreach (var option in options.Qualities)
+            quality.Items.Add(option.Quality switch
+            {
+                StudioExportQuality.Best => AppText.Get("PlanUIBest"),
+                StudioExportQuality.Standard => AppText.Get("PlanUIStandard"),
+                StudioExportQuality.Small => AppText.Get("PlanUISmallFile"),
+                _ => AppText.Get("PlanUIHigh"),
+            });
         quality.SelectedIndex = Math.Max(0, options.Qualities.ToList().FindIndex(option => option.Quality == options.Choice.Quality));
         var estimate = new TextBlock { TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] };
         if (!isLoop)
@@ -209,9 +218,9 @@ public sealed partial class StudioPlanPane
             content.Children.Add(estimate);
         }
 
-        var export = new Button { Content = "Export…", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        var export = new Button { Content = AppText.Get("PlanUIExport"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         AutomationProperties.SetAutomationId(export, "StudioStepExportButton");
-        var cancel = new Button { Content = isLoop ? "Back" : "Cancel" };
+        var cancel = new Button { Content = isLoop ? AppText.Get("WelcomeBack.Content") : AppText.Get("GeneralCancel") };
         content.Children.Add(new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -236,7 +245,14 @@ public sealed partial class StudioPlanPane
 
         void UpdateEstimate()
         {
-            estimate.Text = $"{options.EstimateText} · {options.DetailsText}";
+            var megabytes = options.Qualities.First(option => option.Quality == options.Choice.Quality).EstimatedBytes / (1024d * 1024);
+            var sizeText = megabytes switch
+            {
+                < 1 => AppText.Get("PlanUIUnderMB"),
+                < 1024 => AppText.Format("PlanUIAboutMB", Math.Round(megabytes, MidpointRounding.AwayFromZero)),
+                _ => AppText.Format("PlanUIAboutGB", megabytes / 1024),
+            };
+            estimate.Text = $"{sizeText} · {options.DetailsText}";
         }
 
         void UpdateCaptions()
@@ -244,21 +260,22 @@ public sealed partial class StudioPlanPane
             var needsReview = StudioViewModel.StepNeedsCaptionReview(step);
             captionWarning.Visibility = needsReview ? Visibility.Visible : Visibility.Collapsed;
             var withoutCaptions = needsReview && reviewedMix is null;
-            export.Content = isLoop ? withoutCaptions ? "Use without captions" : "Use reviewed loop"
-                : withoutCaptions ? "Export without captions…" : "Export…";
-            AutomationProperties.SetHelpText(export, withoutCaptions ? "Leaves captions out of this output only" : "");
+            export.Content = isLoop ? withoutCaptions ? AppText.Get("PlanUIUseNoCaptions") : AppText.Get("PlanUIUseLoop")
+                : withoutCaptions ? AppText.Get("PlanUIExportNoCaptions") : AppText.Get("PlanUIExport");
+            AutomationProperties.SetHelpText(export, withoutCaptions ? AppText.Get("PlanUIOmitHint") : "");
         }
 
         // The title, the slider's bounds and the size estimate follow what Range chose.
         void ShowRange()
         {
-            title.Text = isLoop ? "Review GIF loop" : isHighlightMovie ? "Export highlight" : "Export step";
+            title.Text = isLoop ? AppText.Get("PlanUIReviewGif") : isHighlightMovie ? AppText.Get("PlanUIExportHighlight") : AppText.Get("PlanUIExportStep");
             var (low, high) = useSelection ? (selection!.Value.Start, selection.Value.End) : (0d, step.Duration);
             seek.Minimum = 0;
             seek.Maximum = high;
             seek.Minimum = low;
-            rangeText.Text = $"{highlight?.Name ?? "Whole step"} · {StudioPlanChapters.FormatTime(selection!.Value.Duration)}"
-                + (isLoop ? " · no audio in GIF" : "");
+            var rangeName = highlight?.Name ?? AppText.Get("PlanUIEntireStep");
+            var duration = StudioPlanChapters.FormatTime(selection!.Value.Duration);
+            rangeText.Text = isLoop ? AppText.Format("PlanUIGifRange", rangeName, duration) : $"{rangeName} · {duration}";
             estimate.Visibility = isHighlightMovie ? Visibility.Collapsed : Visibility.Visible;
         }
 
@@ -266,7 +283,7 @@ public sealed partial class StudioPlanPane
         {
             if (preview is not { } shown) return;
             playIcon.Glyph = shown.IsPlaying ? PauseGlyph : PlayGlyph;
-            AutomationProperties.SetName(play, shown.IsPlaying ? "Pause step" : "Play step");
+            AutomationProperties.SetName(play, shown.IsPlaying ? AppText.Get("PlanUIPauseStep") : AppText.Get("PlanUIPlayStep"));
             positionText.Text = $"{StudioPlanChapters.FormatTime(Math.Min(shown.Position, step.Duration))} / {StudioPlanChapters.FormatTime(step.Duration)}";
             if (shown.IsPlaying)
             {
@@ -360,7 +377,7 @@ public sealed partial class StudioPlanPane
                 {
                     opened.Seek(seek.Value);
                     if (isLoop && selection!.Value.Duration > 30)
-                        SetStatus(previewStatus, "GIF loops can be up to 30 seconds. Save a shorter highlight first.");
+                        SetStatus(previewStatus, AppText.Get("PlanUILoopLimit"));
                 }
                 UpdatePosition();
             }
@@ -369,14 +386,14 @@ public sealed partial class StudioPlanPane
             }
             catch (Exception ex)
             {
-                if (open) SetStatus(previewStatus, $"The step can't be previewed: {ex.Message}");
+                if (open) SetStatus(previewStatus, AppText.Format("PlanUIStepPreviewError", ex.Message));
             }
         }
 
         async Task ExplainAfterReopenAsync()
         {
             await ReopenPreviewAsync();
-            if (open) SetStatus(previewStatus, "Play the step with the narration you chose, then mark the captions reviewed.");
+            if (open) SetStatus(previewStatus, AppText.Get("PlanUIPlayNarration"));
         }
 
         void NarrationChanged()
@@ -447,7 +464,7 @@ public sealed partial class StudioPlanPane
             var range = chosen is null ? new StudioHighlightRange(0, step.Duration) : ViewModel.HighlightRange(segmentId, chosen);
             if (range is null)
             {
-                SetStatus(previewStatus, "That highlight no longer fits this take. Fix it on the timeline.");
+                SetStatus(previewStatus, AppText.Get("PlanUIHighlightNoFit"));
                 return;
             }
 
@@ -508,7 +525,7 @@ public sealed partial class StudioPlanPane
                 if (!ViewModel.IsCurrentStep(reviewed, chosen) ||
                     (highlight is not null && !ViewModel.IsCurrentHighlight(segmentId, highlight, selection)))
                 {
-                    SetStatus(previewStatus, "Needs review: the step changed. Go back and select the current take.");
+                    SetStatus(previewStatus, AppText.Get("PlanUIStepChanged"));
                     export.IsEnabled = false;
                     return;
                 }

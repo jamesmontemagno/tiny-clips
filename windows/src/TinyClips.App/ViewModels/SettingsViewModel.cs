@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Dispatching;
+using TinyClips.App.Models.Studio;
 using TinyClips.App.Services.Studio;
 using TinyClips.App.Settings;
 using TinyClips.App.ViewModels.Studio;
@@ -343,15 +344,15 @@ public sealed partial class SettingsViewModel : ObservableObject
     public string GifSaveLocationDisplay => ResolveSaveLocation(CaptureType.Gif);
 
     public string SaveLocationModeDisplay => UseDefaultSaveDirectories
-        ? "Screenshots save to Pictures/TinyClips; videos and GIFs save to Videos/TinyClips."
-        : "Choose a folder for each capture type.";
+        ? AppText.Get("StatsVMDefaultFolders")
+        : AppText.Get("StatsVMChooseFolders");
 
     public Microsoft.UI.Xaml.Visibility CustomSaveLocationsVisibility => UseDefaultSaveDirectories
         ? Microsoft.UI.Xaml.Visibility.Collapsed
         : Microsoft.UI.Xaml.Visibility.Visible;
 
     [ObservableProperty]
-    private string _tempFolderSummary = "Loading temporary files\u2026";
+    private string _tempFolderSummary = AppText.Get("StatsVMLoadingFiles");
 
     /// <summary>False until the temporary folder was read, and when it could not be.</summary>
     public bool IsTempFolderSummaryAvailable { get; private set; }
@@ -372,7 +373,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            summary = "Couldn't read temporary files. Reopen Settings to try again.";
+            summary = AppText.Get("StatsVMReadFilesError");
         }
 
         await RunOnOwnerThreadAsync(() =>
@@ -386,7 +387,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         if (UseDefaultSaveDirectories)
         {
-            return $"{_storage.OutputDirectory(type)} (default)";
+            return AppText.Format("StatsVMDefaultFolder", _storage.OutputDirectory(type));
         }
 
         var customDirectory = type switch
@@ -397,7 +398,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             _ => string.Empty,
         };
 
-        return string.IsNullOrWhiteSpace(customDirectory) ? "No folder selected" : customDirectory;
+        return string.IsNullOrWhiteSpace(customDirectory) ? AppText.Get("StatsVMNoFolder") : customDirectory;
     }
 
     public void OpenTempFolder()
@@ -428,24 +429,27 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private static string FormatTemporaryFilesSummary(TemporaryFilesSummary summary)
     {
-        var fileLabel = summary.FileCount == 1 ? "file" : "files";
-        return $"{summary.FileCount:N0} {fileLabel}, {FormatFileSize(summary.TotalSize)}";
+        var files = AppText.Count("StatsVMFiles", summary.FileCount);
+        return AppText.Format("PickerAccessibleDetails", files, FormatFileSize(summary.TotalSize));
     }
 
     private static string FormatFileSize(long bytes)
     {
-        string[] units = ["B", "KB", "MB", "GB"];
         var value = (double)bytes;
         var unitIndex = 0;
-        while (value >= 1024 && unitIndex < units.Length - 1)
+        while (value >= 1024 && unitIndex < 3)
         {
             value /= 1024;
             unitIndex++;
         }
 
-        return unitIndex == 0
-            ? $"{value:N0} {units[unitIndex]}"
-            : $"{value:N1} {units[unitIndex]}";
+        return unitIndex switch
+        {
+            0 => AppText.Format("StatsVMBytes", value),
+            1 => AppText.Format("StatsVMKilobytes", value),
+            2 => AppText.Format("PlanUIMB", value.ToString("N1", CultureInfo.CurrentCulture)),
+            _ => AppText.Format("StatsVMGigabytes", value.ToString("N1", CultureInfo.CurrentCulture)),
+        };
     }
 
     // General
@@ -551,7 +555,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         private set => SetProperty(ref _hasScreenshotOutputWarning, value);
     }
 
-    public string ScreenshotOutputExplanation => ScreenshotOutputPolicy.LastOutputExplanation;
+    public string ScreenshotOutputExplanation => AppText.Get("WelcomeOutputExplanation");
 
     [ObservableProperty]
     private bool _copyVideoToClipboard;
@@ -742,7 +746,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>Where Save project starts, with "(default)" after the default folder.</summary>
     public string StudioProjectFolderDisplay => StudioProjectSaveLocation.IsCustom(StudioProjectFolder)
         ? StudioProjectFolder
-        : $"{StudioProjectSaveLocation.GetDefaultFolder(_storage.OutputDirectory(CaptureType.Video))} (default)";
+        : AppText.Format("StatsVMDefaultFolder", StudioProjectSaveLocation.GetDefaultFolder(_storage.OutputDirectory(CaptureType.Video)));
 
     /// <summary>Whether a folder other than the default was chosen, which Use default puts back.</summary>
     public bool IsStudioProjectFolderCustom => StudioProjectSaveLocation.IsCustom(StudioProjectFolder);
@@ -778,14 +782,26 @@ public sealed partial class SettingsViewModel : ObservableObject
         try
         {
             var (count, bytes) = await Task.Run(() => (models.GetInstalled().Count, models.GetInstalledBytes()));
-            StudioCaptionModelsDisplay = StudioCaptionText.GetInstalledModelsText(count, bytes);
+            StudioCaptionModelsDisplay = FormatInstalledModels(count, bytes);
             CanDeleteStudioCaptionModels = count > 0;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            StudioCaptionModelsDisplay = "Couldn't read the speech models.";
+            StudioCaptionModelsDisplay = AppText.Get("StatsVMReadModelsError");
             CanDeleteStudioCaptionModels = false;
         }
+    }
+
+    private static string FormatInstalledModels(int count, long bytes)
+    {
+        if (count == 0) return AppText.Get("StatsVMNoModels");
+
+        const double megabyte = 1024 * 1024;
+        const double gigabyte = megabyte * 1024;
+        var size = bytes >= gigabyte
+            ? AppText.Format("StatsVMGigabytes", (bytes / gigabyte).ToString("0.0", CultureInfo.CurrentCulture))
+            : AppText.Format("PlanUIMB", (bytes / megabyte).ToString("0", CultureInfo.CurrentCulture));
+        return AppText.Format("StatsVMModelStorage", AppText.Count("StatsVMModels", count), size);
     }
 
     /// <summary>Deletes the speech models. Captions already made are in their projects, and stay.</summary>
@@ -802,7 +818,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            StudioCaptionModelsDisplay = $"Couldn't delete the speech models: {ex.Message}";
+            StudioCaptionModelsDisplay = AppText.Format("StatsVMDeleteModelsError", ex.Message);
             return;
         }
 
@@ -813,7 +829,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     /// <summary>Project count and total size, with the breakdown when a storage limit is set.</summary>
     [ObservableProperty]
-    private string _studioStorageDisplay = "Calculating\u2026";
+    private string _studioStorageDisplay = AppText.Get("StatsVMCalculating");
 
     /// <summary>What the last Clean up now did. Empty until one has run.</summary>
     [ObservableProperty]
@@ -935,7 +951,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(TeleprompterScrollSpeedDisplay))]
     private double _teleprompterScrollSpeed = CaptureSettings.DefaultTeleprompterScrollSpeed;
 
-    public string TeleprompterScrollSpeedDisplay => $"{TeleprompterScrollSpeed:N0} DIPs/s";
+    public string TeleprompterScrollSpeedDisplay => AppText.Format("DeviceSetupSpeedShort", TeleprompterScrollSpeed);
 
     /// <summary>0 = Small, 1 = Medium, 2 = Large (matches <see cref="TeleprompterDisplaySize"/>).</summary>
     [ObservableProperty]
@@ -969,15 +985,15 @@ public sealed partial class SettingsViewModel : ObservableObject
     private CaptureAnalyticsDayViewModel? _selectedAnalyticsDay;
 
     public string SelectedAnalyticsDaySummary => SelectedAnalyticsDay?.AccessibilitySummary
-        ?? "Select a day to see its capture breakdown.";
+        ?? AppText.Get("StatsVMSelectDay");
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AnalyticsChartScaleLabel))]
     private int _analyticsChartMaximum;
 
     public string AnalyticsChartScaleLabel => AnalyticsChartMaximum == 0
-        ? "No captures for the shown types."
-        : $"Daily peak: {FormatCount(AnalyticsChartMaximum, "capture")} (shown types)";
+        ? AppText.Get("StatsVMEmptyChart")
+        : AppText.Format("StatsVMDailyPeak", AppText.Count("StatsVMCaptures", AnalyticsChartMaximum));
 
     /// <summary>Set when loading capture history fails on first Analytics activation; null when there's no error.</summary>
     [ObservableProperty]
@@ -1036,40 +1052,37 @@ public sealed partial class SettingsViewModel : ObservableObject
     private WeekdayBreakdownViewModel? _selectedWeekday;
 
     public string SelectedWeekdaySummary => SelectedWeekday?.AccessibilitySummary
-        ?? "Select a weekday to see its total for the selected range.";
+        ?? AppText.Get("StatsVMSelectWeekday");
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SelectedHourSummary))]
     private HourBreakdownViewModel? _selectedHour;
 
     public string SelectedHourSummary => SelectedHour?.AccessibilitySummary
-        ?? "Select an hour to see its all-time total.";
+        ?? AppText.Get("StatsVMSelectHour");
 
     [ObservableProperty]
-    private string _busiestWeekdayLabel = "No captures yet for this range.";
+    private string _busiestWeekdayLabel = AppText.Get("StatsVMEmptyRange");
 
     [ObservableProperty]
-    private string _mostActiveHourLabel = "No captures yet.";
+    private string _mostActiveHourLabel = AppText.Get("StatsVMNoCaptures");
 
-    public string ScreenshotHotKeyDisplay => _hotKeys.GetBinding(HotKeyAction.Screenshot).DisplayString;
+    private string ShortcutText(HotKeyAction action)
+    {
+        var binding = _hotKeys.GetBinding(action);
+        return binding.IsUnbound ? AppText.Get("WelcomeNotSet") : binding.DisplayString;
+    }
 
-    public string VideoHotKeyDisplay => _hotKeys.GetBinding(HotKeyAction.RecordVideo).DisplayString;
-
-    public string StudioRecordingHotKeyDisplay => _hotKeys.GetBinding(HotKeyAction.StudioRecording).DisplayString;
-
-    public string GifHotKeyDisplay => _hotKeys.GetBinding(HotKeyAction.RecordGif).DisplayString;
-
-    public string OcrHotKeyDisplay => _hotKeys.GetBinding(HotKeyAction.RecognizeText).DisplayString;
-    public string PickScreenColorHotKeyDisplay => _hotKeys.GetBinding(HotKeyAction.PickScreenColor).DisplayString;
-
-    public string ScreenshotRegionHotKeyDisplay => _hotKeys.GetBinding(HotKeyAction.ScreenshotRegion).DisplayString;
-
-
-    public string ScreenshotWindowHotKeyDisplay => _hotKeys.GetBinding(HotKeyAction.ScreenshotWindow).DisplayString;
-
-    public string ScreenshotScreenHotKeyDisplay => _hotKeys.GetBinding(HotKeyAction.ScreenshotScreen).DisplayString;
-
-    public string StopRecordingHotKeyDisplay => _hotKeys.GetBinding(HotKeyAction.StopRecording).DisplayString;
+    public string ScreenshotHotKeyDisplay => ShortcutText(HotKeyAction.Screenshot);
+    public string VideoHotKeyDisplay => ShortcutText(HotKeyAction.RecordVideo);
+    public string StudioRecordingHotKeyDisplay => ShortcutText(HotKeyAction.StudioRecording);
+    public string GifHotKeyDisplay => ShortcutText(HotKeyAction.RecordGif);
+    public string OcrHotKeyDisplay => ShortcutText(HotKeyAction.RecognizeText);
+    public string PickScreenColorHotKeyDisplay => ShortcutText(HotKeyAction.PickScreenColor);
+    public string ScreenshotRegionHotKeyDisplay => ShortcutText(HotKeyAction.ScreenshotRegion);
+    public string ScreenshotWindowHotKeyDisplay => ShortcutText(HotKeyAction.ScreenshotWindow);
+    public string ScreenshotScreenHotKeyDisplay => ShortcutText(HotKeyAction.ScreenshotScreen);
+    public string StopRecordingHotKeyDisplay => ShortcutText(HotKeyAction.StopRecording);
 
     /// <summary>Persists a new global shortcut for the given action and refreshes the display.</summary>
     public void SetHotKey(HotKeyAction action, HotKeyModifiers modifiers, uint virtualKey)
@@ -1135,7 +1148,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         catch (Exception ex)
         {
             Debug.WriteLine($"Unable to load capture analytics: {ex}");
-            AnalyticsLoadError = "Couldn't load capture stats. Reopen Settings to try again.";
+            AnalyticsLoadError = AppText.Get("StatsVMLoadError");
         }
 
         return Task.CompletedTask;
@@ -1237,22 +1250,22 @@ public sealed partial class SettingsViewModel : ObservableObject
             .Select(summary => new StudioDraftItem(
                 summary.Id,
                 summary.Name,
-                $"{summary.CreatedAt.ToLocalTime():g}, {FormatFileSize(summary.SizeBytes)}",
+                DraftDetails(summary.CreatedAt, summary.SizeBytes),
                 _studioTracker?.IsOpen(summary.Id) == true,
                 note: string.Join(" ", new[]
                 {
                     summary.ExportMissing ? StudioDraftItem.ExportMissingNote : null,
-                    StudioTakeLinkage.DraftNote(summary),
+                    summary.TakeOf is { } take ? AppText.Format("StatsVMTakeNote", StudioProjectDisplay.Name(take.Name)) : null,
                 }.OfType<string>()),
                 canOpen: true,
                 canSaveRecording: summary.HasScreenRecording,
-                deleteNote: StudioTakeLinkage.DeleteNote(summary)))
+                deleteNote: StudioProjectDisplay.DeletionNote(summary)))
             .Concat(listing.Unreadable
                 .OrderByDescending(project => project.CreatedAt)
                 .Select(project => new StudioDraftItem(
                     project.Id,
                     StudioDraftItem.UnreadableName,
-                    $"{project.CreatedAt.ToLocalTime():g}, {FormatFileSize(project.SizeBytes)}",
+                    DraftDetails(project.CreatedAt, project.SizeBytes),
                     _studioTracker?.IsOpen(project.Id) == true,
                     note: StudioDraftItem.UnreadableNote,
                     canOpen: false,
@@ -1282,6 +1295,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         OnPropertyChanged(nameof(StudioDraftsVisibility));
     }
+
+    private static string DraftDetails(DateTimeOffset createdAt, long sizeBytes) =>
+        AppText.Format("PickerAccessibleDetails", createdAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture), FormatFileSize(sizeBytes));
 
     // Raised on the UI thread, by a Studio window opening or having finished closing.
     private void OnStudioOpenProjectsChanged(object? sender, EventArgs e) => RefreshStudioProjectsIfShown();
@@ -1324,7 +1340,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            error = $"The draft could not be deleted: {ex.Message}";
+            error = AppText.Format("StatsVMDeleteDraftError", ex.Message);
         }
 
         await RefreshStudioStorageAsync();
@@ -1361,7 +1377,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            return (null, StudioScreenRecording.GetNotSavedMessage(ex.Message));
+            return (null, AppText.Format("StatsVMSaveRecordingError", ex.Message));
         }
         finally
         {
@@ -1395,7 +1411,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
 
         _studioCleanupRunning = true;
-        StudioCleanupStatus = "Cleaning up\u2026";
+        StudioCleanupStatus = AppText.Get("StatsVMCleaning");
         try
         {
             var limit = _settings.GetStudioCleanupOptions().SizeCapBytes;
@@ -1405,10 +1421,9 @@ public sealed partial class SettingsViewModel : ObservableObject
             {
                 StudioCleanupStatus = result switch
                 {
-                    null => "Cleanup couldn't finish. Try again later.",
+                    null => AppText.Get("StatsVMCleanupError"),
                     { DeletedProjectCount: 0 } => GetNothingRemovedStatus(limit),
-                    { DeletedProjectCount: 1 } => "Removed 1 project.",
-                    _ => $"Removed {result.DeletedProjectCount:N0} projects.",
+                    _ => AppText.Count("StatsVMRemoved", result.DeletedProjectCount),
                 };
             }
         }
@@ -1422,12 +1437,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         if (_studioStorageSummary is not { } summary || limit <= 0 || summary.TotalBytes <= limit)
         {
-            return "Nothing needed cleaning up.";
+            return AppText.Get("StatsVMNoCleanup");
         }
 
         return summary.CountedBytes <= limit
-            ? "Nothing to remove. Drafts, pinned projects and other protected projects don’t count toward the limit."
-            : "Nothing removed. The size rule keeps open projects and the most recently opened project. Cleanup retries failed deletions later.";
+            ? AppText.Get("StatsVMProtected")
+            : AppText.Get("StatsVMKept");
     }
 
     private void ShowStudioStorage(StudioStorageSummary? summary)
@@ -1435,14 +1450,15 @@ public sealed partial class SettingsViewModel : ObservableObject
         _studioStorageSummary = summary;
         if (summary is null)
         {
-            StudioStorageDisplay = "Couldn't read Studio project storage.";
+            StudioStorageDisplay = AppText.Get("StatsVMReadStorageError");
             return;
         }
 
-        var projectLabel = summary.ProjectCount == 1 ? "project" : "projects";
-        var total = $"{summary.ProjectCount:N0} {projectLabel}, {FormatFileSize(summary.TotalBytes)}";
+        var projects = AppText.Count("StatsVMProjects", summary.ProjectCount);
+        var total = AppText.Format("PickerAccessibleDetails", projects, FormatFileSize(summary.TotalBytes));
         StudioStorageDisplay = summary.ProjectCount > 0 && _settings.StudioStorageCapGigabytes > 0
-            ? $"{total} total\n{FormatFileSize(summary.CountedBytes)} toward the limit · {FormatFileSize(summary.ExcludedBytes)} excluded"
+            ? AppText.Format("StatsVMStorageTotal", total) + "\n"
+                + AppText.Format("StatsVMLimit", FormatFileSize(summary.CountedBytes), FormatFileSize(summary.ExcludedBytes))
             : total;
     }
 
@@ -1648,7 +1664,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                     catch (Exception ex)
                     {
                         Debug.WriteLine($"Unable to load the teleprompter transcript ({ex.GetType().Name}).");
-                        TeleprompterTranscriptLoadError = "Couldn't load the transcript. Reopen Settings to try again.";
+                        TeleprompterTranscriptLoadError = AppText.Get("PromptReadError");
                     }
                 }
 
@@ -1684,7 +1700,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             Debug.WriteLine($"Unable to enumerate microphones: {ex}");
             return _closed
                 ? null
-                : "Couldn't load microphones. Reopen Settings to try again.";
+                : AppText.Get("VidPrefMicrophonesUnavailable");
         }
         finally
         {
@@ -1711,7 +1727,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             Debug.WriteLine($"Unable to enumerate webcams: {ex}");
             return _closed
                 ? null
-                : "Couldn't load webcams. Reopen Settings to try again.";
+                : AppText.Get("VidPrefWebcamsUnavailable");
         }
         finally
         {
@@ -1766,7 +1782,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
             if (microphones.Count == 0)
             {
-                Microphones.Add(new AudioInputDevice(string.Empty, "System default"));
+                Microphones.Add(new AudioInputDevice(string.Empty, AppText.Get("VidPrefSystemDefault")));
             }
             else
             {
@@ -1792,7 +1808,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         try
         {
             Webcams.Clear();
-            Webcams.Add(new WebcamDeviceInfo(string.Empty, "System default"));
+            Webcams.Add(new WebcamDeviceInfo(string.Empty, AppText.Get("VidPrefSystemDefault")));
 
             foreach (var webcam in webcams)
             {
@@ -1950,7 +1966,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             {
                 if (version == _launchAtLoginRequestVersion)
                 {
-                    LaunchAtLoginNote = "Couldn't update launch at login. Reopen Settings to try again.";
+                    LaunchAtLoginNote = AppText.Get("GeneralLoginError");
                 }
             });
         }
@@ -1974,7 +1990,14 @@ public sealed partial class SettingsViewModel : ObservableObject
         // The app can only flip the toggle when Windows hasn't locked it.
         LaunchAtLoginToggleEnabled = state.CanChange();
 
-        LaunchAtLoginNote = state.Describe();
+        LaunchAtLoginNote = state switch
+        {
+            LaunchAtLoginState.DisabledByUser => AppText.Get("GeneralLoginDisabled"),
+            LaunchAtLoginState.DisabledByPolicy => AppText.Get("GeneralLoginBlocked"),
+            LaunchAtLoginState.EnabledByPolicy => AppText.Get("GeneralLoginRequired"),
+            LaunchAtLoginState.Unavailable => AppText.Get("GeneralLoginUnavailable"),
+            _ => string.Empty,
+        };
 
         // Keep the persisted mirror aligned with the real state.
         _settings.LaunchAtLogin = enabled;
@@ -2441,29 +2464,29 @@ public sealed partial class SettingsViewModel : ObservableObject
     public string BuildAnalyticsSummaryText()
     {
         var rangeDays = AnalyticsRangeIndex == 1 ? 30 : 7;
-        var rangeLabel = AnalyticsRangeIndex == 1 ? "the last 30 days" : "the last 7 days";
 
         var lines = new List<string>
         {
-            $"📊 Tiny Clips capture activity — {rangeLabel}",
-            $"📸 {AnalyticsScreenshotTotal} screenshot{(AnalyticsScreenshotTotal == 1 ? string.Empty : "s")}",
-            $"🎥 {AnalyticsVideoTotal} video{(AnalyticsVideoTotal == 1 ? string.Empty : "s")}",
-            $"🎞️ {AnalyticsGifTotal} GIF{(AnalyticsGifTotal == 1 ? string.Empty : "s")}",
+            AppText.Count("StatsVMActivity", rangeDays),
+            $"📸 {AppText.Count("StatsVMScreenshots", AnalyticsScreenshotTotal)}",
+            $"🎥 {AppText.Count("StatsVMVideos", AnalyticsVideoTotal)}",
+            $"🎞️ {AppText.Count("StatsVMGifs", AnalyticsGifTotal)}",
         };
 
         var busiestWeekday = _analytics.GetBusiestWeekday(rangeDays);
         if (busiestWeekday is not null)
         {
-            lines.Add($"Busiest day: {busiestWeekday.Weekday} ({FormatCount(busiestWeekday.Count, "capture")})");
+            lines.Add(AppText.Format("StatsVMBusiestDay", DateTimeFormatInfo.CurrentInfo.GetDayName(busiestWeekday.Weekday),
+                AppText.Count("StatsVMCaptures", busiestWeekday.Count)));
         }
 
         var mostActiveHour = _analytics.GetMostActiveHour();
         if (mostActiveHour is not null)
         {
-            lines.Add($"Most active hour (all-time): {FormatHourLabel(mostActiveHour.Hour)}");
+            lines.Add(AppText.Format("StatsVMActiveHour", FormatHourLabel(mostActiveHour.Hour)));
         }
 
-        lines.Add($"Lifetime total: {FormatCount(LifetimeCaptureTotal, "capture")}");
+        lines.Add(AppText.Format("StatsVMLifetime", AppText.Count("StatsVMCaptures", LifetimeCaptureTotal)));
 
         return string.Join(Environment.NewLine, lines);
     }
@@ -2514,7 +2537,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     private void ApplyChartDays(IReadOnlyList<DailyCaptureAnalytics> dailyCounts, int rangeDays)
     {
         const double chartHeight = 200.0;
-        var selectedDateLabel = SelectedAnalyticsDay?.FullDateLabel;
+        var selectedDate = SelectedAnalyticsDay?.Date;
+        var culture = CultureInfo.CurrentCulture;
+        var dateFormat = culture.Name is "" or "en-US" ? "ddd, MMM d" : "D";
 
         int VisibleCount(DailyCaptureAnalytics day) =>
             (ShowScreenshotsInChart ? day.ScreenshotCount : 0) +
@@ -2530,28 +2555,32 @@ public sealed partial class SettingsViewModel : ObservableObject
             var day = dailyCounts[index];
             AnalyticsDays.Add(new CaptureAnalyticsDayViewModel(
                 dateLabel: rangeDays == 7
-                    ? day.Date.ToString("ddd", CultureInfo.InvariantCulture)
+                    ? day.Date.ToString("ddd", culture)
                     : index % 5 == 0 || index == dailyCounts.Count - 1
-                        ? day.Date.ToString("%d", CultureInfo.InvariantCulture)
+                        ? day.Date.ToString("%d", culture)
                         : string.Empty,
-                fullDateLabel: day.Date.ToString("ddd, MMM d", CultureInfo.InvariantCulture),
+                fullDateLabel: day.Date.ToString(dateFormat, culture),
                 screenshotCount: day.ScreenshotCount,
                 videoCount: day.VideoCount,
                 gifCount: day.GifCount,
                 screenshotHeight: ShowScreenshotsInChart ? chartHeight * day.ScreenshotCount / maxTotal : 0,
                 videoHeight: ShowVideosInChart ? chartHeight * day.VideoCount / maxTotal : 0,
-                gifHeight: ShowGifsInChart ? chartHeight * day.GifCount / maxTotal : 0));
+                gifHeight: ShowGifsInChart ? chartHeight * day.GifCount / maxTotal : 0)
+            {
+                Date = day.Date,
+            });
         }
 
-        SelectedAnalyticsDay = AnalyticsDays.FirstOrDefault(day => day.FullDateLabel == selectedDateLabel)
+        SelectedAnalyticsDay = AnalyticsDays.FirstOrDefault(day => day.Date == selectedDate)
             ?? AnalyticsDays.LastOrDefault();
     }
 
     private void RefreshInsights(int rangeDays)
     {
         const double breakdownHeight = 100.0;
-        var selectedWeekdayLabel = SelectedWeekday?.FullDayLabel;
-        var selectedHourLabel = SelectedHour?.HourLabel;
+        var selectedWeekday = SelectedWeekday?.Weekday;
+        var selectedHour = SelectedHour?.Hour;
+        var dates = DateTimeFormatInfo.CurrentInfo;
 
         var weekdayTotals = _analytics.GetWeekdayTotals(rangeDays);
         var maxWeekdayCount = Math.Max(1, weekdayTotals.Count == 0 ? 0 : weekdayTotals.Max(w => w.Count));
@@ -2561,17 +2590,20 @@ public sealed partial class SettingsViewModel : ObservableObject
         foreach (var weekday in weekdayTotals)
         {
             WeekdayBreakdown.Add(new WeekdayBreakdownViewModel(
-                dayLabel: weekday.Weekday.ToString()[..3],
-                fullDayLabel: weekday.Weekday.ToString(),
+                dayLabel: dates.GetAbbreviatedDayName(weekday.Weekday),
+                fullDayLabel: dates.GetDayName(weekday.Weekday),
                 count: weekday.Count,
                 height: breakdownHeight * weekday.Count / maxWeekdayCount,
-                isBusiest: busiestWeekday is not null && weekday.Weekday == busiestWeekday.Weekday));
+                isBusiest: busiestWeekday is not null && weekday.Weekday == busiestWeekday.Weekday)
+            {
+                Weekday = weekday.Weekday,
+            });
         }
 
         BusiestWeekdayLabel = busiestWeekday is null
-            ? "No captures yet for this range."
-            : $"{busiestWeekday.Weekday} · {busiestWeekday.Count} capture{(busiestWeekday.Count == 1 ? string.Empty : "s")}";
-        SelectedWeekday = WeekdayBreakdown.FirstOrDefault(day => day.FullDayLabel == selectedWeekdayLabel)
+            ? AppText.Get("StatsVMEmptyRange")
+            : AppText.Format("StatsVMPeak", dates.GetDayName(busiestWeekday.Weekday), AppText.Count("StatsVMCaptures", busiestWeekday.Count));
+        SelectedWeekday = WeekdayBreakdown.FirstOrDefault(day => day.Weekday == selectedWeekday)
             ?? WeekdayBreakdown.FirstOrDefault(day => day.IsBusiest)
             ?? WeekdayBreakdown.FirstOrDefault();
 
@@ -2585,17 +2617,20 @@ public sealed partial class SettingsViewModel : ObservableObject
             HourlyBreakdown.Add(new HourBreakdownViewModel(
                 hourLabel: FormatHourLabel(hour.Hour),
                 axisLabel: hour.Hour % 6 == 0 || hour.Hour == 23
-                    ? hour.Hour.ToString("00", CultureInfo.InvariantCulture)
+                    ? hour.Hour.ToString("00", CultureInfo.CurrentCulture)
                     : string.Empty,
                 count: hour.Count,
                 height: breakdownHeight * hour.Count / maxHourCount,
-                isBusiest: mostActiveHour is not null && hour.Hour == mostActiveHour.Hour));
+                isBusiest: mostActiveHour is not null && hour.Hour == mostActiveHour.Hour)
+            {
+                Hour = hour.Hour,
+            });
         }
 
         MostActiveHourLabel = mostActiveHour is null
-            ? "No captures yet."
-            : $"{FormatHourLabel(mostActiveHour.Hour)} · {mostActiveHour.Count} capture{(mostActiveHour.Count == 1 ? string.Empty : "s")}";
-        SelectedHour = HourlyBreakdown.FirstOrDefault(hour => hour.HourLabel == selectedHourLabel)
+            ? AppText.Get("StatsVMNoCaptures")
+            : AppText.Format("StatsVMPeak", FormatHourLabel(mostActiveHour.Hour), AppText.Count("StatsVMCaptures", mostActiveHour.Count));
+        SelectedHour = HourlyBreakdown.FirstOrDefault(hour => hour.Hour == selectedHour)
             ?? HourlyBreakdown.FirstOrDefault(hour => hour.IsBusiest)
             ?? HourlyBreakdown.FirstOrDefault();
     }
@@ -2603,11 +2638,11 @@ public sealed partial class SettingsViewModel : ObservableObject
     private static string FormatHourLabel(int hour)
     {
         var date = DateTime.Today.AddHours(hour);
-        return date.ToString("h tt", CultureInfo.InvariantCulture);
+        var pattern = DateTimeFormatInfo.CurrentInfo.ShortTimePattern;
+        var compact = CultureInfo.CurrentCulture.Name.Length == 0
+            || (pattern.StartsWith('h') && pattern.EndsWith("tt", StringComparison.Ordinal));
+        return date.ToString(compact ? "h tt" : "t", CultureInfo.CurrentCulture);
     }
-
-    private static string FormatCount(int count, string singular, string? plural = null) =>
-        $"{count} {(count == 1 ? singular : plural ?? $"{singular}s")}";
 }
 
 public sealed class CaptureAnalyticsDayViewModel
@@ -2632,6 +2667,7 @@ public sealed class CaptureAnalyticsDayViewModel
         GifHeight = gifHeight;
     }
 
+    internal DateTime Date { get; init; }
     public string DateLabel { get; }
     public string FullDateLabel { get; }
     public int ScreenshotCount { get; }
@@ -2642,11 +2678,9 @@ public sealed class CaptureAnalyticsDayViewModel
     public double GifHeight { get; }
     public int TotalCount => ScreenshotCount + VideoCount + GifCount;
 
-    public string AccessibilitySummary =>
-        $"{FullDateLabel}: {FormatCount(TotalCount, "capture")} total. {FormatCount(ScreenshotCount, "screenshot")}, {FormatCount(VideoCount, "video")}, {FormatCount(GifCount, "GIF", "GIFs")}.";
-
-    private static string FormatCount(int count, string singular, string? plural = null) =>
-        $"{count} {(count == 1 ? singular : plural ?? $"{singular}s")}";
+    public string AccessibilitySummary => AppText.Format("StatsVMDayDetails", FullDateLabel,
+        AppText.Count("StatsVMCaptures", TotalCount), AppText.Count("StatsVMScreenshots", ScreenshotCount),
+        AppText.Count("StatsVMVideos", VideoCount), AppText.Count("StatsVMGifs", GifCount));
 }
 
 /// <summary>A single day-of-week bar in the "busiest day" insights breakdown.</summary>
@@ -2661,6 +2695,7 @@ public sealed class WeekdayBreakdownViewModel
         IsBusiest = isBusiest;
     }
 
+    internal DayOfWeek Weekday { get; init; }
     public string DayLabel { get; }
     public string FullDayLabel { get; }
     public int Count { get; }
@@ -2670,7 +2705,7 @@ public sealed class WeekdayBreakdownViewModel
     /// <summary>Full opacity for the busiest bar, dimmed for all others.</summary>
     public double BarOpacity => IsBusiest ? 1.0 : 0.65;
 
-    public string AccessibilitySummary => $"{FullDayLabel}: {Count} capture{(Count == 1 ? string.Empty : "s")}.";
+    public string AccessibilitySummary => AppText.Format("StatsVMWeekdayDetails", FullDayLabel, AppText.Count("StatsVMCaptures", Count));
 }
 
 /// <summary>A single hour-of-day bar in the "most active hour" insights breakdown (all-time).</summary>
@@ -2685,6 +2720,7 @@ public sealed class HourBreakdownViewModel
         IsBusiest = isBusiest;
     }
 
+    internal int Hour { get; init; }
     public string HourLabel { get; }
     public string AxisLabel { get; }
     public int Count { get; }
@@ -2694,5 +2730,5 @@ public sealed class HourBreakdownViewModel
     /// <summary>Full opacity for the busiest bar, dimmed for all others.</summary>
     public double BarOpacity => IsBusiest ? 1.0 : 0.65;
 
-    public string AccessibilitySummary => $"{HourLabel}: {Count} capture{(Count == 1 ? string.Empty : "s")} all-time.";
+    public string AccessibilitySummary => AppText.Format("StatsVMHourDetails", HourLabel, AppText.Count("StatsVMCaptures", Count));
 }

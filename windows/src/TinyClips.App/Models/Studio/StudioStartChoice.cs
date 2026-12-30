@@ -46,25 +46,44 @@ public sealed record StudioStartResult(StudioStartChoice? Choice, bool DontAskAg
     public static StudioStartResult Cancelled { get; } = new(null, false);
 }
 
+internal static class StudioTemplateDisplay
+{
+    public static string DisplayName(this StudioPlanTemplateInfo template) => template.IsBuiltIn ? template.Id switch
+    {
+        "builtin:basic-video" => AppText.Get("BuiltInBasic"),
+        "builtin:tutorial" => AppText.Get("BuiltInTutorial"),
+        "builtin:feature-announcement" => AppText.Get("BuiltInAnnouncement"),
+        _ => template.Name,
+    } : template.Name;
+
+    public static string? DisplayDescription(this StudioPlanTemplateInfo template) => template.IsBuiltIn ? template.Id switch
+    {
+        "builtin:basic-video" => AppText.Get("BuiltInBasicDetail"),
+        "builtin:tutorial" => AppText.Get("BuiltInTutorialDetail"),
+        "builtin:feature-announcement" => AppText.Get("BuiltInAnnouncementDetail"),
+        _ => template.Description,
+    } : template.Description;
+}
+
 /// <summary>A template the chooser offers. Only templates that can be read are offered.</summary>
 public sealed record StudioStartTemplateItem(string Id, string Name, string? Description, int SegmentCount, bool IsBuiltIn)
 {
     public bool HasDescription => !string.IsNullOrWhiteSpace(Description);
 
     /// <summary>"Built-in · 4 segments", or "4 segments" for one of the user's own.</summary>
-    public string Detail => IsBuiltIn ? $"Built-in · {Segments(SegmentCount)}" : Segments(SegmentCount);
+    public string Detail => IsBuiltIn ? AppText.Format("StudioBuiltInDetail", Segments(SegmentCount)) : Segments(SegmentCount);
 
     public string AutomationId => "StudioStartTemplate_" + Id.Replace(':', '_');
 
     /// <summary>What a screen reader reads for the item: the name, then whether it is built in and how many segments it has.</summary>
     public string AccessibleName => IsBuiltIn
-        ? $"{Name}, built-in template, {Segments(SegmentCount)}"
-        : $"{Name}, your template, {Segments(SegmentCount)}";
+        ? AppText.Format("StudioBuiltInName", Name, Segments(SegmentCount))
+        : AppText.Format("StudioOwnName", Name, Segments(SegmentCount));
 
     // A list item with no name of its own is read by what its item says.
     public override string ToString() => AccessibleName;
 
-    internal static string Segments(int count) => count == 1 ? "1 segment" : $"{count} segments";
+    internal static string Segments(int count) => AppText.Count("StudioSegments", count);
 }
 
 /// <summary>A planned project the chooser offers to continue.</summary>
@@ -78,9 +97,9 @@ public sealed record StudioStartPlanItem(string ProjectId, string Name, int Open
 
     public string AutomationId => "StudioStartPlan_" + ProjectId;
 
-    public string AccessibleName => $"{Name}, {ToRecord}, last worked on {LastUsedAt.ToLocalTime():d}";
+    public string AccessibleName => AppText.Format("StudioPlanName", Name, ToRecord, LastUsedAt.ToLocalTime());
 
     public override string ToString() => AccessibleName;
 
-    private string ToRecord => OpenSegmentCount == 1 ? "1 segment to record" : $"{OpenSegmentCount} segments to record";
+    private string ToRecord => AppText.Count("StudioRecordSegments", OpenSegmentCount);
 }

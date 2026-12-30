@@ -13,9 +13,7 @@ namespace TinyClips.App.Settings.Sections;
 public sealed partial class TeleprompterSettingsSection : UserControl, ISettingsSectionLifecycle
 {
     private static readonly TimeSpan PreviewInterval = TimeSpan.FromMilliseconds(16);
-    private const string DefaultPreviewTranscript =
-        "Your transcript will scroll here while you record.\n" +
-        "Adjust the speed until it feels comfortable to read.";
+    private static readonly string DefaultPreviewTranscript = AppText.Get("PromptSample");
 
     private readonly IDisposable _realizationScope;
     private readonly DispatcherTimer _previewTimer;
@@ -160,10 +158,10 @@ public sealed partial class TeleprompterSettingsSection : UserControl, ISettings
 
     private void UpdatePreviewButton()
     {
-        PreviewToggleButton.Content = _isPreviewRequested ? "Stop Preview" : "Start Preview";
+        PreviewToggleButton.Content = _isPreviewRequested ? AppText.Get("PromptStop") : AppText.Get("PromptStart");
         AutomationProperties.SetName(
             PreviewToggleButton,
-            _isPreviewRequested ? "Stop teleprompter preview" : "Start teleprompter preview");
+            _isPreviewRequested ? AppText.Get("PromptStopName") : AppText.Get("PromptStartName"));
     }
 
     private void UpdatePreviewTranscript()
