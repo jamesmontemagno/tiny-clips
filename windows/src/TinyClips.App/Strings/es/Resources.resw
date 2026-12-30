@@ -160,7 +160,7 @@
     <value>Configuración de MCP</value>
   </data>
   <data name="AgentPrefMCPGlobal.Description" xml:space="preserve">
-    <value>Con la CLI instalada globalmente, MCP puede usar tinyclips en command y ["mcp"] en args. Las Skills de flujo de trabajo se incluyen con el complemento, no con esta configuración manual.</value>
+    <value>Con la CLI instalada globalmente, MCP puede usar tinyclips en command y ["mcp"] en args. Las Skills de flujo de trabajo se incluyen con el complemento, y este servidor también las ofrece a los agentes compatibles con Skills de MCP.</value>
   </data>
   <data name="AgentPrefMCPGlobal.Header" xml:space="preserve">
     <value>Usar la CLI global para MCP</value>
@@ -170,6 +170,12 @@
   </data>
   <data name="AgentPrefMCPServer.Header" xml:space="preserve">
     <value>Configurar el servidor MCP</value>
+  </data>
+  <data name="AgentPrefMCPToolsets.Description" xml:space="preserve">
+    <value>Para darle menos herramientas a tu agente, añade "--toolsets", "essentials" después de "mcp" en args y reinicia la conexión MCP. Ese conjunto incluye capturas de pantalla, grabaciones, la Biblioteca y el editor de capturas. Los permisos de vinculación siguen controlando lo que puede hacer el agente.</value>
+  </data>
+  <data name="AgentPrefMCPToolsets.Header" xml:space="preserve">
+    <value>Usar menos herramientas</value>
   </data>
   <data name="AgentPrefMethod.Description" xml:space="preserve">
     <value>Ambas opciones instalan el mismo complemento. Usa la que corresponda a tu agente, no hace falta usar las dos.</value>
@@ -200,6 +206,12 @@
   </data>
   <data name="AgentPrefPair.Header" xml:space="preserve">
     <value>Vincular el agente</value>
+  </data>
+  <data name="AgentPrefPairFromAgent.Description" xml:space="preserve">
+    <value>También puedes pedirle a tu agente que se vincule. Solicitará los permisos que necesita y tú los apruebas en Tiny Clips.</value>
+  </data>
+  <data name="AgentPrefPairFromAgent.Header" xml:space="preserve">
+    <value>Vincular desde tu agente</value>
   </data>
   <data name="AgentPrefPairCommand.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Comando de vinculación</value>

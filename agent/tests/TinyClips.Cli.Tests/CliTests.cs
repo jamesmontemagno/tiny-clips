@@ -606,6 +606,65 @@ public class CliTests
     }
 
     [Fact]
+    public async Task McpOptionsAreValidatedBeforeTheServerStarts()
+    {
+        foreach (var args in new[]
+        {
+            new[] { "mcp", "--toolsets", "bogus" }, ["mcp", "--toolsets"], ["mcp", "--skills", "maybe"],
+            ["mcp", "--read-only", "sometimes"], ["mcp", "--verbose"], ["mcp", "extra"],
+        })
+        {
+            var error = new StringWriter();
+            Assert.Equal(1, await Cli.RunAsync(args, new CliEnvironment { Out = new StringWriter(), Error = error }, TestContext.Current.CancellationToken));
+            Assert.Equal("usage", Json(error)["error"]!["code"]!.GetValue<string>());
+        }
+        var invalidVariable = new CliEnvironment
+        {
+            GetVariable = name => name == "TINYCLIPS_MCP_TOOLSETS" ? "capture,nope" : null,
+            Out = new StringWriter(),
+            Error = new StringWriter(),
+        };
+        Assert.Equal(1, await Cli.RunAsync(["mcp"], invalidVariable, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public void McpSettingsDefaultToEverythingAndLetFlagsOverrideTheEnvironment()
+    {
+        var none = new Dictionary<string, string?>();
+        var all = Contract.Current.Toolsets.Select(toolset => toolset.Id).Order().ToArray();
+        var defaults = McpSettings.Parse(none, [], new CliEnvironment { GetVariable = _ => null });
+        Assert.Equal(all, defaults.Toolsets.Order());
+        Assert.False(defaults.ReadOnly);
+        Assert.True(defaults.Skills);
+
+        var env = new CliEnvironment
+        {
+            GetVariable = name => name switch
+            {
+                "TINYCLIPS_MCP_TOOLSETS" => "library, studio",
+                "TINYCLIPS_MCP_READ_ONLY" => "1",
+                "TINYCLIPS_MCP_SKILLS" => "off",
+                _ => null,
+            },
+        };
+        var fromEnvironment = McpSettings.Parse(none, [], env);
+        Assert.Equal(["core", "library", "studio"], fromEnvironment.Toolsets.Order());
+        Assert.True(fromEnvironment.ReadOnly);
+        Assert.False(fromEnvironment.Skills);
+        Assert.Equal(["capture", "core", "editor", "library", "record", "studio"],
+            McpSettings.Parse(new Dictionary<string, string?> { ["toolsets"] = "essentials,studio" }, [], env).Toolsets.Order());
+
+        var flags = McpSettings.Parse(new Dictionary<string, string?>
+        {
+            ["toolsets"] = "all", ["read-only"] = "false", ["skills"] = "on",
+        }, [], env);
+        Assert.Equal(all, flags.Toolsets.Order());
+        Assert.False(flags.ReadOnly);
+        Assert.True(flags.Skills);
+        Assert.True(McpSettings.Parse(new Dictionary<string, string?> { ["read-only"] = null }, [], new CliEnvironment { GetVariable = _ => null }).ReadOnly);
+    }
+
+    [Fact]
     public async Task CommandsListsSchemasForStructuredArguments()
     {
         var output = new StringWriter();

@@ -2662,55 +2662,114 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "If you installed the global CLI, use command tinyclips with args [\"mcp\"] instead. MCP setup varies by agent; workflow Skills are included with the plugin, not this manual configuration."
+            "value": "If you installed the global CLI, use command tinyclips with args [\"mcp\"] instead. MCP setup varies by agent. Workflow Skills come with the plugin, and this server also offers them to agents that support MCP Skills."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Si instalaste la CLI globalmente, usa en su lugar command tinyclips con args [\"mcp\"]. La configuración de MCP varía según el agente. Las Skills de flujo de trabajo se incluyen con el complemento, no con esta configuración manual."
+            "value": "Si instalaste la CLI globalmente, usa en su lugar command tinyclips con args [\"mcp\"]. La configuración de MCP varía según el agente. Las Skills de flujo de trabajo se incluyen con el complemento, y este servidor también las ofrece a los agentes compatibles con Skills de MCP."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Si vous avez installé la CLI globalement, utilisez plutôt tinyclips pour command et [\"mcp\"] pour args. La configuration de MCP varie selon l’agent. Les Skills de flux de travail sont incluses dans l’extension, pas dans cette configuration manuelle."
+            "value": "Si vous avez installé la CLI globalement, utilisez plutôt tinyclips pour command et [\"mcp\"] pour args. La configuration de MCP varie selon l’agent. Les Skills de flux de travail sont incluses dans l’extension, et ce serveur les propose aussi aux agents qui prennent en charge les Skills MCP."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bei global installierter CLI verwende stattdessen tinyclips für command und [\"mcp\"] für args. Die MCP-Einrichtung hängt vom Agenten ab. Workflow-Skills sind im Plug-in enthalten, nicht in dieser manuellen Konfiguration."
+            "value": "Bei global installierter CLI verwende stattdessen tinyclips für command und [\"mcp\"] für args. Die MCP-Einrichtung hängt vom Agenten ab. Workflow-Skills sind im Plug-in enthalten. Dieser Server stellt sie außerdem Agenten bereit, die MCP-Skills unterstützen."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se instalou a CLI globalmente, use tinyclips em command e [\"mcp\"] em args. A configuração do MCP varia conforme o agente. As Skills de fluxo de trabalho estão incluídas no plugin, não nesta configuração manual."
+            "value": "Se instalou a CLI globalmente, use tinyclips em command e [\"mcp\"] em args. A configuração do MCP varia conforme o agente. As Skills de fluxo de trabalho estão incluídas no plugin, e este servidor também as oferece aos agentes compatíveis com Skills via MCP."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se hai installato la CLI a livello globale, usa invece tinyclips per command e [\"mcp\"] per args. La configurazione di MCP varia a seconda dell’agente. Le Skills per i flussi di lavoro sono incluse nel plugin, non in questa configurazione manuale."
+            "value": "Se hai installato la CLI a livello globale, usa invece tinyclips per command e [\"mcp\"] per args. La configurazione di MCP varia a seconda dell’agente. Le Skills per i flussi di lavoro sono incluse nel plugin e questo server le offre anche agli agenti che supportano le Skills MCP."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "CLI をグローバルにインストールした場合は、代わりに command に tinyclips、args に [\"mcp\"] を指定します。MCP の設定方法はエージェントによって異なります。ワークフロー用の Skills はプラグインに含まれ、この手動設定には含まれません。"
+            "value": "CLI をグローバルにインストールした場合は、代わりに command に tinyclips、args に [\"mcp\"] を指定します。MCP の設定方法はエージェントによって異なります。ワークフロー用の Skills はプラグインに含まれます。MCP の Skills に対応したエージェントには、このサーバーからも提供されます。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "如果已全局安装 CLI，请改用 tinyclips 作为 command、[\"mcp\"] 作为 args。MCP 设置因智能体而异。工作流 Skills 包含在插件中，不包含在此手动配置中。"
+            "value": "如果已全局安装 CLI，请改用 tinyclips 作为 command、[\"mcp\"] 作为 args。MCP 设置因智能体而异。工作流 Skills 包含在插件中，此服务器也会向支持 MCP Skills 的智能体提供这些 Skills。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "CLI를 전역으로 설치했다면 대신 command에 tinyclips를, args에 [\"mcp\"]를 지정하세요. MCP 설정은 에이전트마다 다릅니다. 워크플로 Skills는 플러그인에 포함되며 이 수동 구성에는 포함되지 않습니다."
+            "value": "CLI를 전역으로 설치했다면 대신 command에 tinyclips를, args에 [\"mcp\"]를 지정하세요. MCP 설정은 에이전트마다 다릅니다. 워크플로 Skills는 플러그인에 포함되며, MCP Skills를 지원하는 에이전트에는 이 서버에서도 제공됩니다."
+          }
+        }
+      }
+    },
+    "AgentPrefMCPToolsets": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To give your agent fewer tools, add \"--toolsets\", \"essentials\" after \"mcp\" in args, then restart the MCP connection. That set covers screenshots, recordings, the Library, and the screenshot editor. Pairing permissions still control what the agent can do."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para darle menos herramientas a tu agente, añade \"--toolsets\", \"essentials\" después de \"mcp\" en args y reinicia la conexión MCP. Ese conjunto incluye capturas de pantalla, grabaciones, la Biblioteca y el editor de capturas. Los permisos de vinculación siguen controlando lo que puede hacer el agente."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour donner moins d’outils à votre agent, ajoutez \"--toolsets\", \"essentials\" après \"mcp\" dans args, puis redémarrez la connexion MCP. Cet ensemble couvre les captures d’écran, les enregistrements, la Bibliothèque et l’éditeur de captures. Les autorisations de jumelage déterminent toujours ce que l’agent peut faire."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Damit dein Agent weniger Tools erhält, füge \"--toolsets\", \"essentials\" nach \"mcp\" in args hinzu und starte die MCP-Verbindung neu. Diese Auswahl umfasst Bildschirmfotos, Aufnahmen, die Mediathek und den Bildschirmfoto-Editor. Was der Agent tun darf, bestimmen weiterhin die Kopplungsberechtigungen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para dar menos ferramentas ao agente, adicione \"--toolsets\", \"essentials\" depois de \"mcp\" em args e reinicie a conexão MCP. Esse conjunto inclui capturas de tela, gravações, a Biblioteca e o editor de capturas. As permissões de pareamento continuam controlando o que o agente pode fazer."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per offrire meno strumenti all’agente, aggiungi \"--toolsets\", \"essentials\" dopo \"mcp\" in args, poi riavvia la connessione MCP. Questo insieme include istantanee, registrazioni, la Libreria e l’editor di istantanee. Le autorizzazioni di abbinamento continuano a determinare cosa può fare l’agente."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エージェントに提供するツールを減らすには、args の \"mcp\" の後に \"--toolsets\", \"essentials\" を追加し、MCP 接続を再起動します。このセットにはスクリーンショット、録画、ライブラリ、スクリーンショットエディタが含まれます。エージェントにできることは、引き続きペアリングの権限で制御されます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要减少提供给智能体的工具，请在 args 中的 \"mcp\" 后添加 \"--toolsets\", \"essentials\"，然后重启 MCP 连接。该工具集包括截图、录制、媒体库和截图编辑器。智能体能执行的操作仍由配对权限控制。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "에이전트에 제공할 도구를 줄이려면 args에서 \"mcp\" 뒤에 \"--toolsets\", \"essentials\"를 추가한 다음 MCP 연결을 다시 시작하세요. 이 세트에는 스크린샷, 녹화, 라이브러리, 스크린샷 편집기가 포함됩니다. 에이전트가 할 수 있는 작업은 계속 페어링 권한으로 제어됩니다."
           }
         }
       }
@@ -3242,6 +3301,65 @@
           "stringUnit": {
             "state": "translated",
             "value": "한 번만 페어링한 다음 Tiny Clips에서 요청된 권한을 승인하세요."
+          }
+        }
+      }
+    },
+    "AgentPrefPairFromAgent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can also ask your agent to pair. It requests the permissions it needs, and you approve them in Tiny Clips."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "También puedes pedirle a tu agente que se vincule. Solicitará los permisos que necesita y tú los apruebas en Tiny Clips."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous pouvez aussi demander à votre agent de se jumeler. Il demande les autorisations dont il a besoin, et vous les approuvez dans Tiny Clips."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du kannst deinen Agenten auch bitten, sich zu koppeln. Er fordert die benötigten Berechtigungen an, und du bestätigst sie in Tiny Clips."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você também pode pedir ao agente que faça o pareamento. Ele solicita as permissões necessárias, e você as aprova no Tiny Clips."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puoi anche chiedere all’agente di abbinarsi. L’agente richiede le autorizzazioni necessarie e tu le approvi in Tiny Clips."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エージェントにペアリングを依頼することもできます。エージェントが必要な権限を要求するので、Tiny Clips で承認してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "也可以让智能体自行配对。智能体会请求所需的权限，你在 Tiny Clips 中批准即可。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "에이전트에게 페어링을 요청할 수도 있습니다. 에이전트가 필요한 권한을 요청하면 Tiny Clips에서 승인하세요."
           }
         }
       }

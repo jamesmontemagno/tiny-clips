@@ -38,6 +38,27 @@ public class ContractTests
         Assert.Equal(["delete", "discard"], Contract.Current.SensitiveScopes.Order());
 
     [Fact]
+    public void EveryCommandHasATitleAndBelongsToADeclaredToolset()
+    {
+        var contract = Contract.Current;
+        var toolsets = contract.Toolsets.Select(t => t.Id).ToArray();
+        Assert.Equal("core", toolsets[0]);
+        Assert.Equal(toolsets.Length, toolsets.Distinct().Count());
+        Assert.All(toolsets, id => Assert.Matches("^[a-z]+(?:-[a-z]+)*$", id));
+        Assert.All(contract.Toolsets, t => Assert.False(string.IsNullOrWhiteSpace(t.Title) || string.IsNullOrWhiteSpace(t.Description)));
+        foreach (var command in contract.Commands)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(command.Title), $"{command.Name} has no title");
+            Assert.True(command.Title!.Length <= 40, $"{command.Name} title is too long");
+            Assert.Contains(command.Toolset, toolsets);
+            Assert.False(command.Idempotent && command.Scope == "read", $"{command.Name} is read-only; idempotent is implied");
+            Assert.False(command.Idempotent && contract.IsSensitive(command), $"{command.Name} is sensitive and cannot be idempotent");
+        }
+        Assert.Equal(contract.Commands.Count, contract.Commands.Select(c => c.Title).Distinct().Count());
+        Assert.All(toolsets, id => Assert.Contains(contract.Commands, c => c.Toolset == id));
+    }
+
+    [Fact]
     public void PlatformSpecificCommandsAreMacOSOnly()
     {
         var contract = Contract.Current;

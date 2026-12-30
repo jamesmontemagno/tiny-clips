@@ -160,7 +160,7 @@
     <value>Configurazione MCP</value>
   </data>
   <data name="AgentPrefMCPGlobal.Description" xml:space="preserve">
-    <value>Con la CLI installata a livello globale, MCP può usare tinyclips per command e ["mcp"] per args. Le Skills per i flussi di lavoro sono incluse nel plugin, non in questa configurazione manuale.</value>
+    <value>Con la CLI installata a livello globale, MCP può usare tinyclips per command e ["mcp"] per args. Le Skills per i flussi di lavoro sono incluse nel plugin e questo server le offre anche agli agenti che supportano le Skills MCP.</value>
   </data>
   <data name="AgentPrefMCPGlobal.Header" xml:space="preserve">
     <value>Usa la CLI globale per MCP</value>
@@ -170,6 +170,12 @@
   </data>
   <data name="AgentPrefMCPServer.Header" xml:space="preserve">
     <value>Configura il server MCP</value>
+  </data>
+  <data name="AgentPrefMCPToolsets.Description" xml:space="preserve">
+    <value>Per offrire meno strumenti all’agente, aggiungi "--toolsets", "essentials" dopo "mcp" in args, poi riavvia la connessione MCP. Questo insieme include istantanee, registrazioni, la Libreria e l’editor di istantanee. Le autorizzazioni di abbinamento continuano a determinare cosa può fare l’agente.</value>
+  </data>
+  <data name="AgentPrefMCPToolsets.Header" xml:space="preserve">
+    <value>Usa meno strumenti</value>
   </data>
   <data name="AgentPrefMethod.Description" xml:space="preserve">
     <value>Entrambe le opzioni installano lo stesso plugin. Usa quella adatta al tuo agente, non servono entrambe.</value>
@@ -200,6 +206,12 @@
   </data>
   <data name="AgentPrefPair.Header" xml:space="preserve">
     <value>Abbina l’agente</value>
+  </data>
+  <data name="AgentPrefPairFromAgent.Description" xml:space="preserve">
+    <value>Puoi anche chiedere all’agente di abbinarsi. L’agente richiede le autorizzazioni necessarie e tu le approvi in Tiny Clips.</value>
+  </data>
+  <data name="AgentPrefPairFromAgent.Header" xml:space="preserve">
+    <value>Abbina dall’agente</value>
   </data>
   <data name="AgentPrefPairCommand.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Comando di abbinamento</value>

@@ -4,7 +4,7 @@ A portable [Agent Plugin](https://agent-plugins.org/) (spec 1.0.0) that connects
 
 | Component | What it adds |
 |---|---|
-| `mcp.json` | The `tinyclips` stdio MCP server, launched with `dotnet dnx TinyClips@<plugin-version> --verbosity quiet --yes -- mcp` |
+| `mcp.json` | The `tinyclips` stdio MCP server, launched with `dotnet dnx TinyClips@<plugin-version> --verbosity quiet --yes -- mcp`. It sets `TINYCLIPS_MCP_SKILLS` to `off`, because the plugin installs the Skills as files. |
 | `skills/` | `tinyclips-setup`, `tinyclips-capture`, `tinyclips-record-demo`, `tinyclips-library`, `tinyclips-studio` |
 
 ## Before you install
@@ -49,11 +49,13 @@ For another Agent Plugins-compatible client, use that client's plugin install fl
 The plugin uses the same permissions as the CLI. Tiny Clips enforces scopes and asks before deleting or discarding anything.
 
 Use `tinyclips_status` for live commands/features and `tinyclips_doctor` for read-only readiness
-diagnostics. The tool list stays stable when the app is closed, unpaired, or older; updating the
+diagnostics. If the tools aren't paired yet, the agent can call `tinyclips_pair` and you approve it in Tiny Clips. The tool list stays stable when the app is closed, unpaired, or older; updating the
 plugin does not update the app or grant permissions. Doctor cannot verify every scope/device.
 Library filtering/pagination requires the app's `library.query.v1`; the bridge refuses unsupported
 requests rather than dropping filters. Studio voice cleanup likewise requires `studio.voiceCleanup.v1`. Modern MCP clients receive structured JSON alongside
 existing text; older protocols retain text-only results.
+
+The plugin lists every Tiny Clips tool. To give the agent fewer tools, set `TINYCLIPS_MCP_TOOLSETS` (for example `capture,library`) or `TINYCLIPS_MCP_READ_ONLY=on` in the environment your client launches MCP servers with, if it passes your environment through, or use the [manual MCP setup](agent-integration.md#choose-mcp-toolsets) with `--toolsets`.
 
 Screenshot pixels are **opt-in** through `tinyclips_library_preview` with `export` scope.
 Capturing or listing does not attach images. Ask before sharing sensitive content and use a

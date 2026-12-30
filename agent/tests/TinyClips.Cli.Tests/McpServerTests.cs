@@ -1,7 +1,9 @@
+#pragma warning disable MCPEXP005 // The MCP Skills client API is experimental.
 using System.IO.Pipelines;
 using System.Text.Json.Nodes;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
+using ModelContextProtocol.Extensions.Skills;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -38,11 +40,11 @@ public class McpServerTests
     }
 
     [Fact]
-    public void OneToolPerCommandPlusStatusAndDoctor()
+    public void OneToolPerCommandPlusStatusDoctorAndPair()
     {
         var tools = McpServer.ListTools();
         var commands = Contract.Current.CommandsForPlatform(Contract.CurrentPlatform).ToArray();
-        Assert.Equal(commands.Length + 2, tools.Count);
+        Assert.Equal(commands.Length + 3, tools.Count);
         var delete = tools.Single(t => t.Name == "tinyclips_library_delete");
         Assert.True(delete.Annotations!.DestructiveHint);
         Assert.Contains("approve", delete.Description);
@@ -51,7 +53,350 @@ public class McpServerTests
         {
             var tool = tools.Single(t => t.Name == Contract.ToolName(command.Name));
             Assert.True(JsonNode.DeepEquals(Contract.InputSchema(command), JsonNode.Parse(tool.InputSchema.GetRawText())));
+            Assert.Equal(command.Title, tool.Title);
+            Assert.False(tool.Annotations!.OpenWorldHint);
         }
+        Assert.All(tools, tool => Assert.False(string.IsNullOrWhiteSpace(tool.Title)));
+        Assert.True(tools.Single(t => t.Name == "tinyclips_library_list").Annotations!.ReadOnlyHint);
+        Assert.True(tools.Single(t => t.Name == "tinyclips_library_preview").Annotations!.ReadOnlyHint);
+        Assert.False(tools.Single(t => t.Name == "tinyclips_capture_screenshot").Annotations!.ReadOnlyHint);
+        Assert.True(tools.Single(t => t.Name == "tinyclips_settings_set").Annotations!.IdempotentHint);
+        Assert.Null(tools.Single(t => t.Name == "tinyclips_capture_screenshot").Annotations!.IdempotentHint);
+        var pair = tools.Single(t => t.Name == McpServer.PairTool);
+        Assert.False(pair.Annotations!.ReadOnlyHint);
+        Assert.Equal(Contract.Current.Scopes.Keys.Order(), JsonNode.Parse(pair.InputSchema.GetRawText())!["properties"]!["scopes"]!["items"]!["enum"]!
+            .AsArray().Select(scope => (string)scope!).Order());
+    }
+
+    [Fact]
+    public async Task ToolsetsLimitListedAndCallableToolsAndPrompts()
+    {
+        await using var app = new FakeApp();
+        app.Clients["t"] = ["read", "capture"];
+        var settings = McpSettings.Parse(new Dictionary<string, string?> { ["toolsets"] = "capture" }, [], new CliEnvironment());
+        await WithClientAsync(app.Environment(new StringWriter(), new StringWriter(), token: "t"), null, async (client, token) =>
+        {
+            var tools = (await client.ListToolsAsync(new ListToolsRequestParams(), token)).Tools;
+            var expected = Contract.Current.CommandsForPlatform(Contract.CurrentPlatform)
+                .Where(command => command.Toolset is "core" or "capture")
+                .Select(command => Contract.ToolName(command.Name))
+                .Concat([McpServer.StatusTool, McpServer.DoctorTool, McpServer.PairTool]);
+            Assert.Equal(expected.Order(), tools.Select(tool => tool.Name).Order());
+            Assert.Contains("Not enabled: ", client.ServerInstructions);
+
+            var hidden = await Assert.ThrowsAsync<McpProtocolException>(
+                async () => await client.CallToolAsync("tinyclips_library_list", cancellationToken: token));
+            Assert.Equal(McpErrorCode.InvalidParams, hidden.ErrorCode);
+            Assert.Empty(app.Received);
+            var screenshot = await client.CallToolAsync("tinyclips_capture_screenshot", cancellationToken: token);
+            Assert.False(screenshot.IsError);
+
+            Assert.Equal(["screenshot", "setup"], (await client.ListPromptsAsync(cancellationToken: token)).Select(p => p.Name).Order());
+            await Assert.ThrowsAsync<McpProtocolException>(async () => await client.GetPromptAsync("polish-studio-project", cancellationToken: token));
+        }, settings);
+    }
+
+    [Fact]
+    public async Task ReadOnlyModeListsOnlyReadOnlyToolsAndRefusesTheRest()
+    {
+        await using var app = new FakeApp();
+        app.Clients["t"] = ["read", "capture", "delete"];
+        await WithClientAsync(app.Environment(new StringWriter(), new StringWriter(), token: "t"), null, async (client, token) =>
+        {
+            var tools = (await client.ListToolsAsync(new ListToolsRequestParams(), token)).Tools;
+            Assert.All(tools, tool => Assert.True(tool.Annotations!.ReadOnlyHint));
+            Assert.Contains(tools, tool => tool.Name == "tinyclips_library_list");
+            Assert.Contains(tools, tool => tool.Name == "tinyclips_library_preview");
+            Assert.Contains("Read-only mode", client.ServerInstructions);
+            foreach (var name in new[] { "tinyclips_capture_screenshot", "tinyclips_library_delete", McpServer.PairTool })
+            {
+                Assert.DoesNotContain(tools, tool => tool.Name == name);
+                var refused = await Assert.ThrowsAsync<McpProtocolException>(
+                    async () => await client.CallToolAsync(name, cancellationToken: token));
+                Assert.Equal(McpErrorCode.InvalidParams, refused.ErrorCode);
+            }
+            Assert.Empty(app.Received);
+            Assert.Equal(["find-capture", "setup"], (await client.ListPromptsAsync(cancellationToken: token)).Select(p => p.Name).Order());
+        }, McpSettings.Default with { ReadOnly = true });
+    }
+
+    [Fact]
+    public async Task ServerAdvertisesItselfAndServesSkillsForEnabledToolsets()
+    {
+        await using var app = new FakeApp();
+        var env = app.Environment(new StringWriter(), new StringWriter());
+        await WithClientAsync(env, null, async (client, token) =>
+        {
+            Assert.Equal("Tiny Clips", client.ServerInfo!.Title);
+            var icon = Assert.Single(client.ServerInfo.Icons!);
+            Assert.StartsWith("data:image/png;base64,", icon.Source);
+            Assert.True(McpSkillsClientExtensions.SupportsSkills(client.ServerCapabilities));
+            var skills = await client.ListSkillsAsync(cancellationToken: token);
+            Assert.Equal(EmbeddedSkills.All.Select(skill => skill.Name), skills.Select(skill => skill.Name).Order());
+            Assert.All(skills, skill => Assert.Contains(skill.Uri, client.ServerInstructions));
+
+            var studio = skills.Single(skill => skill.Name == "tinyclips-studio");
+            Assert.Equal("skill://tinyclips-studio/SKILL.md", studio.Uri);
+            foreach (var file in EmbeddedSkills.Find("tinyclips-studio").Files)
+            {
+                var read = await client.ReadSkillResourceAsync(studio, $"skill://tinyclips-studio/{file.Path}", cancellationToken: token);
+                Assert.Equal(file.Text, Assert.IsType<TextResourceContents>(Assert.Single(read.Contents)).Text);
+            }
+        });
+
+        var captureOnly = McpSettings.Parse(new Dictionary<string, string?> { ["toolsets"] = "capture" }, [], new CliEnvironment());
+        await WithClientAsync(env, null, async (client, token) =>
+            Assert.Equal(["tinyclips-capture", "tinyclips-setup"],
+                (await client.ListSkillsAsync(cancellationToken: token)).Select(skill => skill.Name).Order()), captureOnly);
+
+        await WithClientAsync(env, null, (client, _) =>
+        {
+            Assert.False(McpSkillsClientExtensions.SupportsSkills(client.ServerCapabilities));
+            Assert.DoesNotContain("skill://", client.ServerInstructions);
+            return Task.CompletedTask;
+        }, McpSettings.Default with { Skills = false });
+    }
+
+    [Fact]
+    public async Task PromptsStartWorkflowsWithTheirSkillAttached()
+    {
+        await using var app = new FakeApp();
+        await WithClientAsync(app.Environment(new StringWriter(), new StringWriter()), null, async (client, token) =>
+        {
+            var prompts = await client.ListPromptsAsync(cancellationToken: token);
+            Assert.Equal(McpPrompts.All.Select(prompt => prompt.Name).Order(), prompts.Select(prompt => prompt.Name).Order());
+            Assert.True(prompts.Single(prompt => prompt.Name == "record-demo").ProtocolPrompt.Arguments!
+                .Single(argument => argument.Name == "workflow").Required);
+
+            foreach (var arguments in new Dictionary<string, object?>[] { new(), new() { ["workflow"] = "x", ["extra"] = "y" }, new() { ["workflow"] = 3 } })
+            {
+                var invalid = await Assert.ThrowsAsync<McpProtocolException>(
+                    async () => await client.GetPromptAsync("record-demo", arguments, cancellationToken: token));
+                Assert.Equal(McpErrorCode.InvalidParams, invalid.ErrorCode);
+            }
+
+            var prompt = await client.GetPromptAsync("record-demo",
+                new Dictionary<string, object?> { ["workflow"] = "exporting a GIF", ["format"] = "gif" }, cancellationToken: token);
+            Assert.Equal(2, prompt.Messages.Count);
+            var task = Assert.IsType<TextContentBlock>(prompt.Messages[0].Content).Text;
+            Assert.Contains("gif demo", task);
+            Assert.Contains("exporting a GIF", task);
+            var skill = Assert.IsType<TextResourceContents>(Assert.IsType<EmbeddedResourceBlock>(prompt.Messages[1].Content).Resource);
+            Assert.Equal("skill://tinyclips-record-demo/SKILL.md", skill.Uri);
+            Assert.Equal(EmbeddedSkills.Find("tinyclips-record-demo").Markdown, skill.Text);
+            Assert.Empty(app.Received);
+        });
+    }
+
+    [Fact]
+    public async Task PairToolSavesTheTokenWithoutReturningItAndReportsProgress()
+    {
+        await using var app = new FakeApp();
+        await WithClientAsync(app.Environment(new StringWriter(), new StringWriter()), null, async (client, token) =>
+        {
+            var before = await client.CallToolAsync("tinyclips_capture_screenshot", cancellationToken: token);
+            Assert.Equal("unauthorized", (string?)Body(before)["error"]!["code"]);
+
+            foreach (var scopes in new object[] { Array.Empty<string>(), new[] { "upload" }, new[] { "everything" } })
+            {
+                var invalid = await client.CallToolAsync(McpServer.PairTool,
+                    new Dictionary<string, object?> { ["scopes"] = scopes }, cancellationToken: token);
+                Assert.Equal("invalid_params", (string?)Body(invalid)["error"]!["code"]);
+            }
+            Assert.DoesNotContain(app.Received, request => (string?)request["command"] == "session.pair");
+
+            var updates = new ProgressLog();
+            var paired = await client.CallToolAsync(McpServer.PairTool,
+                new Dictionary<string, object?> { ["scopes"] = new[] { "read", "capture" } }, updates, cancellationToken: token);
+            Assert.False(paired.IsError);
+            Assert.True((bool)Body(paired)["paired"]!);
+            Assert.StartsWith("tinyclips-test via Tiny Clips MCP on ", (string?)Body(paired)["clientName"]);
+            Assert.DoesNotContain("tok-", Assert.IsType<TextContentBlock>(Assert.Single(paired.Content)).Text);
+            Assert.Contains("tok-", await File.ReadAllTextAsync(app.ConfigPath, token));
+            await updates.WaitForAsync(values => values.Any(value => value.Message!.Contains("Approve")), token);
+
+            var after = await client.CallToolAsync("tinyclips_capture_screenshot", cancellationToken: token);
+            Assert.False(after.IsError);
+        });
+    }
+
+    [Fact]
+    public async Task PairToolReportsDenialAndRefusesWhenATokenIsConfigured()
+    {
+        await using var app = new FakeApp { Approve = false };
+        await WithClientAsync(app.Environment(new StringWriter(), new StringWriter()), null, async (client, token) =>
+        {
+            var denied = await client.CallToolAsync(McpServer.PairTool, new Dictionary<string, object?>
+            {
+                ["scopes"] = new[] { "read" }, ["clientName"] = "Release checklist agent",
+            }, cancellationToken: token);
+            Assert.Equal("approval_denied", (string?)Body(denied)["error"]!["code"]);
+            Assert.Equal("Release checklist agent", (string?)app.Received.Single(r => (string?)r["command"] == "session.pair")["params"]!["clientName"]);
+            Assert.False(File.Exists(app.ConfigPath));
+        });
+
+        await using var configured = new FakeApp();
+        await WithClientAsync(configured.Environment(new StringWriter(), new StringWriter(), token: "t"), null, async (client, token) =>
+        {
+            var refused = await client.CallToolAsync(McpServer.PairTool,
+                new Dictionary<string, object?> { ["scopes"] = new[] { "read" } }, cancellationToken: token);
+            Assert.Equal("invalid_config", (string?)Body(refused)["error"]!["code"]);
+            Assert.Contains("restart the MCP connection", (string?)Body(refused)["error"]!["message"]);
+            Assert.Empty(configured.Received);
+            Assert.Contains("TINYCLIPS_TOKEN", client.ServerInstructions);
+            Assert.DoesNotContain("call tinyclips_pair", client.ServerInstructions);
+        });
+    }
+
+    [Fact]
+    public void DefaultPairingNameFitsTheAppsLimit()
+    {
+        Assert.Equal("Copilot via Tiny Clips MCP on PC",
+            McpServer.DefaultClientName(new Implementation { Name = "copilot", Title = "Copilot", Version = "1" }, "PC"));
+        Assert.Equal("MCP agent via Tiny Clips MCP on PC", McpServer.DefaultClientName(null, "PC"));
+
+        var name = McpServer.DefaultClientName(
+            new Implementation { Name = "agent", Title = string.Concat(Enumerable.Repeat("😀", 60)), Version = "1" }, new string('m', 60));
+        Assert.InRange(name.Length, 90, 100);
+        Assert.StartsWith("😀😀", name);
+        Assert.Contains("… via Tiny Clips MCP on mmm", name);
+        Assert.Equal(name, System.Text.Encoding.UTF8.GetString(System.Text.Encoding.UTF8.GetBytes(name)));
+    }
+
+    [Theory]
+    [InlineData("studio", "tinyclips_studio_timeline_record")]
+    [InlineData("studio-plan", "tinyclips_studio_plan_segment_record")]
+    public void StudioRecordingToolsetsAlsoListTheRecordingLifecycle(string toolset, string recordTool)
+    {
+        var settings = McpSettings.Parse(new Dictionary<string, string?> { ["toolsets"] = toolset }, [], new CliEnvironment());
+        var names = McpServer.ListTools(Contract.CurrentPlatform, settings).Select(tool => tool.Name).ToArray();
+        Assert.Contains(recordTool, names);
+        Assert.Contains("tinyclips_recording_stop", names);
+        Assert.Contains("tinyclips_recording_status", names);
+        Assert.DoesNotContain("tinyclips_recording_startVideo", names);
+        Assert.True(McpServer.IsEnabled("tinyclips_recording_stop", settings));
+
+        var readOnly = settings with { ReadOnly = true };
+        Assert.DoesNotContain("tinyclips_recording_status", McpServer.ListTools(Contract.CurrentPlatform, readOnly).Select(tool => tool.Name));
+        Assert.All(McpServer.Companions, pair => Assert.All(pair.Value.Prepend(pair.Key), name => Assert.NotNull(Contract.Current.Find(name))));
+    }
+
+    [Fact]
+    public async Task ExportRunsAsAnAppJobWithProgressWhenTheClientAsksForIt()
+    {
+        await using var app = new FakeApp { ExportJobPolls = 3 };
+        app.Clients["t"] = ["read", "export"];
+        var arguments = new Dictionary<string, object?> { ["projectId"] = "p", ["outputPath"] = "/tmp/out.mp4" };
+        await WithClientAsync(app.Environment(new StringWriter(), new StringWriter(), token: "t"), null, async (client, token) =>
+        {
+            var updates = new ProgressLog();
+            var exported = await client.CallToolAsync("tinyclips_studio_export", arguments, updates, cancellationToken: token);
+            Assert.False(exported.IsError);
+            Assert.Equal("/tmp/out.mp4", (string?)Body(exported)["path"]);
+            Assert.Contains(app.Received, request => (string?)request["command"] == "studio.export.start");
+            Assert.DoesNotContain(app.Received, request => (string?)request["command"] == "studio.export");
+            var values = await updates.WaitForAsync(values => values.Count > 0, token);
+            Assert.All(values, value => Assert.Equal(1, value.Total));
+            Assert.All(values, value => Assert.InRange(value.Progress, 0, 1));
+            Assert.Equal(values.Count, values.Select(value => value.Progress).Distinct().Count());
+
+            var plain = await client.CallToolAsync("tinyclips_studio_export", arguments, cancellationToken: token);
+            Assert.False(plain.IsError);
+            Assert.Equal("studio.export", (string?)app.Received[^1]["command"]);
+        });
+    }
+
+    [Theory]
+    [InlineData("export", true, false)]
+    [InlineData("read,export", false, false)]
+    [InlineData("read,export", true, true)]
+    public async Task ExportKeepsTheOneRequestExportWhenTheAppOrTokenCannotRunJobs(string scopes, bool advertiseJobs, bool jobAlreadyRunning)
+    {
+        await using var app = new FakeApp { ExportJobPolls = int.MaxValue };
+        if (!advertiseJobs) app.Unadvertised.Add("studio.export.start");
+        app.Clients["t"] = scopes.Split(',');
+        await WithClientAsync(app.Environment(new StringWriter(), new StringWriter(), token: "t"), null, async (client, token) =>
+        {
+            var arguments = new Dictionary<string, object?> { ["projectId"] = "p", ["outputPath"] = "/tmp/out.mp4" };
+            if (jobAlreadyRunning)
+                Assert.False((await client.CallToolAsync("tinyclips_studio_export_start", arguments, cancellationToken: token)).IsError);
+            var result = await client.CallToolAsync("tinyclips_studio_export", arguments, new ProgressLog(), cancellationToken: token);
+            Assert.False(result.IsError);
+            Assert.Equal("studio.export", (string?)app.Received[^1]["command"]);
+            Assert.Equal(jobAlreadyRunning ? 2 : 0, app.Received.Count(request => (string?)request["command"] == "studio.export.start"));
+        });
+    }
+
+    [Fact]
+    public async Task ExportJobFailuresAndCancellationReachTheApp()
+    {
+        await using var failing = new FakeApp { ExportJobFailure = "export_failed" };
+        failing.Clients["t"] = ["read", "export"];
+        var arguments = new Dictionary<string, object?> { ["projectId"] = "p", ["outputPath"] = "/tmp/out.mp4" };
+        await WithClientAsync(failing.Environment(new StringWriter(), new StringWriter(), token: "t"), null, async (client, token) =>
+        {
+            var failed = await client.CallToolAsync("tinyclips_studio_export", arguments, new ProgressLog(), cancellationToken: token);
+            Assert.True(failed.IsError);
+            Assert.Equal("export_failed", (string?)Body(failed)["error"]!["code"]);
+            Assert.DoesNotContain(failing.Received, request => (string?)request["command"] == "studio.export.cancel");
+        });
+
+        await using var invalid = new FakeApp { ExportJobPolls = int.MaxValue };
+        invalid.Clients["t"] = ["read", "export"];
+        invalid.Replies["studio.export.status"] = JsonValue.Create("not a job")!;
+        await WithClientAsync(invalid.Environment(new StringWriter(), new StringWriter(), token: "t"), null, async (client, token) =>
+        {
+            var broken = await client.CallToolAsync("tinyclips_studio_export", arguments, new ProgressLog(), cancellationToken: token);
+            Assert.Equal("protocol", (string?)Body(broken)["error"]!["code"]);
+            Assert.Equal("studio.export.cancel", (string?)invalid.Received[^1]["command"]);
+        });
+
+        await using var app = new FakeApp { ExportJobPolls = int.MaxValue };
+        app.Clients["t"] = ["read", "export"];
+        await WithClientAsync(app.Environment(new StringWriter(), new StringWriter(), token: "t"), null, async (client, token) =>
+        {
+            using var call = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var updates = new ProgressLog();
+            var export = client.CallToolAsync("tinyclips_studio_export", arguments, updates, cancellationToken: call.Token).AsTask();
+            await updates.WaitForAsync(values => values.Count > 0, token);
+            call.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => export);
+            bool Cancelled()
+            {
+                lock (app.Received) return app.Received.Any(request => (string?)request["command"] == "studio.export.cancel");
+            }
+            while (!Cancelled()) await Task.Delay(10, token);
+        });
+    }
+
+    [Fact]
+    public async Task LongMediaCommandsSendHeartbeatsOnlyWhenProgressIsRequested()
+    {
+        await using var app = new FakeApp { BeforeReply = token => Task.Delay(100, token) };
+        app.Clients["t"] = ["edit"];
+        var env = new CliEnvironment
+        {
+            GetVariable = name => name switch
+            {
+                "TINYCLIPS_AUTOMATION_ENDPOINT" => app.Endpoint,
+                "TINYCLIPS_AGENT_CONFIG" => app.ConfigPath,
+                "TINYCLIPS_TOKEN" => "t",
+                _ => null,
+            },
+            Out = new StringWriter(),
+            Error = new StringWriter(),
+            ProgressInterval = TimeSpan.FromMilliseconds(20),
+        };
+        var arguments = new Dictionary<string, object?> { ["projectId"] = "p", ["expectedModifiedAt"] = "m", ["expectedRevision"] = "r" };
+        await WithClientAsync(env, null, async (client, token) =>
+        {
+            var updates = new ProgressLog();
+            var result = await client.CallToolAsync("tinyclips_studio_captions_generate", arguments, updates, cancellationToken: token);
+            Assert.False(result.IsError);
+            var values = await updates.WaitForAsync(values => values.Count > 0, token);
+            Assert.All(values, value => Assert.StartsWith("Waiting for Tiny Clips: ", value.Message));
+            Assert.Null(values[0].Total);
+        });
     }
 
     [Fact]
@@ -222,6 +567,8 @@ public class McpServerTests
 
     [Theory]
     [InlineData(null)]
+    [InlineData("2026-07-28")]
+    [InlineData("2025-11-25")]
     [InlineData("2025-06-18")]
     [InlineData("2025-03-26")]
     [InlineData("2024-11-05")]
@@ -235,7 +582,7 @@ public class McpServerTests
             Assert.Equal("tinyclips", client.ServerInfo!.Name);
             Assert.Contains("approve", client.ServerInstructions);
             var listed = await client.ListToolsAsync(new ListToolsRequestParams(), token);
-            Assert.Equal(Contract.Current.CommandsForPlatform(Contract.CurrentPlatform).Count() + 2, listed.Tools.Count);
+            Assert.Equal(Contract.Current.CommandsForPlatform(Contract.CurrentPlatform).Count() + 3, listed.Tools.Count);
             var screenshot = await client.CallToolAsync("tinyclips_capture_screenshot",
                 new Dictionary<string, object?> { ["mode"] = "screen" }, cancellationToken: token);
             Assert.False(screenshot.IsError);
@@ -350,6 +697,8 @@ public class McpServerTests
     [InlineData("2024-11-05", false)]
     [InlineData("2025-03-26", false)]
     [InlineData("2025-06-18", true)]
+    [InlineData("2025-11-25", true)]
+    [InlineData("2026-07-28", true)]
     [InlineData(null, true)]
     public async Task StructuredResultsPreserveTextAndLegacyScalars(string? protocol, bool structured)
     {
@@ -423,15 +772,41 @@ public class McpServerTests
         }
     }
 
+    private sealed class ProgressLog : IProgress<ProgressNotificationValue>
+    {
+        private readonly List<ProgressNotificationValue> _values = [];
+
+        public void Report(ProgressNotificationValue value)
+        {
+            lock (_values) _values.Add(value);
+        }
+
+        /// <summary>
+        /// The client handles notifications concurrently, so they can arrive out of order or, at the end of a call,
+        /// after the response (when they're dropped). Wait only for ones sent well before the response.
+        /// </summary>
+        public async Task<IReadOnlyList<ProgressNotificationValue>> WaitForAsync(
+            Func<IReadOnlyList<ProgressNotificationValue>, bool> condition, CancellationToken cancellationToken)
+        {
+            while (true)
+            {
+                ProgressNotificationValue[] values;
+                lock (_values) values = [.. _values];
+                if (condition(values)) return values;
+                await Task.Delay(10, cancellationToken);
+            }
+        }
+    }
+
     private static async Task WithClientAsync(
-        CliEnvironment environment, string? protocolVersion, Func<McpClient, CancellationToken, Task> action)
+        CliEnvironment environment, string? protocolVersion, Func<McpClient, CancellationToken, Task> action, McpSettings? settings = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(20));
         var input = new Pipe();
         var output = new Pipe();
         await using var transport = new StreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream(), "tinyclips-test");
-        var server = McpServer.Create(transport, environment);
+        var server = McpServer.Create(transport, environment, settings);
         var run = server.RunAsync(timeout.Token);
         try
         {

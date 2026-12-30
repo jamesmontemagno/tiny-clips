@@ -570,8 +570,8 @@ enum SettingsSearchCatalog {
                 localized(.agentControl, "AgentPrefControl", "AgentPrefAllow", "AgentPrefAllowDetail", keywords: ["mcp", "cli", "ai"]),
                 localized(.agentControl, "AgentPrefPaired", "AgentPrefPaired", "AgentPrefPairedDetail", keywords: ["revoke", "permissions", "pairing"]),
                 localized(.agentControl, "AgentPrefActivity", "AgentPrefAudit", "AgentPrefAuditDetail"),
-                localized(.agentControl, "AgentPrefGetStarted", "AgentPrefGetStarted", "AgentPrefGetStartedDetail", keywords: ["plugin", "install"]),
-                localized(.agentControl, "AgentPrefManual", "AgentPrefManual", "AgentPrefManualDetail", keywords: ["cli", "mcp", "endpoint"]),
+                localized(.agentControl, "AgentPrefGetStarted", "AgentPrefGetStarted", "AgentPrefGetStartedDetail", keywords: ["plugin", "install", "pair"]),
+                localized(.agentControl, "AgentPrefManual", "AgentPrefManual", "AgentPrefManualDetail", keywords: ["cli", "mcp", "endpoint", "toolsets", "tools"]),
             ]
         case .pro:
             return [

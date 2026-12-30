@@ -119,4 +119,29 @@ public class PluginTests
             Assert.InRange(description.Length, 1, 1024);
         }
     }
+
+    [Fact]
+    public void ToolEmbedsEverySkillFileWithAToolsetMapping()
+    {
+        var skillsRoot = Path.Combine(PluginRoot, "skills");
+        var onDisk = Directory.GetFiles(skillsRoot, "*", SearchOption.AllDirectories)
+            .ToDictionary(file => Path.GetRelativePath(skillsRoot, file).Replace('\\', '/'), File.ReadAllText);
+        var embedded = EmbeddedSkills.All
+            .SelectMany(skill => skill.Files.Select(file => (Path: $"{skill.Name}/{file.Path}", file.Text)))
+            .ToDictionary(file => file.Path, file => file.Text);
+        Assert.Equal(onDisk.Keys.Order(), embedded.Keys.Order());
+        Assert.All(onDisk, file => Assert.Equal(file.Value, embedded[file.Key]));
+        var toolsets = Contract.Current.Toolsets.Select(toolset => toolset.Id).ToHashSet();
+        Assert.All(EmbeddedSkills.All, skill => Assert.All(skill.Toolsets, toolset => Assert.Contains(toolset, toolsets)));
+        Assert.All(McpSettings.Presets, preset => Assert.All(preset.Value, toolset => Assert.Contains(toolset, toolsets)));
+        Assert.All(McpSettings.Presets.Keys, name => Assert.DoesNotContain(name, toolsets));
+        Assert.All(McpPrompts.All, prompt => Assert.Contains(prompt.Skill, EmbeddedSkills.SkillToolsets.Keys));
+    }
+
+    [Fact]
+    public void PluginConfigKeepsSkillsOffOverMcpBecauseThePluginInstallsThem()
+    {
+        var server = Read("mcp.json")["mcpServers"]!["tinyclips"]!.AsObject();
+        Assert.Equal("off", (string?)server["env"]?["TINYCLIPS_MCP_SKILLS"]);
+    }
 }

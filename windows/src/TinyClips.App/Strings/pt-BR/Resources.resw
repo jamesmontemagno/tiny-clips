@@ -160,7 +160,7 @@
     <value>Configuração do MCP</value>
   </data>
   <data name="AgentPrefMCPGlobal.Description" xml:space="preserve">
-    <value>Com a CLI instalada globalmente, o MCP pode usar tinyclips em command e ["mcp"] em args. As Skills de fluxo de trabalho estão incluídas no plugin, não nesta configuração manual.</value>
+    <value>Com a CLI instalada globalmente, o MCP pode usar tinyclips em command e ["mcp"] em args. As Skills de fluxo de trabalho estão incluídas no plugin, e este servidor também as oferece aos agentes compatíveis com Skills via MCP.</value>
   </data>
   <data name="AgentPrefMCPGlobal.Header" xml:space="preserve">
     <value>Usar a CLI global para o MCP</value>
@@ -170,6 +170,12 @@
   </data>
   <data name="AgentPrefMCPServer.Header" xml:space="preserve">
     <value>Configurar o servidor MCP</value>
+  </data>
+  <data name="AgentPrefMCPToolsets.Description" xml:space="preserve">
+    <value>Para dar menos ferramentas ao agente, adicione "--toolsets", "essentials" depois de "mcp" em args e reinicie a conexão MCP. Esse conjunto inclui capturas de tela, gravações, a Biblioteca e o editor de capturas. As permissões de pareamento continuam controlando o que o agente pode fazer.</value>
+  </data>
+  <data name="AgentPrefMCPToolsets.Header" xml:space="preserve">
+    <value>Usar menos ferramentas</value>
   </data>
   <data name="AgentPrefMethod.Description" xml:space="preserve">
     <value>As duas opções instalam o mesmo plugin. Use a opção para o seu agente, não é preciso usar as duas.</value>
@@ -200,6 +206,12 @@
   </data>
   <data name="AgentPrefPair.Header" xml:space="preserve">
     <value>Parear o agente</value>
+  </data>
+  <data name="AgentPrefPairFromAgent.Description" xml:space="preserve">
+    <value>Você também pode pedir ao agente que faça o pareamento. Ele solicita as permissões necessárias, e você as aprova no Tiny Clips.</value>
+  </data>
+  <data name="AgentPrefPairFromAgent.Header" xml:space="preserve">
+    <value>Fazer o pareamento pelo agente</value>
   </data>
   <data name="AgentPrefPairCommand.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Comando de pareamento</value>

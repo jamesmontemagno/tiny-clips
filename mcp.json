@@ -4,7 +4,8 @@
     "tinyclips": {
       "type": "stdio",
       "command": "dotnet",
-      "args": ["dnx", "TinyClips@3.0.0", "--verbosity", "quiet", "--yes", "--", "mcp"]
+      "args": ["dnx", "TinyClips@3.0.0", "--verbosity", "quiet", "--yes", "--", "mcp"],
+      "env": { "TINYCLIPS_MCP_SKILLS": "off" }
     }
   }
 }

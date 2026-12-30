@@ -160,7 +160,7 @@
     <value>MCP-Konfiguration</value>
   </data>
   <data name="AgentPrefMCPGlobal.Description" xml:space="preserve">
-    <value>Bei global installierter CLI kann MCP tinyclips für command und ["mcp"] für args verwenden. Workflow-Skills sind im Plug-in enthalten, nicht in dieser manuellen Konfiguration.</value>
+    <value>Bei global installierter CLI kann MCP tinyclips für command und ["mcp"] für args verwenden. Workflow-Skills sind im Plug-in enthalten. Dieser Server stellt sie außerdem Agenten bereit, die MCP-Skills unterstützen.</value>
   </data>
   <data name="AgentPrefMCPGlobal.Header" xml:space="preserve">
     <value>Globale CLI für MCP verwenden</value>
@@ -170,6 +170,12 @@
   </data>
   <data name="AgentPrefMCPServer.Header" xml:space="preserve">
     <value>MCP-Server konfigurieren</value>
+  </data>
+  <data name="AgentPrefMCPToolsets.Description" xml:space="preserve">
+    <value>Damit dein Agent weniger Tools erhält, füge "--toolsets", "essentials" nach "mcp" in args hinzu und starte die MCP-Verbindung neu. Diese Auswahl umfasst Bildschirmfotos, Aufnahmen, die Mediathek und den Bildschirmfoto-Editor. Was der Agent tun darf, bestimmen weiterhin die Kopplungsberechtigungen.</value>
+  </data>
+  <data name="AgentPrefMCPToolsets.Header" xml:space="preserve">
+    <value>Weniger Tools verwenden</value>
   </data>
   <data name="AgentPrefMethod.Description" xml:space="preserve">
     <value>Beide Optionen installieren dasselbe Plug-in. Verwende nur die Option für deinen Agenten, du brauchst nicht beide.</value>
@@ -200,6 +206,12 @@
   </data>
   <data name="AgentPrefPair.Header" xml:space="preserve">
     <value>Agenten koppeln</value>
+  </data>
+  <data name="AgentPrefPairFromAgent.Description" xml:space="preserve">
+    <value>Du kannst deinen Agenten auch bitten, sich zu koppeln. Er fordert die benötigten Berechtigungen an, und du bestätigst sie in Tiny Clips.</value>
+  </data>
+  <data name="AgentPrefPairFromAgent.Header" xml:space="preserve">
+    <value>Über deinen Agenten koppeln</value>
   </data>
   <data name="AgentPrefPairCommand.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Kopplungsbefehl</value>

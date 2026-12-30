@@ -11,7 +11,14 @@ internal sealed record CommandSpec(
     IReadOnlyList<string> AdditionalScopes,
     string Description,
     IReadOnlyDictionary<string, ParamSpec> Params,
-    IReadOnlyList<string> Platforms);
+    IReadOnlyList<string> Platforms)
+{
+    public string? Title { get; init; }
+    public string? Toolset { get; init; }
+    public bool Idempotent { get; init; }
+}
+
+internal sealed record ToolsetSpec(string Id, string Title, string Description);
 
 internal sealed class Contract
 {
@@ -24,6 +31,7 @@ internal sealed class Contract
     public required IReadOnlyList<string> SensitiveScopes { get; init; }
     public IReadOnlyList<string> RetiredScopes { get; init; } = [];
     public required IReadOnlyList<CommandSpec> Commands { get; init; }
+    public IReadOnlyList<ToolsetSpec> Toolsets { get; init; } = [];
     public IReadOnlyDictionary<string, JsonObject> ResultSchemas { get; init; } = new Dictionary<string, JsonObject>();
 
     public static string? CurrentPlatform =>
@@ -75,7 +83,12 @@ internal sealed class Contract
                 command["additionalScopes"]?.AsArray().Select(s => s!.GetValue<string>()).ToArray() ?? [],
                 command["description"]!.GetValue<string>(),
                 parameters,
-                command["platforms"]?.AsArray().Select(p => p!.GetValue<string>()).ToArray() ?? []);
+                command["platforms"]?.AsArray().Select(p => p!.GetValue<string>()).ToArray() ?? [])
+            {
+                Title = command["title"]?.GetValue<string>(),
+                Toolset = command["toolset"]?.GetValue<string>(),
+                Idempotent = command["idempotent"]?.GetValue<bool>() ?? false,
+            };
         }).ToArray();
 
         return new Contract
@@ -85,6 +98,8 @@ internal sealed class Contract
             SensitiveScopes = root["sensitiveScopes"]!.AsArray().Select(s => s!.GetValue<string>()).ToArray(),
             RetiredScopes = root["retiredScopes"]?.AsArray().Select(s => s!.GetValue<string>()).ToArray() ?? [],
             Commands = commands,
+            Toolsets = root["toolsets"]?.AsObject().Select(p => new ToolsetSpec(
+                p.Key, p.Value!["title"]!.GetValue<string>(), p.Value!["description"]!.GetValue<string>())).ToArray() ?? [],
             ResultSchemas = root["resultSchemas"]?.AsObject().ToDictionary(p => p.Key, p => p.Value!.AsObject())
                 ?? new Dictionary<string, JsonObject>(),
         };

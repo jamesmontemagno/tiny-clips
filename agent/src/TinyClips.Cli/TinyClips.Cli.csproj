@@ -25,9 +25,12 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="ModelContextProtocol.Core" Version="2.3.0" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Console" Version="10.0.14" />
+    <PackageReference Include="ModelContextProtocol" Version="2.5.0" />
+    <PackageReference Include="ModelContextProtocol.Extensions.Skills" Version="2.5.0" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Console" Version="11.0.1" />
     <EmbeddedResource Include="..\..\..\shared\automation\commands.json" LogicalName="TinyClips.Cli.commands.json" />
+    <EmbeddedResource Include="..\..\..\skills\**\*" LogicalName="TinyClips.Cli.skills/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\..\mac\TinyClips\Assets.xcassets\AppIcon.appiconset\icon_32x32@2x.png" LogicalName="TinyClips.Cli.icon.png" />
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
     <None Include=".mcp\server.json" Pack="true" PackagePath=".mcp" />
     <InternalsVisibleTo Include="TinyClips.Cli.Tests" />

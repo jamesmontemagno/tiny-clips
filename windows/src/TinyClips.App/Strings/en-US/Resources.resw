@@ -160,7 +160,7 @@
     <value>MCP configuration</value>
   </data>
   <data name="AgentPrefMCPGlobal.Description" xml:space="preserve">
-    <value>With the global CLI installed, MCP can use command tinyclips with args ["mcp"]. Workflow Skills are included with the plugin, not this manual configuration.</value>
+    <value>With the global CLI installed, MCP can use command tinyclips with args ["mcp"]. Workflow Skills come with the plugin, and this server also offers them to agents that support MCP Skills.</value>
   </data>
   <data name="AgentPrefMCPGlobal.Header" xml:space="preserve">
     <value>Use the global CLI for MCP</value>
@@ -170,6 +170,12 @@
   </data>
   <data name="AgentPrefMCPServer.Header" xml:space="preserve">
     <value>Configure the MCP server</value>
+  </data>
+  <data name="AgentPrefMCPToolsets.Description" xml:space="preserve">
+    <value>To give your agent fewer tools, add "--toolsets", "essentials" after "mcp" in args, then restart the MCP connection. That set covers screenshots, recordings, the Library, and the screenshot editor. Pairing permissions still control what the agent can do.</value>
+  </data>
+  <data name="AgentPrefMCPToolsets.Header" xml:space="preserve">
+    <value>Use fewer tools</value>
   </data>
   <data name="AgentPrefMethod.Description" xml:space="preserve">
     <value>Both options install the same plugin. Use the one for your agent; you do not need to use both.</value>
@@ -200,6 +206,12 @@
   </data>
   <data name="AgentPrefPair.Header" xml:space="preserve">
     <value>Pair the agent</value>
+  </data>
+  <data name="AgentPrefPairFromAgent.Description" xml:space="preserve">
+    <value>You can also ask your agent to pair. It requests the permissions it needs, and you approve them in Tiny Clips.</value>
+  </data>
+  <data name="AgentPrefPairFromAgent.Header" xml:space="preserve">
+    <value>Pair from your agent</value>
   </data>
   <data name="AgentPrefPairCommand.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Pair command</value>

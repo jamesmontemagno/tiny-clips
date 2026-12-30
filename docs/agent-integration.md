@@ -43,7 +43,7 @@ For scripts and terminal use, optionally install the standalone CLI with `dotnet
 
 ### Connect an MCP-capable agent
 
-**Registry alternative.** If your client supports installing local NuGet servers from the official MCP Registry, look for `io.github.jamesmontemagno/tinyclips` after a Registry-enabled stable release. You'll still need the .NET 10 SDK and Tiny Clips running locally on macOS or Windows with Agent Control enabled. Pair as above using the same OS account as your client. The listing doesn't install the desktop app or bundle Skills; use the Agent Plugin for Skills.
+**Registry alternative.** If your client supports installing local NuGet servers from the official MCP Registry, look for `io.github.jamesmontemagno/tinyclips` after a Registry-enabled stable release. You'll still need the .NET 10 SDK and Tiny Clips running locally on macOS or Windows with Agent Control enabled. Pair as above using the same OS account as your client. The listing doesn't install the desktop app. Its server offers the workflow Skills to clients that support [MCP Skills](#mcp-prompts-and-skills); for other clients, use the Agent Plugin for Skills.
 
 **Manual alternative.** If you haven't installed the plugin or the Registry listing, install the .NET 10 SDK and pair as above, then add a **local stdio** server to your agent's MCP settings:
 
@@ -70,6 +70,43 @@ The MCP process must run as the same OS account and environment used for pairing
 
 The server uses the official [MCP C# SDK](https://github.com/modelcontextprotocol/csharp-sdk) for protocol handling. Tiny Clips still enforces pairing, scopes, and sensitive-action approvals in the app; using the SDK does not grant additional access.
 
+### Choose MCP toolsets
+
+By default `tinyclips mcp` lists every tool for your platform, 92 on Windows. The names, descriptions, and input schemas an agent sees take about 20K tokens of its context. To give the agent a smaller, focused list, choose toolsets when the server starts, with `--toolsets` or the `TINYCLIPS_MCP_TOOLSETS` environment variable:
+
+| Toolset | Tools |
+|---|---|
+| `core` | App status and windows, settings, macOS notification permissions, and capture targets. Always enabled. |
+| `capture` | Screenshots, OCR, and scrolling captures. |
+| `record` | Video and GIF recordings: start, pause, restart, stop, discard, and status. |
+| `library` | Find, preview, reveal, copy, export, and delete saved captures. |
+| `editor` | Annotate screenshots, trim videos and GIFs, save frames, and manage screenshot editors. |
+| `styles` | Saved screenshot and Studio styles. |
+| `studio` | Studio projects: timeline, recording, overlays, audio, captions, highlights, zooms, and exports. |
+| `studio-plan` | Studio recording plans, takes, and plan templates. |
+
+Pass a comma-separated list, `essentials`, or `all` (the default). `essentials` is `capture`, `record`, `library`, and `editor`: 33 tools in about 5K tokens, for agents that take and share captures but don't edit Studio projects. You can combine it, as in `essentials,studio`. For example, add `"--toolsets", "essentials"` after `"mcp"` in `args`, or set `"env": { "TINYCLIPS_MCP_TOOLSETS": "capture,library" }`. With only `capture`, the server lists 14 tools in about 1.5K tokens. `tinyclips_status`, `tinyclips_doctor`, and `tinyclips_pair` are always listed. `studio` and `studio-plan` also list `recording.stop` and `recording.status` from `record`, because they stop and check a Studio take.
+
+Add `--read-only` (or set `TINYCLIPS_MCP_READ_ONLY` to `on`) to list only tools that don't change Tiny Clips or your files: the `read` commands and `library.preview`. Read-only mode also hides `tinyclips_pair` and the prompts that change things.
+
+The choice is fixed for the server process, as MCP expects; restart the MCP connection to change it. A tool that isn't listed returns the same protocol error as an unknown tool. Toolsets and read-only mode only change what the agent sees; they don't grant or remove access. Pairing scopes still decide what the app allows, so to enforce read-only access, pair with only `read`.
+
+### Pair from an MCP client
+
+`tinyclips_pair` asks Tiny Clips for the scopes the agent passes, such as `{"scopes":["read","capture"]}`, and waits while you approve or decline the request in the app. It then saves the token to the same pairing config as `tinyclips pair`, replacing any saved pairing, and never returns the token. The approval shows the MCP client's name, or the agent's optional `clientName`, shortened to 100 characters. Because it replaces the saved pairing, the tool is marked destructive, so clients usually ask before calling it. It returns `invalid_config` when the server has `TINYCLIPS_TOKEN` set, because that token overrides any saved pairing, including one from `tinyclips pair`. To pair, replace or remove the token in the server's configuration, then restart the MCP connection. Read-only mode hides it.
+
+### MCP prompts and Skills
+
+The server offers prompts that start a workflow with its Skill attached: `setup`, `screenshot`, `record-demo`, `find-capture`, and `polish-studio-project`. Clients that support MCP prompts usually show them as slash commands. A prompt is listed only when its toolset is enabled; read-only mode keeps `setup` and `find-capture`.
+
+For clients that support the MCP Skills extension (`io.modelcontextprotocol/skills`), the server also serves the [workflow Skills](#add-workflow-skills) as `skill://<name>/SKILL.md` resources, with their reference files, and names them in its instructions. It serves only the Skills for enabled toolsets. The Agent Plugin installs the same Skills as files, so its `mcp.json` sets `TINYCLIPS_MCP_SKILLS` to `off`. Use `--skills off` or that variable to turn them off elsewhere. The C# SDK marks its Skills support experimental.
+
+### MCP progress and tool details
+
+When a client asks for progress on a tool call, long media commands (the ones with the [two-hour deadline](#transport)) report progress every 10 seconds while the app works, so the client knows the call is still running. `tinyclips_studio_export` goes further: if the app supports [export jobs](#studio-projects) and the token has `read`, it runs the export as a job and reports progress from 0 to 1. Cancelling the call cancels the job, and no file is left. Without a progress request, or with an older app, the export runs as one request as before.
+
+Every tool has a display `title`. Tool annotations mark `readOnlyHint` for the `read` commands and `library.preview`, `destructiveHint` for commands that ask you to approve them in Tiny Clips (and for `tinyclips_pair`), and `idempotentHint` for commands that have no further effect when repeated. All tools set `openWorldHint` to `false`, because they act only on this computer. The server also reports its title, description, website, and icon.
+
 ### Install the Agent Plugin
 
 For **VS Code**, run **Chat: Install Plugin from Source** and enter:
@@ -93,7 +130,7 @@ The plugin adds the `tinyclips` MCP server (launched with `dotnet dnx`) and all 
 
 ### Add workflow Skills
 
-The [`skills/`](../skills) folder contains `tinyclips-setup`, `tinyclips-capture`, `tinyclips-record-demo`, `tinyclips-library`, and `tinyclips-studio`. Copy the relevant Skill folders (including `SKILL.md` and any `references/` directory) into the directory supported by your agent, such as a repository's `.github/skills/` or `~/.claude/skills/` for Claude Code. Follow your client's Skill discovery rules. Skills supply workflow guidance; they do not install the CLI, configure MCP, or approve access.
+The [`skills/`](../skills) folder contains `tinyclips-setup`, `tinyclips-capture`, `tinyclips-record-demo`, `tinyclips-library`, and `tinyclips-studio`. Copy the relevant Skill folders (including `SKILL.md` and any `references/` directory) into the directory supported by your agent, such as a repository's `.github/skills/` or `~/.claude/skills/` for Claude Code. Follow your client's Skill discovery rules. Skills supply workflow guidance; they do not install the CLI, configure MCP, or approve access. Clients that support MCP Skills get them from the MCP server instead; see [MCP prompts and Skills](#mcp-prompts-and-skills).
 
 ## Prompts to try
 
@@ -225,7 +262,7 @@ does not start that feature or change its settings.
 ## Security model
 
 1. **Off by default.** Turn on **Settings → Agent control → Allow agents to control Tiny Clips**. The local listener exists only while enabled; when off, clients cannot connect.
-2. **Pairing.** A client calls `session.pair` with a name and the scopes it wants. The app shows an approval prompt listing every scope, with the requested ones pre-checked; you choose the scopes actually granted (at least one). If you approve, the client receives a token once (`session.pairStatus`), and `scopes` reports what you granted, which can differ from the request. The app stores only a SHA-256 hash of the token. Change a client's scopes or revoke it any time in Settings; scope changes keep the token and take effect on the next request, and a sensitive action approved after its scope was removed still fails with `missing_scope`.
+2. **Pairing.** A client calls `session.pair` with a name and the scopes it wants; `tinyclips pair` and the MCP `tinyclips_pair` tool both do this. The app shows an approval prompt listing every scope, with the requested ones pre-checked; you choose the scopes actually granted (at least one). If you approve, the client receives a token once (`session.pairStatus`), and `scopes` reports what you granted, which can differ from the request. The app stores only a SHA-256 hash of the token. Change a client's scopes or revoke it any time in Settings; scope changes keep the token and take effect on the next request, and a sensitive action approved after its scope was removed still fails with `missing_scope`.
 3. **Scopes.** `read`, `capture`, `record`, `edit`, `export`, `settings` run unattended once granted. Capture targets, regions, OCR, annotations, video/GIF recording, and scrolling captures use structured commands; they do not depend on a human-operated picker or simulated mouse input.
 4. **Sensitive scopes.** `delete` and `discard` (discarding or restarting a recording, discarding unsaved work) always show an in-app approval prompt, even when granted. No answer within 120 seconds returns `approval_denied`. A pending sensitive-action approval is dismissed when its client disconnects. The former `upload` scope and `library.upload` command were removed with in-app uploading; pairing requests from older clients that include `upload` pair without it, and `library.export` copies a capture into a configured capture folder instead.
 5. **No bypasses.** OS permissions (Screen Recording, Microphone, Camera) and platform-specific feature availability still apply. Commands return `permission_required` when an OS permission is missing.
@@ -291,7 +328,7 @@ Turn on Agent Control in the nightly's own **Settings → Agent Control** first.
 
 `tinyclips doctor [--command <contract-command>]` / `tinyclips_doctor` reports CLI/app versions, effective endpoint/config/token **sources** (not credentials or raw config), reachability, command differences and required scopes. It only probes hello and read-scoped `app.status`. Current grants and OS permissions remain `unknown`; saved pairing scopes are not current authorization. With a non-read command selected, missing read scope alone does not block readiness. No selected command is executed. Exit 0 means these advisory checks passed, 1 means invalid arguments, and 2 means an explicit readiness blocker. Malformed configs/handshakes are errors, never fabricated support. An absent endpoint cannot distinguish a closed app from disabled Agent Control.
 
-MCP tools remain stable for the local platform regardless of app readiness. From protocol 2025-06-18 onward, the server adds `structuredContent` alongside existing JSON text. Object results are unchanged; scalar/array results are wrapped as `{"result":...}` only in structured content. Legacy protocols omit structured results and output schemas. Precise schemas cover hello, diagnostics, app status, targets, screenshot capture, recording status and Library commands; other commands remain without output schemas. Schemas accommodate `{error:{code,message}}` tool failures (`isError: true`). Unknown tool names remain protocol errors.
+MCP tools remain stable for the local platform and the server's launch options regardless of app readiness. From protocol 2025-06-18 onward, the server adds `structuredContent` alongside existing JSON text. Object results are unchanged; scalar/array results are wrapped as `{"result":...}` only in structured content. Legacy protocols omit structured results and output schemas. Precise schemas cover hello, diagnostics, app status, targets, screenshot capture, recording status and Library commands; other commands remain without output schemas. Schemas accommodate `{error:{code,message}}` tool failures (`isError: true`). Unknown tool names remain protocol errors.
 
 ### Library queries and saved screenshot previews
 

@@ -10,9 +10,18 @@ internal sealed class CliEnvironment
     public TextWriter Error { get; init; } = Console.Error;
     public bool IsWindows { get; init; } = OperatingSystem.IsWindows();
     public TimeSpan PollInterval { get; init; } = TimeSpan.FromSeconds(1);
+    public TimeSpan ProgressInterval { get; init; } = TimeSpan.FromSeconds(10);
     public TimeSpan PairTimeout { get; init; } = TimeSpan.FromSeconds(130);
     public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(150);
     public TimeSpan MediaRequestTimeout { get; init; } = TimeSpan.FromHours(2);
+
+    // A first clip edit can also copy the legacy project's external original, and an overlay
+    // video can be up to 2 GB. So can the first highlight of a single recording.
+    public static bool IsMediaCommand(string command) =>
+        command is "studio.export" or "studio.export.audio" or "studio.export.frame" or "studio.project.saveCopy" or "editor.trim" or "studio.captions.generate"
+            or "studio.timeline.import" or "studio.timeline.insert" or "studio.timeline.split" or "studio.timeline.trim"
+            or "studio.timeline.audio" or "studio.plan.create" or "studio.plan.segment.import"
+            or "studio.annotation.media.add" or "studio.highlight.set" or "studio.highlight.export";
 
     public TimeSpan RequestTimeoutFor(string command)
     {
@@ -29,13 +38,7 @@ internal sealed class CliEnvironment
             return seconds == 0 ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(seconds);
         }
 
-        // A first clip edit can also copy the legacy project's external original, and an overlay
-        // video can be up to 2 GB. So can the first highlight of a single recording.
-        return command is "studio.export" or "studio.export.audio" or "studio.export.frame" or "studio.project.saveCopy" or "editor.trim" or "studio.captions.generate"
-            or "studio.timeline.import" or "studio.timeline.insert" or "studio.timeline.split" or "studio.timeline.trim"
-            or "studio.timeline.audio" or "studio.plan.create" or "studio.plan.segment.import"
-            or "studio.annotation.media.add" or "studio.highlight.set" or "studio.highlight.export"
-            ? MediaRequestTimeout : RequestTimeout;
+        return IsMediaCommand(command) ? MediaRequestTimeout : RequestTimeout;
     }
 
     public string Home =>

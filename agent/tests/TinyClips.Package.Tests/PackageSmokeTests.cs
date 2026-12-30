@@ -234,8 +234,13 @@ public class PackageSmokeTests
                 Assert.Equal(PackageVersion, client.ServerInfo!.Version);
                 if (protocolVersion is not null) Assert.Equal(protocolVersion, client.NegotiatedProtocolVersion);
                 var listed = await client.ListToolsAsync(new ListToolsRequestParams(), cancellationToken);
-                Assert.Equal(expectedCommands.Length + 2, listed.Tools.Count);
+                Assert.Equal(expectedCommands.Length + 3, listed.Tools.Count);
                 Assert.Contains(listed.Tools, t => t.Name == "tinyclips_status");
+                Assert.Contains(listed.Tools, t => t.Name == "tinyclips_pair");
+                Assert.StartsWith("data:image/png;base64,", Assert.Single(client.ServerInfo.Icons!).Source);
+                Assert.Contains("skill://tinyclips-studio/SKILL.md", client.ServerInstructions);
+                var skill = await client.ReadResourceAsync("skill://tinyclips-studio/references/workflows.md", cancellationToken: cancellationToken);
+                Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<TextResourceContents>(Assert.Single(skill.Contents)).Text));
                 var captured = await client.CallToolAsync("tinyclips_capture_screenshot",
                     new Dictionary<string, object?> { ["mode"] = "screen" }, cancellationToken: cancellationToken);
                 Assert.False(captured.IsError);

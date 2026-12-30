@@ -13,7 +13,29 @@
       "transport": { "type": "stdio" },
       "runtimeHint": "dnx",
       "runtimeArguments": [ { "type": "named", "name": "--verbosity", "value": "quiet" } ],
-      "packageArguments": [ { "type": "positional", "value": "mcp" } ]
+      "packageArguments": [ { "type": "positional", "value": "mcp" } ],
+      "environmentVariables": [
+        {
+          "name": "TINYCLIPS_MCP_TOOLSETS",
+          "description": "Comma-separated toolsets to expose: core, capture, record, library, editor, styles, studio, studio-plan, all, or essentials (capture, record, library, and editor). Core is always on.",
+          "isRequired": false,
+          "default": "all"
+        },
+        {
+          "name": "TINYCLIPS_MCP_READ_ONLY",
+          "description": "Set to on to list only tools that don't change Tiny Clips or your files.",
+          "isRequired": false,
+          "default": "off",
+          "choices": ["on", "off"]
+        },
+        {
+          "name": "TINYCLIPS_MCP_SKILLS",
+          "description": "Set to off to stop serving the Tiny Clips workflow Skills over MCP.",
+          "isRequired": false,
+          "default": "on",
+          "choices": ["on", "off"]
+        }
+      ]
     }
   ],
   "repository": { "url": "https://github.com/jamesmontemagno/tiny-clips", "source": "github" }
