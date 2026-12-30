@@ -215,7 +215,9 @@
                 <controls:SettingsExpander.Items>
                     <controls:SettingsCard
                         x:Name="AgentPrefMethod"
-                        x:Uid="AgentPrefMethod">
+                        x:Uid="AgentPrefMethod"
+                        ContentAlignment="Vertical"
+                        HorizontalContentAlignment="Stretch">
                         <StackPanel Spacing="8">
                             <StackPanel Spacing="4">
                                 <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="VS Code" />
@@ -233,6 +235,8 @@
                     <controls:SettingsCard
                         x:Name="AgentPrefPair"
                         x:Uid="AgentPrefPair"
+                        ContentAlignment="Vertical"
+                        HorizontalContentAlignment="Stretch"
                         Description="{x:Bind ViewModel.PairInstructions}">
                         <StackPanel Spacing="8">
                             <TextBlock x:Uid="AgentPrefPairCommand" FontFamily="Consolas" IsTextSelectionEnabled="True" Text="{x:Bind ViewModel.PairCommand}" TextWrapping="Wrap" />
@@ -244,7 +248,9 @@
                         x:Uid="AgentPrefPairFromAgent" />
                     <controls:SettingsCard
                         x:Name="AgentPrefVerify"
-                        x:Uid="AgentPrefVerify">
+                        x:Uid="AgentPrefVerify"
+                        ContentAlignment="Vertical"
+                        HorizontalContentAlignment="Stretch">
                         <StackPanel Spacing="8">
                             <TextBlock x:Uid="AgentPrefStatusCommand" FontFamily="Consolas" IsTextSelectionEnabled="True" Text="{x:Bind ViewModel.StatusCommand}" TextWrapping="Wrap" />
                             <Button x:Uid="AgentPrefCopyStatus" Click="OnCopySetupText" Tag="{x:Bind ViewModel.StatusCommand}" />
@@ -265,7 +271,9 @@
                 <controls:SettingsExpander.Items>
                     <controls:SettingsCard
                         x:Name="AgentPrefDnx"
-                        x:Uid="AgentPrefDnx">
+                        x:Uid="AgentPrefDnx"
+                        ContentAlignment="Vertical"
+                        HorizontalContentAlignment="Stretch">
                         <StackPanel Spacing="8">
                             <TextBlock x:Uid="AgentPrefDnxPair" FontFamily="Consolas" IsTextSelectionEnabled="True" Text="{x:Bind ViewModel.PairCommand}" TextWrapping="Wrap" />
                             <Button x:Uid="AgentPrefCopyDnxPair" Click="OnCopySetupText" Tag="{x:Bind ViewModel.PairCommand}" />
@@ -275,7 +283,9 @@
                     </controls:SettingsCard>
                     <controls:SettingsCard
                         x:Name="AgentPrefGlobal"
-                        x:Uid="AgentPrefGlobal">
+                        x:Uid="AgentPrefGlobal"
+                        ContentAlignment="Vertical"
+                        HorizontalContentAlignment="Stretch">
                         <StackPanel Spacing="8">
                             <TextBlock x:Uid="AgentPrefInstallCommand" FontFamily="Consolas" IsTextSelectionEnabled="True" Text="{x:Bind ViewModel.InstallCommand}" TextWrapping="Wrap" />
                             <Button x:Uid="AgentPrefCopyInstall" Click="OnCopySetupText" Tag="{x:Bind ViewModel.InstallCommand}" />
@@ -294,8 +304,10 @@
                 <controls:SettingsExpander.Items>
                     <controls:SettingsCard
                         x:Name="AgentPrefMCPServer"
-                        x:Uid="AgentPrefMCPServer">
-                        <StackPanel MaxWidth="360" Spacing="8">
+                        x:Uid="AgentPrefMCPServer"
+                        ContentAlignment="Vertical"
+                        HorizontalContentAlignment="Stretch">
+                        <StackPanel Spacing="8">
                             <TextBlock x:Uid="AgentPrefMCPConfig" FontFamily="Consolas" IsTextSelectionEnabled="True" Text="{x:Bind ViewModel.McpConfiguration}" TextWrapping="Wrap" />
                             <Button x:Uid="AgentPrefCopyMCP" Click="OnCopySetupText" Tag="{x:Bind ViewModel.McpConfiguration}" />
                         </StackPanel>

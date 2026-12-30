@@ -468,7 +468,7 @@ private struct AgentCommand: View {
                 .font(isCode ? .callout.monospaced() : .callout)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             AgentCopyButton(value: value, label: label)
         }
         .padding(.leading, 10)

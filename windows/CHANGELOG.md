@@ -23,6 +23,7 @@ own `CHANGELOG.md` at the repository root.
 - Recording controls stay where you drag them. Video, GIF, and Studio screen recordings reuse the spot when you restart or start a new take, and camera-only takes remember their own spot. The spot lasts until you quit Tiny Clips. Without a drag, the controls open in their usual place. After a resolution, scaling, or taskbar change, or after displays are rearranged, the controls go back to the same place on their display and stay fully visible. If that display is disconnected, they use their usual place. They also refit when displays change during a recording, stay out of the capture, and still make room for the teleprompter. (#878)
 
 ### Fixed
+- Agent Control setup commands wrap below their instructions so long commands no longer squeeze the text on the left.
 - Studio blur and pixelate redactions no longer flicker or show ghost annotations during zooms.
 - Capture pickers and trimmers now open in every supported language. Studio's Esc confirmation uses the selected interface language.
 - The capture picker and recording setup panels resize when dragged between monitors with different scaling, so their controls aren't cut off.

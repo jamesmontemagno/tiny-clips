@@ -20,6 +20,9 @@ All notable changes to this project will be documented in this file.
 - The Studio Highlights lane starts hidden. Use the highlighter button in the top toolbar to show or hide it without changing your highlights.
 - **Agent Control setup:** Settings now explains that you can ask your agent to pair and approve its request in Tiny Clips, and that manual MCP setups can add `"--toolsets", "essentials"` to give the agent fewer tools. The manual MCP step no longer says workflow Skills need the plugin, because the MCP server now offers them to agents that support MCP Skills. These notes describe the next Agent release.
 
+### Fixed
+- Long Agent Control setup commands wrap within Settings and the Guide without changing the copied command.
+
 ## v3.0.0.0-mac - 2026-12-27
 
 Try the new editors with the [Tiny Clips 3 Mac walkthrough](docs/tinyclips3-macos-testing.md).
