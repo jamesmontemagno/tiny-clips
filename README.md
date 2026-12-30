@@ -258,6 +258,11 @@ with **Shift** to snap to 15° increments. In the inspector, adjust **Image opac
 round the corners. Turn on **Drop shadow** to adjust blur, shadow opacity and offsets.
 Image opacity fades the image and shadow together.
 
+On macOS, focus the image on the canvas. **Return** selects the next image and
+**Shift+Return** selects the previous one. Use the arrow keys to move or **Option**
+with the arrows to resize. Hold **Shift** for 10-pixel steps. VoiceOver offers the
+same selection, movement and sizing actions.
+
 ## Screenshot Styles
 
 Create, edit, rename and delete styles in **Settings → Styles → Screenshot**. From a screenshot,

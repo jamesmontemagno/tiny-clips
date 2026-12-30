@@ -184521,6 +184521,124 @@
         }
       }
     },
+    "ShotImageKeyboardHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Return selects the next image, Shift-Return the previous one. Arrow keys move the image. Hold Option to resize and Shift for 10-pixel steps."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retorno selecciona la imagen siguiente y Mayús-Retorno, la anterior. Usa las flechas para mover la imagen. Mantén pulsada Opción para cambiar su tamaño y Mayús para usar incrementos de 10 píxeles."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retour sélectionne l’image suivante, Maj-Retour la précédente. Utilisez les flèches pour déplacer l’image. Maintenez Option pour la redimensionner et Maj pour procéder par pas de 10 pixels."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit der Eingabetaste das nächste Bild auswählen, mit Umschalt-Eingabe das vorherige. Mit den Pfeiltasten das Bild verschieben. Die Wahltaste zum Ändern der Größe gedrückt halten, die Umschalttaste für Schritte von 10 Pixeln."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Return seleciona a próxima imagem e Shift-Return, a anterior. Use as setas para mover a imagem. Mantenha Option pressionada para redimensionar e Shift para usar incrementos de 10 pixels."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Premi Invio per selezionare l’immagine successiva o Maiuscole-Invio per la precedente. Usa le frecce per spostare l’immagine. Tieni premuto Opzione per ridimensionarla o Maiuscole per procedere a incrementi di 10 pixel."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Return キーで次の画像、Shift＋Return キーで前の画像を選択します。矢印キーで画像を移動します。Option キーを押しながらサイズを変更し、Shift キーを押しながら 10 ピクセル単位で調整できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按回车键选择下一张图像，按 Shift 和回车键选择上一张。用方向键移动图像。按住 Option 键调整大小，按住 Shift 键每次调整 10 像素。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Return 키로 다음 이미지를, Shift-Return 키로 이전 이미지를 선택합니다. 화살표 키로 이미지를 이동합니다. Option 키를 누른 채로 크기를 조절하고 Shift 키를 누른 채로 10픽셀씩 조절합니다."
+          }
+        }
+      }
+    },
+    "ShotImageNext": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select next image"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seleccionar la imagen siguiente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sélectionner l’image suivante"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nächstes Bild auswählen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selecionar a próxima imagem"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seleziona immagine successiva"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次の画像を選択"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择下一张图像"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다음 이미지 선택"
+          }
+        }
+      }
+    },
     "ShotImageOffsetX": {
       "extractionState": "manual",
       "localizations": {
@@ -184694,6 +184812,124 @@
           "stringUnit": {
             "state": "translated",
             "value": "이미지 불투명도"
+          }
+        }
+      }
+    },
+    "ShotImagePosition": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Image %1$ld of %2$ld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imagen %1$ld de %2$ld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Image %1$ld sur %2$ld"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bild %1$ld von %2$ld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imagem %1$ld de %2$ld"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Immagine %1$ld di %2$ld"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像 %2$ld 枚中 %1$ld 枚目"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共 %2$ld 张图像，第 %1$ld 张"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "전체 이미지 %2$ld개 중 %1$ld번째"
+          }
+        }
+      }
+    },
+    "ShotImagePrevious": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select previous image"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seleccionar la imagen anterior"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sélectionner l’image précédente"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorheriges Bild auswählen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selecionar a imagem anterior"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seleziona immagine precedente"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前の画像を選択"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择上一张图像"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이전 이미지 선택"
           }
         }
       }

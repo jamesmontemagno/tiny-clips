@@ -42,6 +42,65 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testImageKeyboardEditsUseSourcePixelsAndPreserveRotationAndSelectionOnUndo() throws {
+        let (editor, cleanup) = try makeEditor(width: 512, height: 256)
+        defer { cleanup() }
+        let pixels = try ScreenshotReplacement.decode(editor.sourceURL).image
+        editor.placeImageAnnotation(pixels)
+        editor.updateSelectedAnnotationRotationDegrees(45)
+        editor.adjustSelectedImage(x: -10, y: 1)
+        let moved = editor.annotations[0]
+        XCTAssertEqual(moved.rect.midX * 512, 246)
+        XCTAssertEqual(moved.rect.midY * 256, 129)
+        editor.adjustSelectedImage(width: 10, height: -1)
+        let resized = editor.annotations[0]
+        XCTAssertEqual(resized.rect.width * 512, 266)
+        XCTAssertEqual(resized.rect.height * 256, 127)
+        XCTAssertEqual(resized.rect.midX, moved.rect.midX)
+        XCTAssertEqual(resized.rect.midY, moved.rect.midY)
+        XCTAssertEqual(resized.rotation, .pi / 4, accuracy: 0.0001)
+        XCTAssertTrue(resized.imagePixels === pixels)
+        editor.undo()
+        XCTAssertEqual(editor.annotations[0].rect, moved.rect)
+        XCTAssertEqual(editor.editableSelectionIndex, 0)
+        editor.redo()
+        XCTAssertEqual(editor.annotations[0].rect, resized.rect)
+        editor.adjustSelectedImage(width: -400)
+        editor.adjustSelectedImage(width: -1)
+        XCTAssertEqual(editor.annotations[0].rect.width * 512, 1)
+        editor.undo()
+        XCTAssertEqual(editor.annotations[0].rect, resized.rect)
+    }
+
+    @MainActor
+    func testImageKeyboardSelectionSkipsOtherMarksAndCroppedOutImages() throws {
+        let (editor, cleanup) = try makeEditor(width: 512, height: 256)
+        defer { cleanup() }
+        let pixels = try ScreenshotReplacement.decode(editor.sourceURL).image
+        editor.placeImageAnnotation(pixels)
+        editor.annotations[0].rect = CGRect(x: 0, y: 0, width: 0.1, height: 0.1)
+        editor.placeImageAnnotation(pixels)
+        editor.selectedTool = .magnify
+        XCTAssertTrue(editor.placeLensAtCenter())
+        editor.placeImageAnnotation(pixels)
+        let frame = CGRect(x: 128, y: 64, width: 256, height: 128)
+        XCTAssertTrue(applyCrop(editor, to: frame, sourceSize: editor.imagePixelSize))
+        XCTAssertTrue(editor.canSelectImageFromCanvas)
+        XCTAssertTrue(editor.cycleSelection(of: .image))
+        XCTAssertEqual(editor.editableSelectionIndex, 1)
+        XCTAssertTrue(editor.cycleSelection(of: .image, backwards: true))
+        XCTAssertEqual(editor.editableSelectionIndex, 3)
+        editor.adjustSelectedImage(x: -512)
+        XCTAssertEqual(editor.annotations[3].rect.midX * 512, frame.minX)
+        XCTAssertTrue(editor.clearAnnotationSelection())
+        XCTAssertTrue(editor.cycleSelection(of: .image, backwards: true))
+        XCTAssertEqual(editor.editableSelectionIndex, 3)
+        editor.selectedTool = .crop
+        XCTAssertFalse(editor.canSelectImageFromCanvas)
+        XCTAssertFalse(editor.cycleSelection(of: .image))
+    }
+
+    @MainActor
     func testImageRotatedCornersStayAnchoredAndShiftUsesOriginalPixelsMidDrag() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }

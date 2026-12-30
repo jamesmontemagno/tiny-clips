@@ -10,6 +10,25 @@ namespace TinyClips.App.Tests;
 
 public sealed class ScreenshotReplacementRenderTests
 {
+    [Fact]
+    public void ImageUploadsAreSharedOnlyWithinOneRenderAndBySourceIdentity()
+    {
+        var pixels = new ScreenshotBackgroundPixels([0, 0, 255, 255], 1, 1);
+        var mark = new ScreenshotAnnotation { Tool = EditTool.Image, ImagePixels = pixels }.CaptureSnapshot();
+        var device = CanvasDevice.GetSharedDevice();
+        using var otherRender = new EditorController.ImageBitmapCache(device);
+        CanvasBitmap shared;
+        using (var render = new EditorController.ImageBitmapCache(device))
+        {
+            shared = render.Get(mark);
+            Assert.Same(shared, render.Get(mark with { Rotation = 90, Bounds = new Rect(5, 6, 10, 20) }));
+            Assert.NotSame(shared, render.Get(mark with { ImagePixels = pixels with { } }));
+            Assert.NotSame(shared, otherRender.Get(mark));
+        }
+        Assert.Throws<ObjectDisposedException>(() => shared.GetPixelBytes());
+        Assert.Equal(pixels.BgraPixels, otherRender.Get(mark).GetPixelBytes());
+    }
+
     [Theory]
     [InlineData(0, 1)]
     [InlineData(24, 2)]

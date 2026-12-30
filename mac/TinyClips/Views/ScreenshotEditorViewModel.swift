@@ -1074,6 +1074,37 @@ class ScreenshotEditorViewModel: ObservableObject {
         }
     }
 
+    var canSelectImageFromCanvas: Bool {
+        (selectedTool == .move || selectedTool == .image) && !isEditingText
+            && annotations.contains { $0.tool == .image && !isAnnotationHidden($0) }
+    }
+
+    func adjustSelectedImage(x: CGFloat = 0, y: CGFloat = 0, width: CGFloat = 0, height: CGFloat = 0) {
+        guard canvasDrag == nil, let index = selectedIndex(using: { $0 == .image }),
+              let frame = visiblePixelRect else { return }
+        let size = imagePixelSize
+        let reach = appliedCropPixelRect == nil ? scaledRect(annotationReach, imageSize: size, origin: .zero) : frame
+        let rect = scaledRect(annotations[index].rect, imageSize: size, origin: .zero)
+        // Resize around the center so a rotated image stays in place. A partially cropped
+        // image can move back into the frame without snapping its center to the crop edge.
+        func adjust(_ value: CGFloat, by delta: CGFloat, min lower: CGFloat, max upper: CGFloat) -> CGFloat {
+            if delta < 0 { return max(min(value, lower), value + delta) }
+            return min(max(value, upper), value + delta)
+        }
+        let centerX = adjust(rect.midX, by: x, min: reach.minX, max: reach.maxX)
+        let centerY = adjust(rect.midY, by: y, min: reach.minY, max: reach.maxY)
+        let w = adjust(rect.width, by: width, min: 1, max: reach.width)
+        let h = adjust(rect.height, by: height, min: 1, max: reach.height)
+        guard centerX != rect.midX || centerY != rect.midY || w != rect.width || h != rect.height else { return }
+        let updated = CGRect(x: centerX - w / 2, y: centerY - h / 2, width: w, height: h)
+        var image = annotations[index]
+        image.rect = Self.normalizedRect(updated, in: size)
+        guard !isAnnotationHidden(image) else { return }
+        recordHistory()
+        annotations[index] = image
+        markDirty()
+    }
+
     private var selectedLensIndex: Int? {
         selectedIndex(using: { $0 == .magnify })
     }
@@ -1115,14 +1146,23 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     @discardableResult
     func cycleLensSelection(backwards: Bool = false) -> Bool {
-        guard canvasDrag == nil else { return false }
-        let lenses = annotations.indices.filter { annotations[$0].tool == .magnify && !isAnnotationHidden(annotations[$0]) }
-        guard !lenses.isEmpty else { return false }
-        if let index = selectedLensIndex, let current = lenses.firstIndex(of: index) {
+        cycleSelection(of: .magnify, backwards: backwards)
+    }
+
+    func visibleAnnotationIndices(for tool: EditTool) -> [Int] {
+        annotations.indices.filter { annotations[$0].tool == tool && !isAnnotationHidden(annotations[$0]) }
+    }
+
+    @discardableResult
+    func cycleSelection(of tool: EditTool, backwards: Bool = false) -> Bool {
+        guard canvasDrag == nil, !isEditingText, selectedTool != .crop, selectedTool != .background else { return false }
+        let matches = visibleAnnotationIndices(for: tool)
+        guard !matches.isEmpty else { return false }
+        if let index = editableSelectionIndex, let current = matches.firstIndex(of: index) {
             let step = backwards ? -1 : 1
-            selectedAnnotationIndex = lenses[(current + step + lenses.count) % lenses.count]
+            selectedAnnotationIndex = matches[(current + step + matches.count) % matches.count]
         } else {
-            selectedAnnotationIndex = backwards ? lenses.last : lenses.first
+            selectedAnnotationIndex = backwards ? matches.last : matches.first
         }
         return true
     }

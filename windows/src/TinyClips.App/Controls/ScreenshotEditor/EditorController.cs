@@ -2826,6 +2826,17 @@ internal sealed partial class EditorController : IDisposable
         if (annotations.Any(a => a.Tool == EditTool.Image))
             annotations = annotations.OrderBy(a => a.Tool == EditTool.Redact && a.RedactStyle == RedactionStyle.Solid).ToImmutableArray();
 
+        // Keep shared uploads alive until the command list has been replayed and released.
+        using var images = new ImageBitmapCache(device);
+        void DrawMark(CanvasDrawingSession ds, AnnotationSnapshot ann)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (ann.Tool == EditTool.Image)
+                DrawImageAnnotation(ds, ann, images.Get(ann));
+            else
+                DrawAnnotation(ds, source, ann, masks, cancellationToken);
+        }
+
         // Replay the logical-size composition once into the final-sized target.
         using var commands = new CanvasCommandList(device);
         using (var ds = commands.CreateDrawingSession())
@@ -2859,7 +2870,7 @@ internal sealed partial class EditorController : IDisposable
                 foreach (var ann in annotations)
                 {
                     if (!ScreenshotCropFrame.ShouldRender(ann, imgW, imgH, clipsToImage: true)) continue;
-                    DrawAnnotation(ds, source, ann, masks, cancellationToken);
+                    DrawMark(ds, ann);
                 }
             }
             else
@@ -2892,7 +2903,7 @@ internal sealed partial class EditorController : IDisposable
                     if (!ScreenshotCropFrame.ShouldRender(ann, imgW, imgH, clipsToImage)) continue;
                     using var clip = clipsToImage ? ds.CreateLayer(1f, cardGeo) : null;
                     ds.Transform = imageTransform;
-                    DrawAnnotation(ds, source, ann, masks, cancellationToken);
+                    DrawMark(ds, ann);
                     ds.Transform = Matrix3x2.Identity;
                 }
             }
@@ -3321,12 +3332,6 @@ internal sealed partial class EditorController : IDisposable
 
     private static void DrawAnnotationToSession(CanvasDrawingSession ds, AnnotationSnapshot ann)
     {
-        if (ann.Tool == EditTool.Image)
-        {
-            using var bitmap = ImageBitmap(ds, ann);
-            DrawImageAnnotation(ds, ann, bitmap);
-            return;
-        }
         if (ann.Tool == EditTool.Pointer)
         {
             DrawPointer(ds, ann);
@@ -3355,6 +3360,28 @@ internal sealed partial class EditorController : IDisposable
         finally
         {
             ds.Transform = previousTransform;
+        }
+    }
+
+    internal sealed class ImageBitmapCache(CanvasDevice device) : IDisposable
+    {
+        private readonly Dictionary<ScreenshotBackgroundPixels, CanvasBitmap> _bitmaps = new(ReferenceEqualityComparer.Instance);
+
+        public CanvasBitmap Get(AnnotationSnapshot ann)
+        {
+            var pixels = ann.ImagePixels ?? throw new InvalidDataException("Missing image annotation pixels.");
+            if (!_bitmaps.TryGetValue(pixels, out var bitmap))
+            {
+                bitmap = ImageBitmap(device, ann);
+                _bitmaps.Add(pixels, bitmap);
+            }
+            return bitmap;
+        }
+
+        public void Dispose()
+        {
+            foreach (var bitmap in _bitmaps.Values) bitmap.Dispose();
+            _bitmaps.Clear();
         }
     }
 
