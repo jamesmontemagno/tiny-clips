@@ -749,9 +749,7 @@ jobs:
           $notes = @(Get-Content artifacts/windows/changes.md)
           $notes += ""
           $notes += "## Install"
-          $notes += "Open the App Installer file for your architecture: [x64]($feed/TinyClips-Nightly-x64.appinstaller) or [ARM64]($feed/TinyClips-Nightly-arm64.appinstaller). Tiny Clips - Nightly installs next to Tiny Clips, keeps its own settings and captures, and updates itself from the nightly feed. Windows checks about every 24 hours and when the app starts."
-          $notes += ""
-          $notes += "Open ``$feed/TinyClips-Nightly-x64.appinstaller`` with ``ms-appinstaller:?source=`` in front of it to skip the browser download."
+          $notes += "Download the App Installer file for your architecture: [x64]($feed/TinyClips-Nightly-x64.appinstaller) or [ARM64]($feed/TinyClips-Nightly-arm64.appinstaller). Double-click the downloaded file to install. Tiny Clips - Nightly installs next to Tiny Clips, keeps its own settings and captures, and updates itself from the nightly feed. Windows checks about every 24 hours and when the app starts."
           $notes += ""
           $notes += "## Build validation"
           $notes += "- Built from commit ``$env:GITHUB_SHA``."
@@ -942,7 +940,7 @@ jobs:
           "### Windows nightly" >> $env:GITHUB_STEP_SUMMARY
           "- Version: ``$env:PACKAGE_VERSION``" >> $env:GITHUB_STEP_SUMMARY
           "- Release: https://github.com/$repo/releases/tag/$env:BUILD_TAG" >> $env:GITHUB_STEP_SUMMARY
-          "- Install: ``ms-appinstaller:?source=https://github.com/$repo/releases/download/$feed/TinyClips-Nightly-x64.appinstaller``" >> $env:GITHUB_STEP_SUMMARY
+          "- Install: Download [x64](https://github.com/$repo/releases/download/$feed/TinyClips-Nightly-x64.appinstaller) or [ARM64](https://github.com/$repo/releases/download/$feed/TinyClips-Nightly-arm64.appinstaller), then double-click the downloaded file." >> $env:GITHUB_STEP_SUMMARY
 
       - name: Keep only the newest builds
         continue-on-error: true
