@@ -176,6 +176,19 @@ struct SettingsView: View {
         .environment(\.settingsSearchRevealGroup, searchRevealGroup)
     }
 
+    private static let searchPrompt = L10n.text("SearchSettings")
+    private static let maximumSidebarWidth: CGFloat = 260
+    private static let minimumSidebarWidth: CGFloat = {
+        // Allow for the native search field insets and the sidebar's icons and selected row weight.
+        let searchFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let rowFont = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+        let searchWidth = searchPrompt.size(withAttributes: [.font: searchFont]).width + 60
+        let rowWidth = SettingsTab.displayCases.reduce(CGFloat.zero) { width, tab in
+            max(width, tab.displayTitle.size(withAttributes: [.font: rowFont]).width + 74)
+        }
+        return min(maximumSidebarWidth, ceil(max(208, searchWidth, rowWidth)))
+    }()
+
     private var tabList: some View {
         List(selection: $selectedTab) {
             // Reserve the tab ID for the selectable row, not its preceding heading or divider.
@@ -298,14 +311,16 @@ struct SettingsView: View {
                 }
             }
             .listStyle(.sidebar)
-            .frame(minWidth: 208)
-            .navigationSplitViewColumnWidth(min: 208, ideal: 220, max: 260)
-            .searchable(text: $searchText, placement: .sidebar, prompt: Text(L10n.text("SearchSettings")))
+            .frame(minWidth: Self.minimumSidebarWidth)
+            .navigationSplitViewColumnWidth(
+                min: Self.minimumSidebarWidth, ideal: max(220, Self.minimumSidebarWidth), max: Self.maximumSidebarWidth
+            )
+            .searchable(text: $searchText, placement: .sidebar, prompt: Text(Self.searchPrompt))
             .searchFocused($isSearchFocused)
             .onChange(of: searchText) { _, _ in selectedSearchResult = nil }
             .background {
                 // ⌘F moves to the search field, as in other Mac apps.
-                Button(L10n.text("SearchSettings")) { isSearchFocused = true }
+                Button(Self.searchPrompt) { isSearchFocused = true }
                     .keyboardShortcut("f", modifiers: .command)
                     .opacity(0)
                     .accessibilityHidden(true)
