@@ -284,9 +284,9 @@ set `force`. It then:
    records the built commit in `nightly.json`. A failed run records nothing, so the next night
    tries again.
 
-```text
-https://github.com/jamesmontemagno/tiny-clips/releases/download/windows-nightly/TinyClips-Nightly-x64.appinstaller
-```
+Download the [x64](https://github.com/jamesmontemagno/tiny-clips/releases/download/windows-nightly/TinyClips-Nightly-x64.appinstaller)
+or [ARM64](https://github.com/jamesmontemagno/tiny-clips/releases/download/windows-nightly/TinyClips-Nightly-arm64.appinstaller)
+App Installer file, then double-click the downloaded file to install.
 
 Nightlies update only through App Installer. They are not submitted to winget or the Store.
 In **Settings → About**, **Check for updates** queries the registered App Installer feed. When an
