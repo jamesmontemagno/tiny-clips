@@ -133,6 +133,8 @@ public class PluginTests
         Assert.All(onDisk, file => Assert.Equal(file.Value, embedded[file.Key]));
         var toolsets = Contract.Current.Toolsets.Select(toolset => toolset.Id).ToHashSet();
         Assert.All(EmbeddedSkills.All, skill => Assert.All(skill.Toolsets, toolset => Assert.Contains(toolset, toolsets)));
+        Assert.All(McpSettings.Presets, preset => Assert.All(preset.Value, toolset => Assert.Contains(toolset, toolsets)));
+        Assert.All(McpSettings.Presets.Keys, name => Assert.DoesNotContain(name, toolsets));
         Assert.All(McpPrompts.All, prompt => Assert.Contains(prompt.Skill, EmbeddedSkills.SkillToolsets.Keys));
     }
 

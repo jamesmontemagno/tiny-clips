@@ -160,7 +160,7 @@
     <value>MCP 設定</value>
   </data>
   <data name="AgentPrefMCPGlobal.Description" xml:space="preserve">
-    <value>CLI がグローバルにインストールされている場合、MCP は command に tinyclips、args に ["mcp"] を使用できます。ワークフロー用の Skills はプラグインに含まれ、この手動設定には含まれません。</value>
+    <value>CLI がグローバルにインストールされている場合、MCP は command に tinyclips、args に ["mcp"] を使用できます。ワークフロー用の Skills はプラグインに含まれます。MCP の Skills に対応したエージェントには、このサーバーからも提供されます。</value>
   </data>
   <data name="AgentPrefMCPGlobal.Header" xml:space="preserve">
     <value>MCP にグローバル CLI を使用</value>
@@ -170,6 +170,12 @@
   </data>
   <data name="AgentPrefMCPServer.Header" xml:space="preserve">
     <value>MCP サーバーを設定</value>
+  </data>
+  <data name="AgentPrefMCPToolsets.Description" xml:space="preserve">
+    <value>エージェントに提供するツールを減らすには、args の "mcp" の後に "--toolsets", "essentials" を追加し、MCP 接続を再起動します。このセットにはスクリーンショット、録画、ライブラリ、スクリーンショットエディタが含まれます。エージェントにできることは、引き続きペアリングの権限で制御されます。</value>
+  </data>
+  <data name="AgentPrefMCPToolsets.Header" xml:space="preserve">
+    <value>ツールを減らす</value>
   </data>
   <data name="AgentPrefMethod.Description" xml:space="preserve">
     <value>どちらの方法でも同じプラグインがインストールされます。お使いのエージェントに合う方法だけを使用してください。</value>
@@ -200,6 +206,12 @@
   </data>
   <data name="AgentPrefPair.Header" xml:space="preserve">
     <value>エージェントをペアリング</value>
+  </data>
+  <data name="AgentPrefPairFromAgent.Description" xml:space="preserve">
+    <value>エージェントにペアリングを依頼することもできます。エージェントが必要な権限を要求するので、Tiny Clips で承認してください。</value>
+  </data>
+  <data name="AgentPrefPairFromAgent.Header" xml:space="preserve">
+    <value>エージェントからペアリング</value>
   </data>
   <data name="AgentPrefPairCommand.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>ペアリングコマンド</value>

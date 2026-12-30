@@ -72,7 +72,7 @@ The server uses the official [MCP C# SDK](https://github.com/modelcontextprotoco
 
 ### Choose MCP toolsets
 
-By default `tinyclips mcp` lists every tool for your platform, about 90. Their definitions take roughly 28K tokens of your agent's context. To give the agent a smaller, focused list, choose toolsets when the server starts, with `--toolsets` or the `TINYCLIPS_MCP_TOOLSETS` environment variable:
+By default `tinyclips mcp` lists every tool for your platform, 92 on Windows. The names, descriptions, and input schemas an agent sees take about 20K tokens of its context. To give the agent a smaller, focused list, choose toolsets when the server starts, with `--toolsets` or the `TINYCLIPS_MCP_TOOLSETS` environment variable:
 
 | Toolset | Tools |
 |---|---|
@@ -85,7 +85,7 @@ By default `tinyclips mcp` lists every tool for your platform, about 90. Their d
 | `studio` | Studio projects: timeline, recording, overlays, audio, captions, highlights, zooms, and exports. |
 | `studio-plan` | Studio recording plans, takes, and plan templates. |
 
-Pass a comma-separated list, or `all` (the default). For example, add `"--toolsets", "capture,library"` after `"mcp"` in `args`, or set `"env": { "TINYCLIPS_MCP_TOOLSETS": "capture,library" }`. With only `capture`, the server lists 14 tools in about 3K tokens. `tinyclips_status`, `tinyclips_doctor`, and `tinyclips_pair` are always listed.
+Pass a comma-separated list, `essentials`, or `all` (the default). `essentials` is `capture`, `record`, `library`, and `editor`: 33 tools in about 5K tokens, for agents that take and share captures but don't edit Studio projects. You can combine it, as in `essentials,studio`. For example, add `"--toolsets", "essentials"` after `"mcp"` in `args`, or set `"env": { "TINYCLIPS_MCP_TOOLSETS": "capture,library" }`. With only `capture`, the server lists 14 tools in about 1.5K tokens. `tinyclips_status`, `tinyclips_doctor`, and `tinyclips_pair` are always listed.
 
 Add `--read-only` (or set `TINYCLIPS_MCP_READ_ONLY` to `on`) to list only tools that don't change Tiny Clips or your files: the `read` commands and `library.preview`. Read-only mode also hides `tinyclips_pair` and the prompts that change things.
 

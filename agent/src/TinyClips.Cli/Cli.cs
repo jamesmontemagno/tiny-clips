@@ -28,9 +28,9 @@ internal static class Cli
           tinyclips doctor [--command <name>]     Read-only connection and capability checks
           tinyclips <command> [key=value ...]    Run a command, e.g. tinyclips capture.screenshot mode=screen
           tinyclips call <command> [--params '{"{"}"k":"v"{"}"}'] [key=value ...]
-          tinyclips mcp [--toolsets all|a,b] [--read-only] [--skills on|off]
+          tinyclips mcp [--toolsets all|essentials|a,b] [--read-only] [--skills on|off]
                                                  Run the MCP server on stdio. Toolsets: {string.Join(", ", Contract.Current.Toolsets.Select(t => t.Id))}
-                                                 (core is always on; default all)
+                                                 (core is always on; default all; essentials = {string.Join(",", McpSettings.Presets["essentials"])})
 
         Default pairing scopes: {string.Join(", ", DefaultScopes)}.
         Sensitive scopes (delete, discard) always ask for approval in the app.

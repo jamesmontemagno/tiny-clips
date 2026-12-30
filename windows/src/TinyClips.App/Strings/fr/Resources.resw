@@ -160,7 +160,7 @@
     <value>Configuration MCP</value>
   </data>
   <data name="AgentPrefMCPGlobal.Description" xml:space="preserve">
-    <value>Si la CLI est installée globalement, MCP peut utiliser tinyclips pour command et ["mcp"] pour args. Les Skills de flux de travail sont incluses dans l’extension, pas dans cette configuration manuelle.</value>
+    <value>Si la CLI est installée globalement, MCP peut utiliser tinyclips pour command et ["mcp"] pour args. Les Skills de flux de travail sont incluses dans l’extension, et ce serveur les propose aussi aux agents qui prennent en charge les Skills MCP.</value>
   </data>
   <data name="AgentPrefMCPGlobal.Header" xml:space="preserve">
     <value>Utiliser la CLI globale pour MCP</value>
@@ -170,6 +170,12 @@
   </data>
   <data name="AgentPrefMCPServer.Header" xml:space="preserve">
     <value>Configurer le serveur MCP</value>
+  </data>
+  <data name="AgentPrefMCPToolsets.Description" xml:space="preserve">
+    <value>Pour donner moins d’outils à votre agent, ajoutez "--toolsets", "essentials" après "mcp" dans args, puis redémarrez la connexion MCP. Cet ensemble couvre les captures d’écran, les enregistrements, la Bibliothèque et l’éditeur de captures. Les autorisations de jumelage déterminent toujours ce que l’agent peut faire.</value>
+  </data>
+  <data name="AgentPrefMCPToolsets.Header" xml:space="preserve">
+    <value>Utiliser moins d’outils</value>
   </data>
   <data name="AgentPrefMethod.Description" xml:space="preserve">
     <value>Les deux options installent la même extension. Utilisez celle qui convient à votre agent, inutile de faire les deux.</value>
@@ -200,6 +206,12 @@
   </data>
   <data name="AgentPrefPair.Header" xml:space="preserve">
     <value>Jumeler l’agent</value>
+  </data>
+  <data name="AgentPrefPairFromAgent.Description" xml:space="preserve">
+    <value>Vous pouvez aussi demander à votre agent de se jumeler. Il demande les autorisations dont il a besoin, et vous les approuvez dans Tiny Clips.</value>
+  </data>
+  <data name="AgentPrefPairFromAgent.Header" xml:space="preserve">
+    <value>Jumeler depuis votre agent</value>
   </data>
   <data name="AgentPrefPairCommand.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Commande de jumelage</value>

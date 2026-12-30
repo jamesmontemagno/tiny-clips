@@ -651,6 +651,8 @@ public class CliTests
         Assert.Equal(["core", "library", "studio"], fromEnvironment.Toolsets.Order());
         Assert.True(fromEnvironment.ReadOnly);
         Assert.False(fromEnvironment.Skills);
+        Assert.Equal(["capture", "core", "editor", "library", "record", "studio"],
+            McpSettings.Parse(new Dictionary<string, string?> { ["toolsets"] = "essentials,studio" }, [], env).Toolsets.Order());
 
         var flags = McpSettings.Parse(new Dictionary<string, string?>
         {

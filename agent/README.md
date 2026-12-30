@@ -49,7 +49,7 @@ Each platform contract command becomes a `tinyclips_<domain>_<verb>` tool, plus 
 
 Options, fixed for the server process (each also has an environment variable for an MCP `env` block):
 
-- `--toolsets capture,library` (`TINYCLIPS_MCP_TOOLSETS`) lists only those toolsets: `core` (always on), `capture`, `record`, `library`, `editor`, `styles`, `studio`, `studio-plan`, or `all` (default). Each command's toolset is in `commands.json` and `tinyclips commands`.
+- `--toolsets capture,library` (`TINYCLIPS_MCP_TOOLSETS`) lists only those toolsets: `core` (always on), `capture`, `record`, `library`, `editor`, `styles`, `studio`, `studio-plan`, `essentials` (capture, record, library, and editor), or `all` (default). Each command's toolset is in `commands.json` and `tinyclips commands`.
 - `--read-only` (`TINYCLIPS_MCP_READ_ONLY=on`) lists only `read` tools and `library.preview`. It isn't access control; pairing scopes still decide what the app allows.
 - `--skills off` (`TINYCLIPS_MCP_SKILLS=off`) stops serving the workflow Skills through the MCP Skills extension. The plugin turns them off because it installs them as files.
 

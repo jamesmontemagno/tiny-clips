@@ -326,6 +326,7 @@ struct AgentControlSetupSteps: View {
                 AgentSetupNote(L10n.text("AgentPrefNightly"))
             }
             AgentCommand(setup.command("dnx TinyClips --yes -- pair --name \"My agent\""), label: L10n.text("AgentPrefCopyPair"))
+            AgentSetupNote(L10n.text("AgentPrefPairFromAgent"))
 
             AgentSetupSubheading(L10n.text("AgentPrefCheck"))
             AgentCommand(setup.command("dnx TinyClips --yes -- status"), label: L10n.text("AgentPrefCopyStatus"))
@@ -373,6 +374,7 @@ struct AgentControlManualSetupSteps: View {
                 AgentSetupNote(L10n.text("AgentPrefMCPError"))
             }
             AgentSetupNote(L10n.text("AgentPrefMCPGlobal"))
+            AgentSetupNote(L10n.text("AgentPrefMCPToolsets"))
         }
     }
 }

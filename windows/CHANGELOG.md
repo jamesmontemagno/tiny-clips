@@ -12,6 +12,7 @@ own `CHANGELOG.md` at the repository root.
 
 ### Changed
 - Windows nightly release notes now instruct you to download and open the App Installer file instead of using a protocol disabled by default. (#897)
+- **Agent Control setup:** Settings now explains that you can ask your agent to pair and approve its request in Tiny Clips, and that manual MCP setups can add `"--toolsets", "essentials"` to give the agent fewer tools. The manual MCP card no longer says workflow Skills need the plugin, because the MCP server now offers them to agents that support MCP Skills. These notes describe the next Agent release.
 - Studio's Audio inspector groups **Narration** and **Music…** under **Add**, with **Select track** below once tracks exist. The music picker opens without first saving or locking the project. After you choose a narration or music file, its progress and **Cancel** appear right under **Add** instead of in a floating card.
 - **New 3D app icon:** The extruded focus-bracket icon from the Tiny Clips 3 launch video replaces the flat icon on Start, the taskbar, tiles, the splash screen, the Store listing, and app windows. Sizes of 32 px and smaller and the tray icon stay flat so they remain sharp. Insiders builds get a green 3D icon. Regenerate the icons with `python shared/app_icons.py`, which replaces `windows/tools/generate-icons.py`.
 - The Studio Highlights lane starts hidden. Use the highlighter button in the top toolbar to show or hide it without changing your highlights.

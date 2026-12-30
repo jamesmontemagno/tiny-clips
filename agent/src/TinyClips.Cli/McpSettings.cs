@@ -3,8 +3,14 @@ namespace TinyClips.Cli;
 /// <summary>Launch-time MCP options. They stay fixed for the process, so the tool list never changes per request.</summary>
 internal sealed record McpSettings(IReadOnlySet<string> Toolsets, bool ReadOnly, bool Skills)
 {
-    internal const string Usage = "Usage: tinyclips mcp [--toolsets all|<toolset>,...] [--read-only] [--skills on|off]";
+    internal const string Usage = "Usage: tinyclips mcp [--toolsets all|essentials|<toolset>,...] [--read-only] [--skills on|off]";
     internal const string CoreToolset = "core";
+
+    /// <summary>Named groups of toolsets. "all" is every toolset; core is always added.</summary>
+    internal static readonly IReadOnlyDictionary<string, string[]> Presets = new Dictionary<string, string[]>(StringComparer.Ordinal)
+    {
+        ["essentials"] = ["capture", "record", "library", "editor"],
+    };
 
     public static McpSettings Default { get; } = new(AllToolsetIds(), ReadOnly: false, Skills: true);
 
@@ -39,11 +45,15 @@ internal sealed record McpSettings(IReadOnlySet<string> Toolsets, bool ReadOnly,
         if (requested.Length == 0) throw new UsageException($"{source} needs at least one toolset, or all.");
         if (requested.Contains("all", StringComparer.Ordinal)) return AllToolsetIds();
         var known = AllToolsetIds();
-        var unknown = requested.Where(id => !known.Contains(id)).ToArray();
+        var expanded = requested.SelectMany(id => Presets.TryGetValue(id, out var preset) ? preset : [id]).ToArray();
+        var unknown = expanded.Where(id => !known.Contains(id)).ToArray();
         if (unknown.Length > 0)
-            throw new UsageException($"Unknown toolset(s) in {source}: {string.Join(", ", unknown)}. Known: all, {string.Join(", ", Contract.Current.Toolsets.Select(t => t.Id))}.");
-        return requested.Append(CoreToolset).ToHashSet(StringComparer.Ordinal);
+            throw new UsageException($"Unknown toolset(s) in {source}: {string.Join(", ", unknown)}. Known: {KnownNames}.");
+        return expanded.Append(CoreToolset).ToHashSet(StringComparer.Ordinal);
     }
+
+    internal static string KnownNames =>
+        string.Join(", ", new[] { "all" }.Concat(Presets.Keys).Concat(Contract.Current.Toolsets.Select(t => t.Id)));
 
     private static bool ParseSwitch(string value, string source) => value.Trim().ToLowerInvariant() switch
     {

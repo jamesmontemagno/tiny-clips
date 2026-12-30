@@ -17,7 +17,7 @@
       "environmentVariables": [
         {
           "name": "TINYCLIPS_MCP_TOOLSETS",
-          "description": "Comma-separated toolsets to expose: core, capture, record, library, editor, styles, studio, studio-plan, or all. Core is always on.",
+          "description": "Comma-separated toolsets to expose: core, capture, record, library, editor, styles, studio, studio-plan, all, or essentials (capture, record, library, and editor). Core is always on.",
           "isRequired": false,
           "default": "all"
         },

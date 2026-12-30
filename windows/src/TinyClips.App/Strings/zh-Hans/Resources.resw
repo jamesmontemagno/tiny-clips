@@ -160,7 +160,7 @@
     <value>MCP 配置</value>
   </data>
   <data name="AgentPrefMCPGlobal.Description" xml:space="preserve">
-    <value>如果已全局安装 CLI，MCP 可以使用 tinyclips 作为 command、["mcp"] 作为 args。工作流 Skills 包含在插件中，不包含在此手动配置中。</value>
+    <value>如果已全局安装 CLI，MCP 可以使用 tinyclips 作为 command、["mcp"] 作为 args。工作流 Skills 包含在插件中，此服务器也会向支持 MCP Skills 的智能体提供这些 Skills。</value>
   </data>
   <data name="AgentPrefMCPGlobal.Header" xml:space="preserve">
     <value>将全局 CLI 用于 MCP</value>
@@ -170,6 +170,12 @@
   </data>
   <data name="AgentPrefMCPServer.Header" xml:space="preserve">
     <value>配置 MCP 服务器</value>
+  </data>
+  <data name="AgentPrefMCPToolsets.Description" xml:space="preserve">
+    <value>要减少提供给智能体的工具，请在 args 中的 "mcp" 后添加 "--toolsets", "essentials"，然后重启 MCP 连接。该工具集包括截图、录制、媒体库和截图编辑器。智能体能执行的操作仍由配对权限控制。</value>
+  </data>
+  <data name="AgentPrefMCPToolsets.Header" xml:space="preserve">
+    <value>减少工具</value>
   </data>
   <data name="AgentPrefMethod.Description" xml:space="preserve">
     <value>两种方式安装的是同一插件。选择适合你的智能体的方式即可，无需同时使用两种方式。</value>
@@ -200,6 +206,12 @@
   </data>
   <data name="AgentPrefPair.Header" xml:space="preserve">
     <value>配对智能体</value>
+  </data>
+  <data name="AgentPrefPairFromAgent.Description" xml:space="preserve">
+    <value>也可以让智能体自行配对。智能体会请求所需的权限，你在 Tiny Clips 中批准即可。</value>
+  </data>
+  <data name="AgentPrefPairFromAgent.Header" xml:space="preserve">
+    <value>从智能体配对</value>
   </data>
   <data name="AgentPrefPairCommand.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>配对命令</value>
