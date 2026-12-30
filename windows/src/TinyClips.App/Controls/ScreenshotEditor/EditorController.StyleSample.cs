@@ -109,6 +109,15 @@ internal sealed partial class EditorController
             case EditTool.Emoji:
                 mark = NewEmoji(tools.Emoji, new Point(400, 105), 640, 320);
                 break;
+            case EditTool.Image:
+                mark.Bounds = new Rect(180, 90, 280, 140);
+                mark.ImageAppearance = tools.Image;
+                using (var sample = new CanvasRenderTarget(ds.Device, 640, 320, 96))
+                {
+                    using (var pixels = sample.CreateDrawingSession()) DrawSampleWindow(pixels);
+                    DrawImageAnnotation(ds, mark.CaptureSnapshot(), sample);
+                }
+                return CloseUp(mark);
             case EditTool.Magnify:
             case EditTool.Redact:
                 mark = tool == EditTool.Magnify

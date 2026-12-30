@@ -1,5 +1,49 @@
 import AppKit
 import ImageIO
+import UniformTypeIdentifiers
+
+enum ScreenshotImageInput: CaseIterable {
+    case file, clipboard, capture
+
+    var label: String {
+        switch self {
+        case .file: L10n.text("ShotImageChoose")
+        case .clipboard: L10n.text("ShotImageClipboard")
+        case .capture: L10n.text("ShotImageCapture")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .file: "folder"
+        case .clipboard: "clipboard"
+        case .capture: "camera"
+        }
+    }
+
+    enum Failure: Error { case emptyClipboard, denied }
+
+    func message(for error: Error) -> String {
+        switch error {
+        case Failure.emptyClipboard: L10n.text("ShotImageEmpty")
+        case ScreenshotReplacementError.tooLarge: L10n.text("ShotRecoveryImageTooLarge")
+        case ScreenshotReplacementError.busy: L10n.text("CaptureFeedbackCaptureBusy")
+        default: self == .capture ? L10n.text("ShotImageCaptureFailed") : L10n.text("ShotImageFailed")
+        }
+    }
+
+    @MainActor
+    static func clipboardPixels(read: (NSPasteboard.PasteboardType) -> Data?) async throws -> CGImage {
+        let types: [NSPasteboard.PasteboardType] = [.png, .tiff, .init(UTType.jpeg.identifier), .init(UTType.webP.identifier)]
+        for type in types {
+            guard let data = read(type) else { continue }
+            return try await Task.detached(priority: .userInitiated) {
+                try ScreenshotReplacement.decode(data: data, allowsTIFF: true).image
+            }.value
+        }
+        throw Failure.emptyClipboard
+    }
+}
 
 enum ScreenshotReplacementError: LocalizedError {
     case busy, unsupported, tooLarge, missingDisplay, protectedFile, changedCopy, reviewRequired, renderFailed
@@ -32,7 +76,7 @@ struct ScreenshotReplacement: Identifiable {
         self.fileURL = fileURL
     }
 
-    private static func validate(width: Int, height: Int) throws {
+    static func validate(width: Int, height: Int) throws {
         guard width > 0, height > 0 else { throw ScreenshotReplacementError.unsupported }
         guard width <= 16_384, height <= 16_384, width * height <= 32_000_000 else {
             throw ScreenshotReplacementError.tooLarge
@@ -43,7 +87,11 @@ struct ScreenshotReplacement: Identifiable {
         let info = try url.resolvingSymlinksInPath().resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
         guard info.isRegularFile == true, let size = info.fileSize else { throw ScreenshotReplacementError.unsupported }
         guard size <= 128 * 1024 * 1024 else { throw ScreenshotReplacementError.tooLarge }
-        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        return try decode(data: Data(contentsOf: url))
+    }
+
+    static func decode(data: Data, allowsTIFF: Bool = false) throws -> (image: CGImage, scale: CGFloat) {
+        guard data.count <= 128 * 1024 * 1024 else { throw ScreenshotReplacementError.tooLarge }
         guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int,
@@ -51,7 +99,7 @@ struct ScreenshotReplacement: Identifiable {
         try validate(width: width, height: height)
         // ImageIO may fill truncated images with gray pixels even when decoding succeeds.
         guard CGImageSourceGetCount(source) == 1, let type = CGImageSourceGetType(source) as String?,
-              StudioBackgroundImageImporter.hasCompleteStructure(data, type: type),
+              (allowsTIFF && type == UTType.tiff.identifier) || StudioBackgroundImageImporter.hasCompleteStructure(data, type: type),
               CGImageSourceGetStatus(source) == .statusComplete,
               CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else { throw ScreenshotReplacementError.unsupported }
         let options: [CFString: Any] = [
@@ -63,6 +111,7 @@ struct ScreenshotReplacement: Identifiable {
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
             throw ScreenshotReplacementError.unsupported
         }
+        try validate(width: image.width, height: image.height)
         let dpi = max(properties[kCGImagePropertyDPIWidth] as? Double ?? 0,
                       properties[kCGImagePropertyDPIHeight] as? Double ?? 0)
         return (image, ImagePixelDensity.normalizedScaleFactor(CGFloat(dpi) / ImagePixelDensity.pointsPerInch))
@@ -115,6 +164,12 @@ struct ScreenshotReplacementTransform {
         a.pointer.shadow.blur *= scale
         a.pointer.shadow.offsetX *= scale
         a.pointer.shadow.offsetY *= scale
+        if a.tool == .image {
+            a.imageAppearance.cornerRadius = min(100, a.imageAppearance.cornerRadius * scale)
+            a.imageAppearance.dropShadow.blur = min(100, a.imageAppearance.dropShadow.blur * scale)
+            a.imageAppearance.dropShadow.offsetX = min(100, max(-100, a.imageAppearance.dropShadow.offsetX * scale))
+            a.imageAppearance.dropShadow.offsetY = min(100, max(-100, a.imageAppearance.dropShadow.offsetY * scale))
+        }
         // Text metrics use an 800-unit reference width; minimum body height is normalized to height.
         a.fontSize *= x
         a.textBoxStyle.borderWidth *= x
@@ -127,10 +182,13 @@ struct ScreenshotReplacementTransform {
 }
 
 extension ScreenshotAnnotation {
-    var affectsScreenshotPrivacy: Bool { tool == .blur || tool == .magnify }
+    var affectsScreenshotPrivacy: Bool { tool == .blur || tool == .magnify || tool == .image }
 
     func hasSamePrivacySettings(as other: Self) -> Bool {
         id == other.id && tool == other.tool && rect == other.rect && lens == other.lens
+            && imagePixels === other.imagePixels && rotation == other.rotation
+            && imageAppearance.cornerRadius == other.imageAppearance.cornerRadius
+            && imageAppearance.opacity == other.imageAppearance.opacity
             && redactionStrength == other.redactionStrength && isPixelatedRedaction == other.isPixelatedRedaction
     }
 }

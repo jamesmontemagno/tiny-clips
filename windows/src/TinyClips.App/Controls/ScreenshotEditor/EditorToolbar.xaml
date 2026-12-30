@@ -154,6 +154,24 @@
                     <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE76E;" />
                 </ToggleButton>
                 <ToggleButton
+                    x:Name="ToolImage"
+                    AutomationProperties.AutomationId="EditorToolImage"
+                    x:Uid="EditorRailImage"
+                    Click="OnImageClick"
+                    Tag="Image">
+                    <ToggleButton.ContextFlyout>
+                        <MenuFlyout x:Name="ImageFlyout" Placement="RightEdgeAlignedTop">
+                            <MenuFlyoutItem x:Uid="ShotImageChoose" Icon="OpenFile" Click="OnChooseImage"
+                                            AutomationProperties.AutomationId="EditorImageFile" />
+                            <MenuFlyoutItem x:Uid="ShotImageClipboard" Icon="Paste" Click="OnClipboardImage"
+                                            AutomationProperties.AutomationId="EditorImageClipboard" />
+                            <MenuFlyoutItem x:Name="CaptureImageItem" x:Uid="ShotImageCapture" Icon="Camera" Click="OnCaptureImage"
+                                            AutomationProperties.AutomationId="EditorImageCapture" IsEnabled="False" />
+                        </MenuFlyout>
+                    </ToggleButton.ContextFlyout>
+                    <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xEB9F;" />
+                </ToggleButton>
+                <ToggleButton
                     x:Name="ToolPointer"
                     AutomationProperties.AutomationId="EditorToolPointer"
                     x:Uid="EditorRailPointer"

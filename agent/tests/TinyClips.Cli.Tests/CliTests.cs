@@ -10,13 +10,12 @@ public class CliTests
 {
     private static JsonNode Json(StringWriter writer) => JsonNode.Parse(writer.ToString())!;
 
-    [Fact]
-    public async Task ScreenshotCalloutIsForwardedOnlyWithEditScope()
+    [Theory]
+    [InlineData("""{"path":"shot.png","annotations":[{"type":"callout","calloutShape":"oval","text":"Click here","bounds":{"x":10,"y":20,"width":200,"height":40},"points":[{"x":50,"y":100}],"pointerWidth":24,"padding":8}]}""")]
+    [InlineData("""{"path":"shot.png","annotations":[{"type":"image","imagePath":"logo.png","bounds":{"x":10,"y":20,"width":200,"height":40},"rotationDegrees":20,"opacity":0.8,"dropShadow":{"enabled":true,"offsetY":-4}}]}""")]
+    public async Task ScreenshotAnnotationsAreForwardedOnlyWithEditScope(string parameters)
     {
         await using var app = new FakeApp();
-        const string parameters = """
-            {"path":"shot.png","annotations":[{"type":"callout","calloutShape":"oval","text":"Click here","bounds":{"x":10,"y":20,"width":200,"height":40},"points":[{"x":50,"y":100}],"pointerWidth":24,"padding":8}]}
-            """;
         app.Clients["t"] = ["read"];
         var error = new StringWriter();
         Assert.Equal(2, await Cli.RunAsync(["call", "editor.annotate", "--params", parameters],

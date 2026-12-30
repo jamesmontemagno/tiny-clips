@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using TinyClips.App.ScreenshotEditor;
 using TinyClips.Core.Capture;
 using TinyClips.Core.Editing;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Pickers;
 
@@ -15,7 +16,15 @@ namespace TinyClips.App;
 public sealed partial class ScreenshotEditorWindow
 {
     // The app owns the capture session; a linked editor host need not implement capture.
-    internal Func<ScreenshotEditorWindow, CancellationToken, Task<CapturedFrame?>>? CaptureReplacement { get; set; }
+    internal Func<ScreenshotEditorWindow, string, CancellationToken, Task<CapturedFrame?>>? CaptureEditorImage
+    {
+        get;
+        set
+        {
+            field = value;
+            Toolbar.CanCaptureImage = CaptureReplacementItem.IsEnabled = value is not null;
+        }
+    }
     private readonly ScreenshotReplacementFiles _replacementFiles = new();
     private CancellationTokenSource? _previewSession;
     private CancellationTokenSource? _previewRender;
@@ -44,7 +53,6 @@ public sealed partial class ScreenshotEditorWindow
         EditorCommands.IsEnabled = Toolbar.IsEnabled = Inspector.IsEnabled = Canvas.IsEnabled = enabled;
         var ready = enabled && _controller.CanExport && !_isOutputBusy && !_isDeletingSource;
         ReplaceImageButton.IsEnabled = ReviewButton.IsEnabled = OutsideButton.IsEnabled = ready;
-        CaptureReplacementItem.IsEnabled = CaptureReplacement is not null;
         SaveButton.IsEnabled = SaveAsButton.IsEnabled = CopyButton.IsEnabled = ready && _controller.CanPublish;
         DeleteScreenshotButton.IsEnabled = ready && !_isTemporarySource && !_controller.HasReplacement;
         // Block publishing immediately, but don't insert/remove a row or rewrap the banner
@@ -81,6 +89,69 @@ public sealed partial class ScreenshotEditorWindow
         return false;
     }
 
+    private async Task<string?> ChooseEditorImageAsync()
+    {
+        var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
+        foreach (var extension in new[] { ".png", ".jpg", ".jpeg", ".webp" }) picker.FileTypeFilter.Add(extension);
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+        return (await picker.PickSingleFileAsync())?.Path;
+    }
+
+    private async void OnImageRequested(object? sender, EditorToolbar.ImageSourceKind kind)
+    {
+        if (!CanStartPreview()) return;
+        var revision = _controller.Revision;
+        using var session = new CancellationTokenSource();
+        var token = session.Token;
+        _previewSession = session;
+        UpdateCommandButtonStates();
+        var capturing = kind == EditorToolbar.ImageSourceKind.Capture;
+        try
+        {
+            var limit = CanvasDevice.GetSharedDevice().MaximumBitmapSizeInPixels;
+            ScreenshotBackgroundPixels pixels;
+            if (kind == EditorToolbar.ImageSourceKind.File)
+            {
+                if (await ChooseEditorImageAsync() is not { } path) return;
+                pixels = await Task.Run(() => ScreenshotReplacementInput.ReadAnnotation(path, limit, token), token);
+            }
+            else if (kind == EditorToolbar.ImageSourceKind.Clipboard)
+            {
+                if (await ScreenshotReplacementInput.ReadClipboardAsync(Clipboard.GetContent(), limit, token) is not { } clipboard)
+                {
+                    if (!_isClosed && !token.IsCancellationRequested) ShowOutputWarning(AppText.Get("ShotImageEmpty"));
+                    return;
+                }
+                pixels = clipboard;
+            }
+            else
+            {
+                if (CaptureEditorImage is null || await CaptureEditorImage(this, AppText.Get("ShotImageAdd"), token) is not { } frame) return;
+                capturing = false;
+                pixels = ScreenshotReplacementInput.AnnotationPixels(frame, limit, token);
+            }
+            if (!_isClosed && _controller.IsCurrent(revision, token)) _controller.AddImageAnnotation(pixels);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or ArgumentException or InvalidOperationException
+            or FreezeCaptureException or System.ComponentModel.Win32Exception or NotSupportedException or TimeoutException
+            or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or OverflowException or OutOfMemoryException)
+        {
+            System.Diagnostics.Debug.WriteLine($"Image insertion failed: {ex}");
+            if (!_isClosed && !token.IsCancellationRequested)
+                ShowOutputWarning(AppText.Get(capturing ? "ShotImageCaptureFailed" : "ShotImageFailed"));
+        }
+        finally
+        {
+            _previewSession = null;
+            if (!_isClosed)
+            {
+                UpdateCommandButtonStates();
+                Canvas.FocusCanvas();
+            }
+        }
+    }
+
     private async void OnChooseReplacement(object sender, RoutedEventArgs e) => await PreviewAsync(PreviewKind.File);
     private async void OnCaptureReplacement(object sender, RoutedEventArgs e) => await PreviewAsync(PreviewKind.Capture);
     private async void OnReviewPrivacy(object sender, RoutedEventArgs e) => await PreviewAsync(PreviewKind.Privacy);
@@ -101,17 +172,14 @@ public sealed partial class ScreenshotEditorWindow
         {
             if (kind == PreviewKind.File)
             {
-                var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
-                foreach (var extension in new[] { ".png", ".jpg", ".jpeg", ".webp" }) picker.FileTypeFilter.Add(extension);
-                WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
-                if (await picker.PickSingleFileAsync() is not { } file) return;
-                inputPath = file.Path;
+                if (await ChooseEditorImageAsync() is not { } path) return;
+                inputPath = path;
                 pixels = await Task.Run(() => ScreenshotReplacementInput.ReadAsync(inputPath,
                     CanvasDevice.GetSharedDevice().MaximumBitmapSizeInPixels, token), token);
             }
             else if (kind == PreviewKind.Capture)
             {
-                if (CaptureReplacement is null || await CaptureReplacement(this, token) is not { } frame) return;
+                if (CaptureEditorImage is null || await CaptureEditorImage(this, AppText.Get("PickerReplacement"), token) is not { } frame) return;
                 pixels = await Task.Run(() => ScreenshotReplacementInput.CopyFrame(frame,
                     CanvasDevice.GetSharedDevice().MaximumBitmapSizeInPixels, token), token);
             }

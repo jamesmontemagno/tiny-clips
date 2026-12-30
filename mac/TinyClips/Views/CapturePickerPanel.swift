@@ -16,13 +16,17 @@ enum CapturePickerMode {
     }
 }
 
+enum ScreenshotEditorCapture {
+    case replace, add
+}
+
 @MainActor
 private final class CapturePickerState: ObservableObject {
     @Published var countdownEnabled: Bool
     @Published var countdownDuration: Int
     @Published var freezeBeforeSelecting: Bool
     @Published var videoTimeLimitMinutes: Int
-    var isReplacement = false
+    var editorCapture: ScreenshotEditorCapture?
 
     init(countdownEnabled: Bool, countdownDuration: Int, freezeBeforeSelecting: Bool, videoTimeLimitMinutes: Int) {
         self.countdownEnabled = countdownEnabled
@@ -377,7 +381,7 @@ class CapturePickerPanel: CaptureBarPanel {
         countdownEnabled: Bool,
         countdownDuration: Int,
         freezeBeforeSelecting: Bool = false,
-        isReplacement: Bool = false,
+        editorCapture: ScreenshotEditorCapture? = nil,
         videoTimeLimitMinutes: Int = 0,
         onCapture: @escaping (CapturePickerMode, Bool, Int, Int) -> Void,
         onCancel: @escaping () -> Void
@@ -391,7 +395,7 @@ class CapturePickerPanel: CaptureBarPanel {
         self.state.countdownEnabled = countdownEnabled
         self.state.countdownDuration = countdownDuration
         self.state.freezeBeforeSelecting = freezeBeforeSelecting
-        self.state.isReplacement = isReplacement
+        self.state.editorCapture = editorCapture
         self.state.videoTimeLimitMinutes = videoTimeLimitMinutes
         self.intent = intent
         self.onCapture = onCapture
@@ -432,7 +436,7 @@ class CapturePickerPanel: CaptureBarPanel {
     }
 
     func dismiss() {
-        if state.isReplacement { finishCancel() }
+        if state.editorCapture != nil { finishCancel() }
         removeKeyboardMonitors()
         orderOut(nil)
     }
@@ -490,7 +494,7 @@ class CapturePickerPanel: CaptureBarPanel {
             )
             return true
         case "p":
-            if intent.captureType == .screenshot && !state.isReplacement {
+            if intent.captureType == .screenshot && state.editorCapture == nil {
                 finishCapture(
                     mode: .scrolling,
                     countdownEnabled: false,
@@ -582,7 +586,9 @@ private struct CapturePickerView: View {
     }
 
     private var modeLabel: String {
-        if state.isReplacement { return L10n.text("PickerReplaceImage") }
+        if let action = state.editorCapture {
+            return action == .add ? L10n.text("ShotImageAdd") : L10n.text("PickerReplaceImage")
+        }
         switch intent {
         case .screenshot: return L10n.text("PickerScreenshot")
         case .video: return L10n.text("PickerVideo")
@@ -645,7 +651,7 @@ private struct CapturePickerView: View {
 
             windowOptions
 
-            if intent.captureType == .screenshot && !state.isReplacement {
+            if intent.captureType == .screenshot && state.editorCapture == nil {
                 Button { onCapture(.scrolling, false, 0, 0) } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "arrow.down.doc")

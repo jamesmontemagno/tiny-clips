@@ -198,6 +198,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     /// Arrow and line outlines start outside the body, so they frame it rather than cover it.
     @Published var outlineAlignment: StrokeAlignment = .outside { didSet { scheduleDefaultToolsSave() } }
     @Published var selectedEmoji: String = EmojiPalette.defaultEmoji { didSet { scheduleDefaultToolsSave() } }
+    @Published private var imageDefault = ScreenshotImageAppearance() { didSet { scheduleDefaultToolsSave() } }
     @Published private var lensDefault = MagnifyLens() { didSet { scheduleDefaultToolsSave() } }
     @Published private var lensSizeDefault = MagnifyLens.defaultSizePercent { didSet { scheduleDefaultToolsSave() } }
     @Published var pointerDefault = PointerAppearance() { didSet { scheduleDefaultToolsSave() } }
@@ -779,10 +780,11 @@ class ScreenshotEditorViewModel: ObservableObject {
             let width = textBoxMetric(ann.textBoxStyle.borderWidth, forRenderedImageWidth: size.width)
             return width > 0 && path.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 1).contains(pixelPoint)
         }
-        if ann.tool == .emoji || ann.tool == .pointer || ann.isRotated {
+        if ann.tool == .emoji || ann.tool == .image || ann.tool == .pointer || ann.isRotated {
             let padding: CGFloat
             switch ann.tool {
             case .emoji: padding = emojiHitPaddingPixels
+            case .image: padding = 0
             case .text: padding = size.width * 0.03
             default: padding = size.width * 0.01
             }
@@ -1041,6 +1043,35 @@ class ScreenshotEditorViewModel: ObservableObject {
             points: []
         ))
         rememberRecentEmoji(selectedEmoji)
+    }
+
+    func placeImageAnnotation(_ pixels: CGImage) {
+        guard let frame = visiblePixelRect else { return }
+        let size = CGSize(width: pixels.width, height: pixels.height)
+        let rect = ScreenshotImageGeometry.initialRect(size: size, in: frame)
+        selectedTool = .image
+        commitAnnotation(ScreenshotAnnotation(
+            tool: .image, rect: Self.normalizedRect(rect, in: imagePixelSize),
+            color: .clear, lineWidth: 0, text: "", points: [],
+            imagePixels: pixels, imageAppearance: imageDefault
+        ))
+    }
+
+    var imageAppearanceForInspector: ScreenshotImageAppearance {
+        get {
+            guard let index = selectedIndex(using: { $0 == .image }) else { return imageDefault }
+            return annotations[index].imageAppearance
+        }
+        set {
+            guard newValue.isValid, newValue != imageAppearanceForInspector else { return }
+            guard let index = selectedIndex(using: { $0 == .image }) else {
+                imageDefault = newValue
+                return
+            }
+            recordPaintHistory()
+            annotations[index].imageAppearance = newValue
+            markDirty()
+        }
     }
 
     private var selectedLensIndex: Int? {
@@ -1341,6 +1372,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         tools.lens = lensDefault
         tools.lensSize = lensSizeDefault
         tools.emoji = selectedEmoji
+        tools.image = imageDefault
         tools.redaction = redactionStrength
         tools.pixelate = redactionStrength != .solid && pixelate
     }
@@ -1424,6 +1456,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         lensDefault = tools.lens
         lensSizeDefault = tools.lensSize
         selectedEmoji = tools.emoji
+        imageDefault = tools.image
         redactionStrength = tools.redaction
         pixelate = tools.pixelate
     }
@@ -1483,6 +1516,9 @@ class ScreenshotEditorViewModel: ObservableObject {
             label(L10n.text("EditorLabelShare"), at: center)
         case .number: placeNumberAnnotation(at: center)
         case .emoji: placeEmojiAnnotation(at: center)
+        case .image:
+            guard let pixels = ScreenshotStyleSample.image else { return nil }
+            placeImageAnnotation(pixels)
         case .pointer:
             let tip = PointerGeometry.hotspot(for: pointerDefault.style)
             let centered = CGPoint(x: 0.5 + (tip.x - 0.5) * newPointerSize / imagePixelSize.width,
@@ -1898,7 +1934,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     var showsAnyStyleControls: Bool {
-        primaryStyleControlsVisible || showsLineWidthControl || showsArrowStyleControl || showsNumberSizeControl || showsRedactionStrengthControl || showsTextStyleControls || showsEmojiPicker || inspectorTool == .pointer || inspectorTool == .magnify || showsRotationControl
+        primaryStyleControlsVisible || showsLineWidthControl || showsArrowStyleControl || showsNumberSizeControl || showsRedactionStrengthControl || showsTextStyleControls || showsEmojiPicker || inspectorTool == .image || inspectorTool == .pointer || inspectorTool == .magnify || showsRotationControl
     }
 
     var showsTextStyleControls: Bool {
@@ -1909,7 +1945,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         switch inspectorTool {
         case .rectangle, .circle, .shape, .arrow, .line, .pencil, .text, .callout, .number:
             return true
-        case .move, .background, .crop, .blur, .emoji, .pointer, .magnify:
+        case .move, .background, .crop, .blur, .emoji, .image, .pointer, .magnify:
             return false
         }
     }
@@ -2477,6 +2513,9 @@ class ScreenshotEditorViewModel: ObservableObject {
             guard let index = annotationIndex(at: point) else { return .tool(.move) }
             return .edit(index, handleTarget(at: point, for: annotations[index], displaySize: displaySize, selected: false) ?? .body)
         }
+        if selectedTool == .image, let index = annotationIndex(at: point), annotations[index].tool == .image {
+            return .edit(index, .body)
+        }
         if selectedTool == .magnify, let index = annotations.indices.reversed().first(where: {
             annotations[$0].tool == .magnify && contains(point, in: annotations[$0])
         }) {
@@ -2496,7 +2535,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             selectedAnnotationIndex = annotationIndex(at: point)
             return
         }
-        if selectedTool == .magnify, case .edit(let index, _) = canvasDrag {
+        if selectedTool == .magnify || selectedTool == .image, case .edit(let index, _) = canvasDrag {
             selectedAnnotationIndex = index
             return
         }
@@ -2608,7 +2647,7 @@ class ScreenshotEditorViewModel: ObservableObject {
                 points: pencilPoints
             )
 
-        case .text, .callout, .number, .emoji, .pointer, .magnify, .background, .move:
+        case .text, .callout, .number, .emoji, .image, .pointer, .magnify, .background, .move:
             break
 
         default:
@@ -2909,6 +2948,18 @@ class ScreenshotEditorViewModel: ObservableObject {
     /// Drags a corner, keeping the opposite one where it was. With `keepsSidesEqual` (Shift), a
     /// shape keeps its sides equal, as when drawing it.
     private func resizeAnnotation(at index: Int, from handle: AnnotationResizeHandle, to point: CGPoint, keepsSidesEqual: Bool = false) {
+        if annotations[index].tool == .image, let pixels = annotations[index].imagePixels {
+            let size = hitTestImageSize
+            let rect = ScreenshotImageGeometry.resized(
+                RotatableAnnotationGeometry.scaledRect(dragOriginalRect, in: size), rotation: dragOriginalRotation,
+                left: handle == .topLeft || handle == .bottomLeft, top: handle == .topLeft || handle == .topRight,
+                to: scaledPoint(point, imageSize: size, origin: .zero),
+                lockedTo: keepsSidesEqual ? CGSize(width: pixels.width, height: pixels.height) : nil
+            )
+            annotations[index].rect = Self.normalizedRect(rect, in: size)
+            markDirty()
+            return
+        }
         if annotations[index].tool == .callout {
             var annotation = annotations[index]
             let left = handle == .topLeft || handle == .bottomLeft
@@ -3385,7 +3436,8 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     private func restoreCanvasState(_ state: EditorCanvasState) {
-        let selectedID = selectedAnnotationIsText || selectedLensIndex != nil ? selectedAnnotationIndex.map { annotations[$0].id } : nil
+        let keepSelection = selectedAnnotationIsText || selectedLensIndex != nil || inspectorTool == .image
+        let selectedID = keepSelection ? editableSelectionIndex.map { annotations[$0].id } : nil
         if replacementID != state.replacementID {
             selectedTool = .move
             replacementID = state.replacementID
@@ -3614,6 +3666,9 @@ class ScreenshotEditorViewModel: ObservableObject {
             return bounds(of: RotatableAnnotationGeometry.corners(of: rect, rotation: annotation.rotation, in: size))
         case .magnify:
             return MagnifyLens.visualBounds(scaledRect(annotation.rect, imageSize: size, origin: .zero))
+        case .image:
+            let corners = RotatableAnnotationGeometry.corners(of: annotation.rect, rotation: annotation.rotation, in: size)
+            return annotation.imageAppearance.dropShadow.includingShadow(of: bounds(of: corners))
         case .pointer:
             let pointer = annotation.pointer
             let rect = RotatableAnnotationGeometry.scaledRect(annotation.rect.standardized, in: size)
@@ -4455,7 +4510,8 @@ class ScreenshotEditorViewModel: ObservableObject {
     ) -> NSBitmapImageRep? {
         precondition(Thread.isMainThread, "Screenshot export rendering must run on the main thread.")
 
-        guard let original = originalImage, imagePixelSize.width > 0 else { return nil }
+        guard let original = originalImage, imagePixelSize.width > 0,
+              !annotations.contains(where: { $0.tool == .image && $0.imagePixels == nil }) else { return nil }
 
         // A pending crop selection never changes the output; only an applied crop does.
         guard let cropPixelRect = explicitCropPixelRect ?? visiblePixelRect else {
@@ -4897,6 +4953,36 @@ class ScreenshotEditorViewModel: ObservableObject {
                 )
                 str.draw(at: drawPoint, withAttributes: attrs)
             }
+
+        case .image:
+            guard let pixels = annotation.imagePixels else { return false }
+            let style = annotation.imageAppearance
+            let shadow = style.dropShadow
+            ctx.saveGState()
+            if style.opacity < 1 {
+                ctx.setAlpha(style.opacity)
+                ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+            }
+            // Composite the rotated, clipped alpha as a unit. Offsets stay in canvas axes.
+            if shadow.isVisible {
+                ctx.setShadow(offset: CGSize(width: shadow.offsetX, height: -shadow.offsetY),
+                              blur: shadow.blur, color: NSColor.black.withAlphaComponent(shadow.opacity).cgColor)
+                ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+            }
+            ctx.saveGState()
+            withRotation(annotation, around: pixelRect, in: ctx) { rect in
+                let radius = style.radius(in: rect)
+                if radius > 0 {
+                    ctx.addPath(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
+                    ctx.clip()
+                }
+                ctx.interpolationQuality = .high
+                ctx.draw(pixels, in: rect)
+            }
+            ctx.restoreGState()
+            if shadow.isVisible { ctx.endTransparencyLayer() }
+            if style.opacity < 1 { ctx.endTransparencyLayer() }
+            ctx.restoreGState()
 
         case .emoji:
             let str = annotation.text as NSString

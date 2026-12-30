@@ -380,6 +380,34 @@ final class AutomationCaptureTargetsTests: XCTestCase {
 
     private let imageSize = CGSize(width: 400, height: 200)
 
+    func testImageAnnotationUsesSourcePixelsAndRejectsUnrelatedOptions() throws {
+        let item: [String: Any] = [
+            "type": "image", "imagePath": "/Library/Logo.png", "rotationDegrees": -90, "cornerRadius": 8, "opacity": 0.5,
+            "bounds": ["x": 40, "y": 20, "width": 200, "height": 50],
+            "dropShadow": ["enabled": true, "offsetX": -7]
+        ]
+        let mark = try XCTUnwrap(AutomationAnnotations.parse([item], imagePixelSize: imageSize).first)
+        XCTAssertEqual(mark.tool, .image)
+        XCTAssertEqual(mark.rect, CGRect(x: 0.1, y: 0.1, width: 0.5, height: 0.25))
+        XCTAssertEqual(mark.rotation, -.pi / 2, accuracy: 0.0001)
+        XCTAssertEqual(mark.imageAppearance, ScreenshotImageAppearance(
+            cornerRadius: 8, dropShadow: ScreenshotImageShadow(enabled: true, offsetX: -7), opacity: 0.5))
+        var missing = item
+        missing.removeValue(forKey: "imagePath")
+        XCTAssertThrowsError(try AutomationAnnotations.parse([missing], imagePixelSize: imageSize))
+        let invalid: [[String: Any]] = [
+            ["type": "pointer"], ["imagePath": " "], ["opacity": 1.1], ["shadow": false], ["color": "#FFFFFF"],
+            ["rotationDegrees": -181], ["cornerRadius": 101], ["dropShadow": ["enabled": 1]],
+            ["dropShadow": ["offsetY": 101]], ["dropShadow": ["color": "#000000"]], ["dropShadow": NSNull()],
+            ["bounds": ["x": 40, "y": 10, "width": -10, "height": 10]],
+            ["bounds": ["x": 0, "y": 100, "width": 10, "height": 101]]
+        ]
+        for change in invalid {
+            let edited = item.merging(change) { $1 }
+            XCTAssertThrowsError(try AutomationAnnotations.parse([edited], imagePixelSize: imageSize), "\(change)")
+        }
+    }
+
     func testParsesFullToolboxIntoNormalizedEditorAnnotations() throws {
         let annotations = try AutomationAnnotations.parse([
             ["type": "rectangle", "bounds": ["x": 40, "y": 20, "width": 200, "height": 100], "color": "#00FF00", "fillColor": "#8000FF00"],
@@ -627,7 +655,7 @@ final class AutomationCaptureTargetsTests: XCTestCase {
     }
 
     @MainActor
-    func testRenderWritesNewImageAndLeavesSourceUntouched() throws {
+    func testRenderWritesNewImageAndLeavesSourceUntouched() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("AutomationAnnotateTests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -645,32 +673,59 @@ final class AutomationCaptureTargetsTests: XCTestCase {
         let sourceData = try Data(contentsOf: sourceURL)
 
         var askedForDestination = false
-        XCTAssertThrowsError(try AutomationAnnotations.render(
-            sourceURL: sourceURL,
-            annotationsJSON: [[
-                "type": "callout", "bounds": ["x": 10, "y": 190, "width": 100, "height": 10],
-                "points": [["x": 100, "y": 100]], "text": "Does not fit"
-            ]] as [Any]
-        ) { _ in
-            askedForDestination = true
-            return directory.appendingPathComponent("invalid.png")
-        })
+        let logo = directory.appendingPathComponent("logo.png")
+        context.setFillColor(NSColor.red.cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: 400, height: 200))
+        let logoData = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        try logoData.write(to: logo)
+        let image: [String: Any] = ["type": "image", "imagePath": logo.path,
+                                    "bounds": ["x": 200, "y": 50, "width": 100, "height": 50]]
+        let resolve: @MainActor (String) throws -> URL = { path in
+            try AutomationCommandRouter.studioOverlayMediaURL(path: path, kind: .image, directories: [directory], recentPaths: [])
+        }
+        let link = directory.appendingPathComponent("link.png")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: logo)
+        let damaged = directory.appendingPathComponent("bad.png")
+        try Data("invalid".utf8).write(to: damaged)
+        let invalid: [[String: Any]] = [
+            ["type": "callout", "bounds": ["x": 10, "y": 190, "width": 100, "height": 10],
+             "points": [["x": 100, "y": 100]], "text": "Does not fit"],
+            image.merging(["imagePath": link.path]) { $1 },
+            image.merging(["imagePath": damaged.path]) { $1 },
+        ]
+        for bad in invalid {
+            do {
+                _ = try await AutomationAnnotations.render(sourceURL: sourceURL, annotationsJSON: [image, bad], resolveImage: resolve) { _ in
+                    askedForDestination = true
+                    return directory.appendingPathComponent("invalid.png")
+                }
+                XCTFail("Invalid input succeeded.")
+            } catch let error as AutomationError {
+                XCTAssertTrue(error.code == .invalidParams || error.code == .notFound)
+            }
+        }
         XCTAssertFalse(askedForDestination)
 
-        let rendered = try AutomationAnnotations.render(
+        let rendered = try await AutomationAnnotations.render(
             sourceURL: sourceURL,
             annotationsJSON: [
+                image,
                 ["type": "redact", "bounds": ["x": 0, "y": 0, "width": 100, "height": 100], "redactionStyle": "solid"],
-            ] as [Any]
+            ] as [Any], resolveImage: resolve
         ) { fileExtension in
             directory.appendingPathComponent("annotated.\(fileExtension)")
         }
 
-        XCTAssertEqual(rendered.count, 1)
+        XCTAssertEqual(rendered.count, 2)
         XCTAssertNotEqual(rendered.url, sourceURL)
         XCTAssertEqual(try Data(contentsOf: sourceURL), sourceData)
         let output = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: rendered.url)))
-        XCTAssertGreaterThan(output.pixelsWide, 0)
+        XCTAssertEqual(output.pixelsWide, 400)
+        XCTAssertEqual(output.pixelsHigh, 200)
+        XCTAssertEqual(try Data(contentsOf: logo), logoData)
+        let center = try XCTUnwrap(output.colorAt(x: 250, y: 75)?.usingColorSpace(.deviceRGB))
+        XCTAssertGreaterThan(center.redComponent, 0.9)
+        XCTAssertLessThan(center.greenComponent, 0.1)
         // The solid redaction covers the top-left corner of the image.
         let corner = try XCTUnwrap(output.colorAt(x: 2, y: 2)?.usingColorSpace(.deviceRGB))
         XCTAssertLessThan(corner.brightnessComponent, 0.1)

@@ -5,6 +5,196 @@ import XCTest
 
 final class ScreenshotEditorViewModelTests: XCTestCase {
     @MainActor
+    func testImagePlacementUsesCropPixelsAndHistoryRetainsTheSource() throws {
+        let frame = CGRect(x: 120, y: 40, width: 1200, height: 800)
+        XCTAssertEqual(ScreenshotImageGeometry.initialRect(size: CGSize(width: 1600, height: 900), in: frame),
+                       CGRect(x: 420, y: 271.25, width: 600, height: 337.5))
+        XCTAssertEqual(ScreenshotImageGeometry.initialRect(size: CGSize(width: 400, height: 1600), in: frame),
+                       CGRect(x: 670, y: 240, width: 100, height: 400))
+        let (editor, cleanup) = try makeEditor(width: 1600, height: 1000)
+        defer { cleanup() }
+        XCTAssertTrue(applyCrop(editor, to: frame, sourceSize: editor.imagePixelSize))
+        let (icon, removeIcon) = try makeEditor(width: 64, height: 64)
+        let pixels = try ScreenshotReplacement.decode(icon.sourceURL).image
+        removeIcon()
+        let base = editor.originalImage
+        editor.placeImageAnnotation(pixels)
+        let mark = try XCTUnwrap(editor.annotations.first)
+        XCTAssertEqual(editor.editableSelectionIndex, 0)
+        XCTAssertEqual(editor.inspectorTool, .image)
+        XCTAssertEqual(editor.annotationPixelBounds(mark), CGRect(x: 688, y: 408, width: 64, height: 64))
+        XCTAssertTrue(editor.originalImage === base)
+        XCTAssertFalse(editor.replacementSaves.protectsInputs)
+        editor.undo()
+        XCTAssertTrue(editor.annotations.isEmpty)
+        XCTAssertEqual(editor.appliedCropPixelRect, frame)
+        editor.redo()
+        XCTAssertTrue(editor.annotations.first?.imagePixels === pixels)
+        XCTAssertNotNil(editor.renderFinalImage())
+        editor.selectedAnnotationIndex = 0
+        XCTAssertTrue(editor.deleteSelectedAnnotation())
+        editor.undo()
+        XCTAssertTrue(editor.annotations.first?.imagePixels === pixels)
+        let mapped = ScreenshotReplacementTransform(from: editor.imagePixelSize, to: CGSize(width: 800, height: 500),
+                                                   placement: .fit).map(mark)
+        XCTAssertTrue(mapped.imagePixels === pixels)
+        XCTAssertEqual(mapped.rect, mark.rect)
+    }
+
+    @MainActor
+    func testImageRotatedCornersStayAnchoredAndShiftUsesOriginalPixelsMidDrag() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let pixels = try ScreenshotReplacement.decode(editor.sourceURL).image
+        editor.placeImageAnnotation(pixels)
+        let size = editor.imagePixelSize
+        let original = CGRect(x: 0.35, y: 0.3, width: 0.3, height: 0.4)
+        let angle: CGFloat = .pi / 6
+        editor.annotations[0].rect = original
+        editor.annotations[0].rotation = angle
+        func normalized(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x / size.width, y: p.y / size.height) }
+        let corners = RotatableAnnotationGeometry.corners(of: original, rotation: angle, in: size)
+        XCTAssertEqual(editor.annotationIndex(at: CGPoint(x: 0.5, y: 0.5)), 0)
+        XCTAssertNil(editor.annotationIndex(at: original.origin))
+        for index in corners.indices {
+            editor.selectedAnnotationIndex = 0
+            let start = normalized(corners[index])
+            let anchor = corners[3 - index]
+            let local = CGPoint(x: anchor.x + (index.isMultiple(of: 2) ? -140 : 140),
+                                y: anchor.y + (index < 2 ? -60 : 60))
+            let end = normalized(RotatableAnnotationGeometry.rotate(local, around: anchor, by: angle))
+            editor.handleDrag(start: start, current: end)
+            let free = editor.annotations[0].rect
+            XCTAssertEqual(free.width * size.width, 140, accuracy: 0.001)
+            XCTAssertEqual(free.height * size.height, 60, accuracy: 0.001)
+            editor.handleDrag(start: start, current: end, isAspectLocked: true)
+            let locked = editor.annotations[0].rect
+            XCTAssertEqual(locked.width * size.width, 136, accuracy: 0.001)
+            XCTAssertEqual(locked.height * size.height, 68, accuracy: 0.001)
+            for rect in [free, locked] {
+                let fixed = RotatableAnnotationGeometry.corners(of: rect, rotation: angle, in: size)[3 - index]
+                XCTAssertEqual(fixed.x, anchor.x, accuracy: 0.001)
+                XCTAssertEqual(fixed.y, anchor.y, accuracy: 0.001)
+            }
+            editor.handleDragEnd(start: start, end: end)
+            XCTAssertEqual(editor.annotations[0].rect, free)
+            editor.undo()
+            XCTAssertEqual(editor.annotations[0].rect, original)
+        }
+        editor.selectedAnnotationIndex = 0
+        editor.handleDrag(start: normalized(corners[0]), current: normalized(corners[3]))
+        XCTAssertEqual(editor.annotations[0].rect.width * size.width, 1, accuracy: 0.001)
+        editor.finishCancelledGesture()
+        XCTAssertEqual(editor.annotations[0].rect, original)
+        let grip = RotatableAnnotationGeometry.rotationHandle(for: original, rotation: angle, in: size)
+        editor.handleDragEnd(start: normalized(grip), end: CGPoint(x: 0.7, y: 0.48), isAspectLocked: true)
+        XCTAssertEqual(try XCTUnwrap(editor.selectedAnnotationRotationDegrees()), 90, accuracy: 0.001)
+        editor.handleDragEnd(start: CGPoint(x: 0.5, y: 0.5), end: CGPoint(x: 0.6, y: 0.4))
+        XCTAssertEqual(editor.annotations[0].rect.midX, 0.6, accuracy: 0.001)
+        editor.undo()
+        XCTAssertEqual(editor.annotations[0].rect, original)
+        editor.undo()
+        XCTAssertEqual(editor.annotations[0].rotation, angle)
+        editor.undo()
+        XCTAssertTrue(editor.annotations.isEmpty)
+    }
+
+    @MainActor
+    func testImageStyleDefaultsMigrateAndRestyleOnlyChangedImagesTogether() throws {
+        let (fixture, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let suite = "ImageDefaults-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = ScreenshotDefaultToolPreferences(defaults: defaults)
+        var old = fixture.lookStyle.tools
+        old.numberSize = 1.25
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as? [String: Any])
+        json.removeValue(forKey: "image")
+        defaults.set(try JSONSerialization.data(withJSONObject: json), forKey: ScreenshotDefaultToolPreferences.key)
+        let editor = ScreenshotEditorViewModel(url: fixture.sourceURL, toolPreferences: preferences)
+        editor.selectedTool = .image
+        XCTAssertEqual(editor.lookStyle.tools.numberSize, 1.25)
+        XCTAssertEqual(editor.imageAppearanceForInspector, ScreenshotImageAppearance())
+        let pixels = try ScreenshotReplacement.decode(editor.sourceURL).image
+        editor.imageAppearanceForInspector.cornerRadius = 9
+        editor.placeImageAnnotation(pixels)
+        editor.setAdjustingSelectedPaint(true)
+        editor.imageAppearanceForInspector.cornerRadius = 16
+        editor.imageAppearanceForInspector.cornerRadius = 30
+        editor.setAdjustingSelectedPaint(false)
+        editor.undo()
+        XCTAssertEqual(editor.annotations[0].imageAppearance.cornerRadius, 9)
+        XCTAssertEqual(editor.editableSelectionIndex, 0)
+        editor.redo()
+        editor.placeImageAnnotation(pixels)
+        editor.updateSelectedAnnotationRotationDegrees(45)
+        editor.flushDefaultTools()
+        XCTAssertEqual(try preferences.load(over: old).image.cornerRadius, 9)
+        let appearance = ScreenshotImageAppearance(cornerRadius: 14,
+            dropShadow: .init(enabled: true, blur: 25, opacity: 0.4, offsetX: -10, offsetY: 18), opacity: 0.7)
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(appearance)) as? [String: Any])
+        legacy.removeValue(forKey: "opacity")
+        let migrated = try JSONDecoder().decode(ScreenshotImageAppearance.self, from: JSONSerialization.data(withJSONObject: legacy))
+        XCTAssertEqual(migrated.opacity, 1)
+        XCTAssertEqual(migrated.dropShadow, appearance.dropShadow)
+        var style = editor.lookStyle
+        style.tools.image = appearance
+        let named = ScreenshotLook(id: UUID(), name: "Images", style: style)
+        let draft = ScreenshotStyleDraft(named)
+        draft.inspector.imageAppearanceForInspector.dropShadow.enabled = false
+        XCTAssertEqual(draft.style.tools.image.dropShadow.offsetX, -10)
+        XCTAssertTrue(named.style.tools.image.dropShadow.enabled)
+        XCTAssertEqual(try JSONDecoder().decode(ScreenshotLook.self, from: JSONEncoder().encode(named)), named)
+        editor.applyLook(named)
+        editor.placeImageAnnotation(pixels)
+        XCTAssertEqual(editor.annotations.map(\.imageAppearance.cornerRadius), [30, 9, 14])
+        let before = editor.annotations
+        XCTAssertEqual(editor.restyleCount, 2)
+        editor.restyleExistingMarkup()
+        XCTAssertEqual(editor.restyleCount, 0)
+        XCTAssertTrue(editor.annotations.allSatisfy { $0.imageAppearance == appearance && $0.imagePixels === pixels })
+        XCTAssertEqual(editor.annotations.map(\.rect), before.map(\.rect))
+        XCTAssertEqual(editor.annotations.map(\.rotation), before.map(\.rotation))
+        editor.undo()
+        XCTAssertEqual(editor.annotations.map(\.imageAppearance), before.map(\.imageAppearance))
+        XCTAssertFalse(editor.isModified(named))
+        editor.clearAnnotationSelection()
+        editor.imageAppearanceForInspector.dropShadow.enabled = false
+        XCTAssertTrue(editor.isModified(named))
+        editor.flushDefaultTools()
+        XCTAssertEqual(try preferences.load(over: old).image.cornerRadius, 9)
+    }
+
+    @MainActor
+    func testEditorImageAcquisitionIsPrivateCancellableAndBusySafe() async throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let manager = CaptureManager()
+        let pixels = try ScreenshotReplacement.decode(editor.sourceURL).image
+        let acquired = try await manager.performEditorCapture(for: .add, checkPermission: { true }) {
+            XCTAssertTrue(manager.isAnyCaptureInProgress)
+            do {
+                _ = try await manager.captureEditorImage(for: .add)
+                XCTFail("A nested capture must not reach the picker")
+            } catch ScreenshotReplacementError.busy {}
+            return (pixels, 2)
+        }
+        XCTAssertTrue(acquired?.image === pixels)
+        let cancelled = try await manager.performEditorCapture(for: .add, checkPermission: { true }) { nil }
+        XCTAssertNil(cancelled)
+        do {
+            _ = try await manager.performEditorCapture(for: .add, checkPermission: { false }) {
+                XCTFail("Denied capture must not request pixels")
+                return nil
+            }
+            XCTFail("Permission denial is not a cancellation")
+        } catch ScreenshotImageInput.Failure.denied {}
+        XCTAssertFalse(manager.isAnyCaptureInProgress)
+        XCTAssertFalse(editor.canUndo)
+    }
+
+    @MainActor
     func testReplacementRefusesBusyCaptureAndDamagedFiles() async throws {
         let manager = CaptureManager()
         try await manager.performAutomationCapture {

@@ -244,6 +244,25 @@ struct ScreenshotStyleSample: View {
     }
     @State private var preview: CGImage?
 
+    /// A fixed, opaque sample makes the clip and shadow easy to see without accessing user images.
+    static let image: CGImage? = {
+        let renderer = ImageRenderer(content: Canvas { context, size in
+            let sky = Gradient(colors: [Color(red: 0.26, green: 0.36, blue: 0.75),
+                                        Color(red: 0.98, green: 0.68, blue: 0.52)])
+            context.fill(Path(CGRect(origin: .zero, size: size)),
+                         with: .linearGradient(sky, startPoint: .zero, endPoint: CGPoint(x: 0, y: 170)))
+            context.fill(Path(ellipseIn: CGRect(x: 215, y: 48, width: 56, height: 56)), with: .color(.white))
+            var hills = Path()
+            hills.move(to: CGPoint(x: 0, y: 155))
+            hills.addCurve(to: CGPoint(x: 320, y: 104), control1: CGPoint(x: 135, y: 8), control2: CGPoint(x: 170, y: 218))
+            hills.addLine(to: CGPoint(x: 320, y: 200))
+            hills.addLine(to: CGPoint(x: 0, y: 200))
+            hills.closeSubpath()
+            context.fill(hills, with: .color(ScreenshotLookColor(rawValue: 0xFF293650).color))
+        }.frame(width: 320, height: 200))
+        return renderer.cgImage
+    }()
+
     static let window: NSImage? = {
         let renderer = ImageRenderer(content: Canvas { context, _ in
             context.scaleBy(x: 1.25, y: 1.25)

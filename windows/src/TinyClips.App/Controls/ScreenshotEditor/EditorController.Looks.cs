@@ -164,6 +164,7 @@ internal sealed partial class EditorController
         if (!changed) return;
         MarkDirty();
         AnnotationsStructureChanged?.Invoke(this, EventArgs.Empty);
+        if (SelectedAnnotation?.Tool == EditTool.Image) SelectionChanged?.Invoke(this, SelectedAnnotation);
     }
 
     private static Annotation NewStroke(ScreenshotLookTools tools, EditTool tool, ShapeKind kind, Rect bounds)

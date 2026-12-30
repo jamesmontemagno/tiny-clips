@@ -17,7 +17,7 @@ public sealed class ScreenshotStylePaletteException(string message) : Exception(
 public static class ScreenshotStylePalette
 {
     private static readonly string[] CanvasKeys = ["backdrop", "primary", "secondary", "direction", "padding", "corners", "shadow", "frame"];
-    private static readonly string[] MarksKeys = ["ink", "style", "strokeGradient", "fillGradient", "width", "fill", "outline", "outlineWidth", "numeral", "text"];
+    private static readonly string[] MarksKeys = ["ink", "style", "strokeGradient", "fillGradient", "width", "fill", "outline", "outlineWidth", "numeral", "text", "image"];
     private static readonly string[] TextKeys = ["foreground", "boxFill", "boxBorder"];
 
     private static readonly (string Name, ExportFramePreset Preset)[] Frames =
@@ -59,6 +59,12 @@ public static class ScreenshotStylePalette
             RejectUnknown(text, TextKeys, "marks.text");
         }
 
+        var image = marks is null ? null : ReadObject(marks, "image", "marks.image");
+        if (image is not null)
+        {
+            RejectUnknown(image, ["opacity", "cornerRadius", "dropShadow"], "marks.image");
+        }
+
         StrokeGradient? gradient = null;
         if (marks?.ContainsKey("style") == true)
         {
@@ -87,7 +93,7 @@ public static class ScreenshotStylePalette
                 ReadNullableColor(text, "boxBorder", "marks.text.boxBorder", null))
             {
                 Gradient = gradient, StrokeGradient = strokeGradient, FillGradient = fillGradient,
-            }));
+            }) with { Image = ReadImageAppearance(image, "marks.image") });
         if (!look.IsValid)
         {
             throw new ScreenshotStylePaletteException("The style has values outside the allowed ranges.");
@@ -123,6 +129,7 @@ public static class ScreenshotStylePalette
         var fill = tools.Strokes.Rectangle.VisibleFill;
         // A box swatch is the palette's own when it was set on the callout: otherwise the box keeps its look.
         var box = tools.Labels.Rectangle.Box;
+        var shadow = tools.Image.DropShadow;
         var marks = new JsonObject
         {
             ["ink"] = Hex(arrow.Ink),
@@ -131,6 +138,16 @@ public static class ScreenshotStylePalette
             ["outline"] = Hex(arrow.Outline),
             ["outlineWidth"] = arrow.OutlineWidth,
             ["numeral"] = Hex(tools.Counter.Numeral),
+            ["image"] = new JsonObject
+            {
+                ["opacity"] = tools.Image.Opacity,
+                ["cornerRadius"] = tools.Image.CornerRadius,
+                ["dropShadow"] = new JsonObject
+                {
+                    ["enabled"] = shadow.Enabled, ["blur"] = shadow.Blur, ["opacity"] = shadow.Opacity,
+                    ["offsetX"] = shadow.OffsetX, ["offsetY"] = shadow.OffsetY,
+                },
+            },
             ["text"] = new JsonObject
             {
                 ["foreground"] = tools.Labels.Plain.Foreground is { } foreground ? Hex(foreground) : null,
@@ -151,6 +168,34 @@ public static class ScreenshotStylePalette
 
     /// <summary>Whether the style has per-tool settings a palette cannot express: expanding its own palette would change it.</summary>
     public static bool IsCustomized(ScreenshotLookStyle style) => Expand(Project(style)) != style;
+
+    internal static ScreenshotImageAppearance ReadImageAppearance(JsonObject? image, string path)
+    {
+        var appearance = new ScreenshotImageAppearance();
+        if (image is null) return appearance;
+        appearance = appearance with
+        {
+            Opacity = ReadNumber(image, "opacity", $"{path}.opacity", appearance.Opacity, 0, 1),
+            CornerRadius = ReadNumber(image, "cornerRadius", $"{path}.cornerRadius", appearance.CornerRadius, 0, 100),
+        };
+        var key = $"{path}.dropShadow";
+        var shadow = ReadObject(image, "dropShadow", key);
+        if (shadow is null) return appearance;
+
+        RejectUnknown(shadow, ["enabled", "blur", "opacity", "offsetX", "offsetY"], key);
+        var defaults = appearance.DropShadow;
+        var enabled = defaults.Enabled;
+        if (shadow.ContainsKey("enabled") && (shadow["enabled"] is not JsonValue flag || !flag.TryGetValue(out enabled)))
+            throw Invalid($"{key}.enabled", "must be true or false");
+        return appearance with
+        {
+            DropShadow = new ScreenshotImageShadow(enabled,
+                ReadNumber(shadow, "blur", $"{key}.blur", defaults.Blur, 0, 100),
+                ReadNumber(shadow, "opacity", $"{key}.opacity", defaults.Opacity, 0, 1),
+                ReadNumber(shadow, "offsetX", $"{key}.offsetX", defaults.OffsetX, -100, 100),
+                ReadNumber(shadow, "offsetY", $"{key}.offsetY", defaults.OffsetY, -100, 100)),
+        };
+    }
 
     private static ScreenshotLookCanvas ExpandCanvas(JsonObject? canvas)
     {

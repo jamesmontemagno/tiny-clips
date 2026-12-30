@@ -646,6 +646,9 @@ struct ScreenshotEditorCanvasView: View {
     }
 
     private var canvasAccessibilityHint: String {
+        if viewModel.inspectorTool == .image {
+            return viewModel.editableSelectionIndex == nil ? L10n.text("ShotImageAdd") : L10n.text("ShotImageHint")
+        }
         switch viewModel.selectedTool {
         case .magnify:
             return L10n.text("EditorCanvasLensHint")
@@ -896,6 +899,26 @@ struct ScreenshotEditorCanvasView: View {
             let glyph = Text(annotation.text)
                 .font(.system(size: EmojiAnnotationMath.glyphFontSize(forSide: scaledRect.height)))
             rotated.draw(glyph, at: .zero, anchor: .center)
+
+        case .image:
+            guard let pixels = annotation.imagePixels else { return }
+            let style = annotation.imageAppearance
+            let shadow = style.dropShadow
+            var group = context
+            group.opacity = Double(style.opacity)
+            group.drawLayer { shadowLayer in
+                if shadow.isVisible {
+                    shadowLayer.addFilter(.shadow(color: .black.opacity(Double(shadow.opacity)), radius: shadow.blur * pixelScale,
+                                                  x: shadow.offsetX * pixelScale, y: shadow.offsetY * pixelScale))
+                }
+                shadowLayer.drawLayer { layer in
+                    let (rotated, rect) = rotatedDrawing(layer, annotation: annotation, scaledRect: scaledRect)
+                    var body = rotated
+                    let radius = style.radius(in: rect, scale: pixelScale)
+                    if radius > 0 { body.clip(to: Path(roundedRect: rect, cornerRadius: radius)) }
+                    body.draw(Image(decorative: pixels, scale: 1).interpolation(.high), in: rect)
+                }
+            }
 
         case .pointer:
             let (rotated, rect) = rotatedDrawing(context, annotation: annotation, scaledRect: scaledRect)

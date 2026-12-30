@@ -152,7 +152,8 @@ final class AutomationStyleCommandTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: h.root) }
         let palette: [String: Any] = [
             "canvas": ["backdrop": "solid", "primary": "#102030", "padding": 40],
-            "marks": ["ink": "#FF0000", "width": 6]]
+            "marks": ["ink": "#FF0000", "width": 6,
+                      "image": ["opacity": 0.4, "cornerRadius": 12, "dropShadow": ["enabled": false, "offsetY": -9, "opacity": 0.6]]]]
         let saved = try await h.router.execute(command: "screenshot.style.save", params: ["name": "Red", "style": palette])
         let id = try XCTUnwrap(saved["styleId"] as? String)
         let get = try await h.router.execute(command: "screenshot.style.get", params: ["styleId": id])
@@ -160,6 +161,20 @@ final class AutomationStyleCommandTests: XCTestCase {
         let style = try XCTUnwrap(get["style"] as? [String: Any])
         XCTAssertEqual((style["canvas"] as? [String: Any])?["primary"] as? String, "#102030")
         XCTAssertEqual((style["marks"] as? [String: Any])?["ink"] as? String, "#FF0000")
+        let image = try XCTUnwrap((style["marks"] as? [String: Any])?["image"] as? [String: Any])
+        XCTAssertEqual(image["cornerRadius"] as? Double, 12)
+        XCTAssertEqual(image["opacity"] as? Double, 0.4)
+        let shadow = try XCTUnwrap(image["dropShadow"] as? [String: Any])
+        XCTAssertEqual(shadow["enabled"] as? Bool, false)
+        XCTAssertEqual(shadow["offsetY"] as? Double, -9)
+        XCTAssertEqual(shadow["opacity"] as? Double, 0.6)
+        XCTAssertEqual(shadow["blur"] as? Double, 4)
+        for key in ["imagePath", "rotationDegrees", "bounds"] {
+            await assertError(.invalidParams) {
+                _ = try await h.router.execute(command: "screenshot.style.save", params: [
+                    "name": "Bad", "style": ["marks": ["image": [key: 1]]]])
+            }
+        }
 
         await assertError(.conflict) {
             _ = try await h.router.execute(command: "screenshot.style.save", params: ["name": "red", "style": palette])

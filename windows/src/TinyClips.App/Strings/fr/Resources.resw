@@ -530,7 +530,7 @@ Approbation
     <value>3. Essayez une demande précise</value>
   </data>
   <data name="BookEditorAnnotationsAndAdjustments.Subtitle" xml:space="preserve">
-    <value>Ajoutez des formes, des flèches droites ou courbes, des lignes, des traits à main levée, du texte, des pastilles numérotées ou des emojis. Faites glisser la nouvelle annotation ou ses poignées pour l’ajuster. Cliquez ailleurs ou faites-y glisser le pointeur pour en ajouter une autre avec le même outil. Faites un clic droit sur la zone de travail pour désélectionner l’annotation et modifier les paramètres par défaut de l’outil. Utilisez Sélectionner pour choisir une annotation plus ancienne.</value>
+    <value>Ajoutez des formes, des flèches droites ou courbes, des lignes, des traits à main levée, du texte, des pastilles numérotées ou des emojis. Faites glisser la nouvelle annotation ou ses poignées pour l’ajuster. Cliquez ailleurs ou faites-y glisser le pointeur pour en ajouter une autre avec le même outil. Faites un clic droit sur la zone de travail pour désélectionner l’annotation et modifier les paramètres par défaut de l’outil. Utilisez Sélectionner pour choisir une annotation plus ancienne. Utilisez Image pour ajouter un fichier, une image du presse-papiers ou une nouvelle capture. Maintenez Maj pendant le redimensionnement pour rétablir les proportions d’origine. Réglez la rotation, les coins et l’ombre dans l’inspecteur.</value>
   </data>
   <data name="BookEditorAnnotationsAndAdjustments.Title" xml:space="preserve">
     <value>Annotations et réglages</value>
@@ -15458,5 +15458,74 @@ Réglez la vitesse pour lire confortablement.</value>
   </data>
   <data name="WelcomeWindowsWindow" xml:space="preserve">
     <value>Capturer une fenêtre</value>
+  </data>
+  <data name="EditorRailImage.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Ajouter une image</value>
+  </data>
+  <data name="ShotImageAdd" xml:space="preserve">
+    <value>Ajouter une image</value>
+  </data>
+  <data name="ShotImageBlur.AccessibleName" xml:space="preserve">
+    <value>Flou</value>
+  </data>
+  <data name="ShotImageBlur.Title" xml:space="preserve">
+    <value>Flou</value>
+  </data>
+  <data name="ShotImageCapture.Text" xml:space="preserve">
+    <value>Faire une capture d’écran…</value>
+  </data>
+  <data name="ShotImageCaptureFailed" xml:space="preserve">
+    <value>Impossible de faire une capture d’écran. Vérifiez les autorisations de capture d’écran et réessayez.</value>
+  </data>
+  <data name="ShotImageChoose.Text" xml:space="preserve">
+    <value>Choisir une image…</value>
+  </data>
+  <data name="ShotImageClipboard.Text" xml:space="preserve">
+    <value>Depuis le presse-papiers</value>
+  </data>
+  <data name="ShotImageEmpty" xml:space="preserve">
+    <value>Le presse-papiers ne contient aucune image. Copiez une image et réessayez.</value>
+  </data>
+  <data name="ShotImageFailed" xml:space="preserve">
+    <value>Impossible d’ajouter l’image. Choisissez une image fixe PNG, JPEG ou WebP de 32 mégapixels et 128 Mo maximum.</value>
+  </data>
+  <data name="ShotImageHint" xml:space="preserve">
+    <value>Faites glisser un coin pour redimensionner l’image. Maintenez Maj pour rétablir les proportions d’origine.</value>
+  </data>
+  <data name="ShotImageOffsetX.AccessibleName" xml:space="preserve">
+    <value>Décalage horizontal</value>
+  </data>
+  <data name="ShotImageOffsetX.Title" xml:space="preserve">
+    <value>Décalage horizontal</value>
+  </data>
+  <data name="ShotImageOffsetY.AccessibleName" xml:space="preserve">
+    <value>Décalage vertical</value>
+  </data>
+  <data name="ShotImageOffsetY.Title" xml:space="preserve">
+    <value>Décalage vertical</value>
+  </data>
+  <data name="ShotImageOpacity.AccessibleName" xml:space="preserve">
+    <value>Opacité de l’image</value>
+  </data>
+  <data name="ShotImageOpacity.Title" xml:space="preserve">
+    <value>Opacité de l’image</value>
+  </data>
+  <data name="ShotImageShadowOpacity.AccessibleName" xml:space="preserve">
+    <value>Opacité de l’ombre</value>
+  </data>
+  <data name="ShotImageShadowOpacity.Title" xml:space="preserve">
+    <value>Opacité de l’ombre</value>
+  </data>
+  <data name="ShotImagePreviewFailed" xml:space="preserve">
+    <value>Impossible d’afficher l’aperçu de cette image. Essayez de l’ajouter à nouveau.</value>
+  </data>
+  <data name="ShotImageRadius.AccessibleName" xml:space="preserve">
+    <value>Rayon des coins</value>
+  </data>
+  <data name="ShotImageRadius.Title" xml:space="preserve">
+    <value>Rayon des coins</value>
+  </data>
+  <data name="ShotImageTool" xml:space="preserve">
+    <value>Image</value>
   </data>
 </root>

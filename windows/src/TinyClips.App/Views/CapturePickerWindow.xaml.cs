@@ -86,7 +86,7 @@ public sealed partial class CapturePickerWindow : Window
         };
     }
 
-    private void Configure(CapturePickerIntent intent, bool countdownEnabled, int countdownDuration, double videoTimeLimitMinutes, bool isReplacement)
+    private void Configure(CapturePickerIntent intent, bool countdownEnabled, int countdownDuration, double videoTimeLimitMinutes, string? editorTitle)
     {
         _countdownEnabled = countdownEnabled;
         _countdownDuration = countdownDuration <= 0 ? 3 : countdownDuration;
@@ -101,7 +101,7 @@ public sealed partial class CapturePickerWindow : Window
             CapturePickerIntent.Gif => "\uE8B9",
             _ => "\uE722",
         };
-        ModeLabel.Text = isReplacement ? AppText.Get("PickerReplacement") : intent switch
+        ModeLabel.Text = editorTitle ?? intent switch
         {
             CapturePickerIntent.Screenshot => AppText.Get("PickerScreenshot"),
             CapturePickerIntent.Video => AppText.Get("PickerVideo"),
@@ -115,7 +115,7 @@ public sealed partial class CapturePickerWindow : Window
         LimitButton.Visibility = captureType == CaptureType.Video ? Visibility.Visible : Visibility.Collapsed;
         var isScreenshot = captureType == CaptureType.Screenshot;
         _isScreenshotPicker = isScreenshot;
-        ScrollButton.Visibility = isScreenshot && !isReplacement ? Visibility.Visible : Visibility.Collapsed;
+        ScrollButton.Visibility = isScreenshot && editorTitle is null ? Visibility.Visible : Visibility.Collapsed;
         _freezeBeforeSelectingSeparator.Visibility = isScreenshot ? Visibility.Visible : Visibility.Collapsed;
         _freezeBeforeSelectingItem.Visibility = isScreenshot ? Visibility.Visible : Visibility.Collapsed;
         _freezeBeforeSelectingItem.IsChecked = App.Services.GetRequiredService<ICaptureSettings>().ScreenshotFreezeBeforeSelecting;
@@ -125,7 +125,7 @@ public sealed partial class CapturePickerWindow : Window
     private bool IsScrollingAvailable => ScrollButton.Visibility == Visibility.Visible;
 
     public static async Task<CapturePickerResult?> RunAsync(CapturePickerIntent intent, bool countdownEnabled, int countdownDuration, double videoTimeLimitMinutes = 0,
-        bool isReplacement = false, CancellationToken token = default)
+        string? editorTitle = null, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
         var window = _pooled;
@@ -135,7 +135,7 @@ public sealed partial class CapturePickerWindow : Window
             _pooled ??= window;
         }
 
-        window.Configure(intent, countdownEnabled, countdownDuration, videoTimeLimitMinutes, isReplacement);
+        window.Configure(intent, countdownEnabled, countdownDuration, videoTimeLimitMinutes, editorTitle);
         if (!window.TryPlaceAtDraggedPosition())
         {
             window.PositionNearTopOfPrimaryDisplay();

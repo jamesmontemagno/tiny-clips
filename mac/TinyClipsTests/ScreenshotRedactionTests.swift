@@ -1,10 +1,103 @@
 import AppKit
 import Combine
+import ImageIO
 import XCTest
 @testable import TinyClips
 
 final class ScreenshotRedactionTests: XCTestCase {
     private let barWidth = 20
+
+    @MainActor
+    func testImageInputOrientsJPEGAndOnlyAcceptsTIFFOnTheClipboard() async throws {
+        let source = try makeColorQuadrants(width: 80, height: 40)
+        let data = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, source, [kCGImagePropertyOrientation: 6] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let oriented = try ScreenshotReplacement.decode(data: data as Data).image
+        XCTAssertEqual(oriented.width, 40)
+        XCTAssertEqual(oriented.height, 80)
+        let first = try XCTUnwrap(NSBitmapImageRep(cgImage: oriented).colorAt(x: 8, y: 8)?.usingColorSpace(.sRGB))
+        XCTAssertGreaterThan(first.blueComponent, 0.9)
+        XCTAssertLessThan(first.redComponent, 0.1)
+        let bitmap = try NSBitmapImageRep(cgImage: makeBars(width: 20, height: 10) { x, _ in x < 10 ? 0 : 1 })
+        let tiff = try XCTUnwrap(bitmap.representation(using: .tiff, properties: [:]))
+        XCTAssertThrowsError(try ScreenshotReplacement.decode(data: tiff))
+        let pixels = try await ScreenshotImageInput.clipboardPixels { $0 == .tiff ? tiff : nil }
+        XCTAssertEqual(NSBitmapImageRep(cgImage: pixels).colorAt(x: 4, y: 4)?.alphaComponent, 0)
+        do {
+            _ = try await ScreenshotImageInput.clipboardPixels { _ in nil }
+            XCTFail("The absence of an image must be reported separately")
+        } catch ScreenshotImageInput.Failure.emptyClipboard {}
+        do {
+            _ = try await ScreenshotImageInput.clipboardPixels { _ in Data([1, 2, 3]) }
+            XCTFail("Malformed clipboard data must not become an annotation")
+        } catch ScreenshotReplacementError.unsupported {}
+        XCTAssertThrowsError(try ScreenshotReplacement.validate(width: 16_385, height: 1))
+        XCTAssertThrowsError(try ScreenshotReplacement.validate(width: 8_000, height: 4_001))
+    }
+
+    @MainActor
+    func testRotatedImageCastsCanvasAxisShadowFromClippedAlphaAndExpandsOnlyWhenAllowed() throws {
+        let (editor, cleanup) = try makeEditor(source: makeBars(width: 200, height: 200) { _, _ in 0 })
+        defer { cleanup() }
+        editor.expandsCanvasForAnnotations = true
+        editor.placeImageAnnotation(try makeBars(width: 80, height: 40, barWidth: 100) { x, _ in x < 40 ? 1 : 0 })
+        editor.updateSelectedAnnotationRotationDegrees(90)
+        editor.imageAppearanceForInspector = .init(cornerRadius: 100,
+            dropShadow: .init(enabled: true, blur: 0, opacity: 0.5, offsetX: 52, offsetY: 15))
+        let result = try XCTUnwrap(editor.renderFinalImage())
+        func alpha(_ x: Int, _ y: Int) throws -> CGFloat { try XCTUnwrap(result.colorAt(x: x, y: y)).alphaComponent }
+        XCTAssertEqual(try alpha(100, 80), 1, accuracy: 0.01)
+        XCTAssertEqual(try alpha(82, 62), 0, accuracy: 0.01)
+        XCTAssertEqual(try alpha(100, 120), 0, accuracy: 0.01)
+        XCTAssertEqual(try alpha(152, 95), 0.5, accuracy: 0.02)
+        XCTAssertEqual(try alpha(134, 77), 0, accuracy: 0.01)
+        XCTAssertEqual(try alpha(152, 135), 0, accuracy: 0.01)
+        editor.imageAppearanceForInspector.opacity = 0.6
+        let faded = try XCTUnwrap(editor.renderFinalImage())
+        XCTAssertEqual(try XCTUnwrap(faded.colorAt(x: 100, y: 80)).alphaComponent, 0.6, accuracy: 0.02)
+        XCTAssertEqual(try XCTUnwrap(faded.colorAt(x: 152, y: 95)).alphaComponent, 0.3, accuracy: 0.02)
+        editor.annotations[0].rect.origin.x += 0.3
+        editor.imageAppearanceForInspector.dropShadow.blur = 4
+        XCTAssertEqual(editor.annotationPixelBounds(editor.annotations[0]).maxX, 238, accuracy: 0.001)
+        XCTAssertGreaterThan(try XCTUnwrap(editor.renderFinalImage()).pixelsWide, 200)
+        XCTAssertEqual(editor.renderFinalImage(includesExportDecorations: false)?.pixelsWide, 200)
+        editor.expandsCanvasForAnnotations = false
+        XCTAssertEqual(editor.renderFinalImage()?.pixelsWide, 200)
+        editor.annotations[0].imagePixels = nil
+        XCTAssertNil(editor.renderFinalImage())
+    }
+
+    @MainActor
+    func testImageCopyAndSaveRespectSolidRedactionsAndLensBaseSampling() throws {
+        let (editor, cleanup) = try makeEditor(source: makeBars(width: 200, height: 100, barWidth: 300))
+        defer { cleanup() }
+        editor.saveScale = 100
+        editor.saveFormat = .png
+        let mask = ScreenshotAnnotation(tool: .blur, rect: CGRect(x: 0.35, y: 0.35, width: 0.1, height: 0.1),
+                                        color: .black, lineWidth: 0, text: "", points: [], isOpaqueRedaction: true)
+        editor.annotations = [mask]
+        editor.placeImageAnnotation(try makeColorQuadrants(width: 80, height: 40))
+        XCTAssertEqual(editor.previewAnnotationsInDrawOrder.map(\.tool), [.image, .blur])
+        let bitmap = try XCTUnwrap(editor.renderFinalImage())
+        let image = NSImage(size: bitmap.size)
+        image.addRepresentation(bitmap)
+        let clipboard = try XCTUnwrap(SaveService.clipboardRepresentations(for: image))
+        let copied = try XCTUnwrap(NSBitmapImageRep(data: clipboard.pngData))
+        let output = try XCTUnwrap(editor.save(to: editor.sourceURL))
+        let saved = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: output)))
+        for result in [bitmap, copied, saved] {
+            XCTAssertLessThan(try luminance(result, x: 80, y: 40), 0.01)
+            XCTAssertGreaterThan(try luminance(result, x: 120, y: 40), 0.6)
+            let lower = try XCTUnwrap(result.colorAt(x: 80, y: 60)?.usingColorSpace(.sRGB))
+            XCTAssertGreaterThan(lower.blueComponent, 0.9)
+        }
+        editor.selectedTool = .magnify
+        editor.updateLens(MagnifyLens(), sizePercent: 40)
+        editor.placeLens(at: CGPoint(x: 0.6, y: 0.4))
+        XCTAssertLessThan(try luminance(XCTUnwrap(editor.renderFinalImage()), x: 120, y: 40), 0.01)
+    }
 
     // MARK: - Levels
 

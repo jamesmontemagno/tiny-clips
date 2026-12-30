@@ -9388,55 +9388,55 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add an arrow, shape, line, freehand stroke, text, callout, numbered badge, or emoji. Drag the new annotation or its handles to adjust it. Hold Shift while drawing a shape or dragging its corner for a perfect square, circle, or star. Click or drag elsewhere to add another with the same tool. Right-click the canvas to deselect and change tool defaults. Use Move to select an older annotation."
+            "value": "Add an arrow, shape, line, freehand stroke, text, callout, numbered badge, or emoji. Drag the new annotation or its handles to adjust it. Hold Shift while drawing a shape or dragging its corner for a perfect square, circle, or star. Click or drag elsewhere to add another with the same tool. Right-click the canvas to deselect and change tool defaults. Use Move to select an older annotation. Use Image to add a file, an image from the clipboard, or a new screenshot. Hold Shift while resizing to restore its original proportions. Adjust rotation, corners and shadow in the inspector."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Añade una flecha, una forma, una línea, un trazo a mano alzada, texto, un bocadillo, una insignia numerada o un emoji. Arrastra la nueva anotación o sus tiradores para ajustarla. Mantén pulsada la tecla Shift al dibujar una forma o arrastrar una de sus esquinas para crear un cuadrado, un círculo o una estrella perfectos. Haz clic o arrastra en otro lugar para añadir otra anotación con la misma herramienta. Haz clic derecho en el lienzo para anular la selección y cambiar los valores predeterminados de la herramienta. Usa Mover para seleccionar una anotación anterior."
+            "value": "Añade una flecha, una forma, una línea, un trazo a mano alzada, texto, un bocadillo, una insignia numerada o un emoji. Arrastra la nueva anotación o sus tiradores para ajustarla. Mantén pulsada la tecla Shift al dibujar una forma o arrastrar una de sus esquinas para crear un cuadrado, un círculo o una estrella perfectos. Haz clic o arrastra en otro lugar para añadir otra anotación con la misma herramienta. Haz clic derecho en el lienzo para anular la selección y cambiar los valores predeterminados de la herramienta. Usa Mover para seleccionar una anotación anterior. Usa Imagen para añadir un archivo, una imagen del portapapeles o una nueva captura. Mantén pulsada Mayús al cambiar el tamaño para recuperar las proporciones originales. Ajusta la rotación, las esquinas y la sombra en el inspector."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ajoutez une flèche, une forme, une ligne, un trait à main levée, du texte, une bulle, une pastille numérotée ou un emoji. Faites glisser la nouvelle annotation ou ses poignées pour l’ajuster. Maintenez la touche Shift enfoncée en dessinant une forme ou en faisant glisser un de ses coins pour obtenir un carré, un cercle ou une étoile aux proportions parfaites. Cliquez ailleurs ou faites-y glisser le pointeur pour ajouter une autre annotation avec le même outil. Faites un clic droit sur la zone de travail pour désélectionner l’annotation et modifier les réglages par défaut de l’outil. Utilisez Déplacer pour sélectionner une annotation plus ancienne."
+            "value": "Ajoutez une flèche, une forme, une ligne, un trait à main levée, du texte, une bulle, une pastille numérotée ou un emoji. Faites glisser la nouvelle annotation ou ses poignées pour l’ajuster. Maintenez la touche Shift enfoncée en dessinant une forme ou en faisant glisser un de ses coins pour obtenir un carré, un cercle ou une étoile aux proportions parfaites. Cliquez ailleurs ou faites-y glisser le pointeur pour ajouter une autre annotation avec le même outil. Faites un clic droit sur la zone de travail pour désélectionner l’annotation et modifier les réglages par défaut de l’outil. Utilisez Déplacer pour sélectionner une annotation plus ancienne. Utilisez Image pour ajouter un fichier, une image du presse-papiers ou une nouvelle capture. Maintenez Maj pendant le redimensionnement pour rétablir les proportions d’origine. Réglez la rotation, les coins et l’ombre dans l’inspecteur."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Füge einen Pfeil, eine Form, eine Linie, einen Freihandstrich, Text, eine Sprechblase, eine Nummernmarke oder ein Emoji hinzu. Ziehe an der neuen Anmerkung oder ihren Griffen, um sie anzupassen. Halte beim Zeichnen einer Form oder beim Ziehen an einer Ecke Shift gedrückt, um ein perfektes Quadrat, einen Kreis oder einen gleichmäßigen Stern zu erhalten. Klicke oder ziehe an einer anderen Stelle, um mit demselben Werkzeug eine weitere Anmerkung hinzuzufügen. Klicke mit der rechten Maustaste auf die Arbeitsfläche, um die Auswahl aufzuheben und die Werkzeugvorgaben zu ändern. Wähle mit „Verschieben“ eine ältere Anmerkung aus."
+            "value": "Füge einen Pfeil, eine Form, eine Linie, einen Freihandstrich, Text, eine Sprechblase, eine Nummernmarke oder ein Emoji hinzu. Ziehe an der neuen Anmerkung oder ihren Griffen, um sie anzupassen. Halte beim Zeichnen einer Form oder beim Ziehen an einer Ecke Shift gedrückt, um ein perfektes Quadrat, einen Kreis oder einen gleichmäßigen Stern zu erhalten. Klicke oder ziehe an einer anderen Stelle, um mit demselben Werkzeug eine weitere Anmerkung hinzuzufügen. Klicke mit der rechten Maustaste auf die Arbeitsfläche, um die Auswahl aufzuheben und die Werkzeugvorgaben zu ändern. Wähle mit „Verschieben“ eine ältere Anmerkung aus. Mit „Bild“ fügst du eine Datei, ein Bild aus der Zwischenablage oder einen neuen Screenshot ein. Halte beim Skalieren die Umschalttaste gedrückt, um die ursprünglichen Proportionen wiederherzustellen. Passe Drehung, Ecken und Schatten im Inspektor an."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Adicione uma seta, uma forma, uma linha, um traço à mão livre, um texto, um balão, um selo numerado ou um emoji. Arraste a nova anotação ou suas alças para ajustá-la. Mantenha Shift pressionada ao desenhar uma forma ou arrastar um dos cantos para criar um quadrado, um círculo ou uma estrela com proporções perfeitas. Clique ou arraste em outro lugar para adicionar outra anotação com a mesma ferramenta. Clique com o botão direito na tela de edição para desmarcar a anotação e mudar os padrões da ferramenta. Use Mover para selecionar uma anotação anterior."
+            "value": "Adicione uma seta, uma forma, uma linha, um traço à mão livre, um texto, um balão, um selo numerado ou um emoji. Arraste a nova anotação ou suas alças para ajustá-la. Mantenha Shift pressionada ao desenhar uma forma ou arrastar um dos cantos para criar um quadrado, um círculo ou uma estrela com proporções perfeitas. Clique ou arraste em outro lugar para adicionar outra anotação com a mesma ferramenta. Clique com o botão direito na tela de edição para desmarcar a anotação e mudar os padrões da ferramenta. Use Mover para selecionar uma anotação anterior. Use Imagem para adicionar um arquivo, uma imagem da área de transferência ou uma nova captura. Mantenha Shift pressionado ao redimensionar para restaurar as proporções originais. Ajuste a rotação, os cantos e a sombra no inspetor."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aggiungi una freccia, una forma, una linea, un tratto a mano libera, del testo, un fumetto, un contrassegno numerato o un’emoji. Trascina la nuova annotazione o le sue maniglie per regolarla. Tieni premuto Shift mentre disegni una forma o ne trascini un angolo per ottenere un quadrato, un cerchio o una stella dalle proporzioni perfette. Fai clic o trascina altrove per aggiungere un’altra annotazione con lo stesso strumento. Fai clic con il tasto destro sull’area di lavoro per deselezionare l’annotazione e cambiare le impostazioni predefinite dello strumento. Usa Sposta per selezionare un’annotazione precedente."
+            "value": "Aggiungi una freccia, una forma, una linea, un tratto a mano libera, del testo, un fumetto, un contrassegno numerato o un’emoji. Trascina la nuova annotazione o le sue maniglie per regolarla. Tieni premuto Shift mentre disegni una forma o ne trascini un angolo per ottenere un quadrato, un cerchio o una stella dalle proporzioni perfette. Fai clic o trascina altrove per aggiungere un’altra annotazione con lo stesso strumento. Fai clic con il tasto destro sull’area di lavoro per deselezionare l’annotazione e cambiare le impostazioni predefinite dello strumento. Usa Sposta per selezionare un’annotazione precedente. Usa Immagine per aggiungere un file, un’immagine dagli appunti o una nuova schermata. Tieni premuto Maiusc mentre ridimensioni per ripristinare le proporzioni originali. Regola rotazione, angoli e ombra nel pannello delle proprietà."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "矢印、図形、線、フリーハンドの線、テキスト、吹き出し、番号バッジ、絵文字を追加できます。追加した注釈やそのハンドルをドラッグして調整します。図形を描くときや角をドラッグするときに Shift キーを押したままにすると、正方形、正円、均整の取れた星を描けます。別の場所をクリックまたはドラッグすると、同じツールで次の注釈を追加できます。キャンバスを右クリックすると選択が解除され、ツールのデフォルト設定を変更できます。以前の注釈を選択するには「移動」を使います。"
+            "value": "矢印、図形、線、フリーハンドの線、テキスト、吹き出し、番号バッジ、絵文字を追加できます。追加した注釈やそのハンドルをドラッグして調整します。図形を描くときや角をドラッグするときに Shift キーを押したままにすると、正方形、正円、均整の取れた星を描けます。別の場所をクリックまたはドラッグすると、同じツールで次の注釈を追加できます。キャンバスを右クリックすると選択が解除され、ツールのデフォルト設定を変更できます。以前の注釈を選択するには「移動」を使います。「画像」からファイル、クリップボードの画像、新しいスクリーンショットを追加できます。Shift キーを押しながらサイズを変更すると元の縦横比に戻ります。インスペクタで回転、角の丸み、影を調整できます。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "添加箭头、形状、直线、手绘线条、文本、标注气泡、数字徽章或表情符号。拖动新注释或其控制点即可调整。绘制形状或拖动形状的角时按住 Shift，可画出正方形、正圆或匀称的星形。在其他位置单击或拖动，即可用同一工具继续添加注释。右键单击画布可取消选择并更改工具的默认设置。用“移动”选择之前添加的注释。"
+            "value": "添加箭头、形状、直线、手绘线条、文本、标注气泡、数字徽章或表情符号。拖动新注释或其控制点即可调整。绘制形状或拖动形状的角时按住 Shift，可画出正方形、正圆或匀称的星形。在其他位置单击或拖动，即可用同一工具继续添加注释。右键单击画布可取消选择并更改工具的默认设置。用“移动”选择之前添加的注释。使用“图像”添加文件、剪贴板中的图像或新截屏。调整大小时按住 Shift 键可恢复原始宽高比。在检查器中调整旋转角度、圆角和投影。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "화살표, 도형, 선, 자유곡선, 텍스트, 말풍선, 번호 배지 또는 이모지를 추가하세요. 새 주석이나 핸들을 드래그해 조정합니다. 도형을 그리거나 모서리를 드래그할 때 Shift 키를 누르고 있으면 정사각형, 정원 또는 균형 잡힌 별을 그릴 수 있습니다. 다른 곳을 클릭하거나 드래그하면 같은 도구로 주석을 더 추가할 수 있습니다. 캔버스를 마우스 오른쪽 버튼으로 클릭하면 선택을 해제하고 도구의 기본 설정을 바꿀 수 있습니다. 이전에 추가한 주석은 ‘이동’으로 선택하세요."
+            "value": "화살표, 도형, 선, 자유곡선, 텍스트, 말풍선, 번호 배지 또는 이모지를 추가하세요. 새 주석이나 핸들을 드래그해 조정합니다. 도형을 그리거나 모서리를 드래그할 때 Shift 키를 누르고 있으면 정사각형, 정원 또는 균형 잡힌 별을 그릴 수 있습니다. 다른 곳을 클릭하거나 드래그하면 같은 도구로 주석을 더 추가할 수 있습니다. 캔버스를 마우스 오른쪽 버튼으로 클릭하면 선택을 해제하고 도구의 기본 설정을 바꿀 수 있습니다. 이전에 추가한 주석은 ‘이동’으로 선택하세요. 이미지 도구로 파일, 클립보드 이미지 또는 새 스크린샷을 추가하세요. 크기를 조절할 때 Shift 키를 누르면 원래 비율로 돌아갑니다. 속성 패널에서 회전, 모서리 및 그림자를 조절하세요."
           }
         }
       }
@@ -183986,6 +183986,950 @@
           "stringUnit": {
             "state": "translated",
             "value": "단축키 캡처가 중지되었습니다. Studio 녹화는 계속됩니다."
+          }
+        }
+      }
+    },
+    "ShotImageAdd": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Image"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir imagen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter une image"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bild hinzufügen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar imagem"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiungi immagine"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像を追加"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加图像"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이미지 추가"
+          }
+        }
+      }
+    },
+    "ShotImageBlur": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blur"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desenfoque"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flou"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weichzeichnung"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desfoque"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sfocatura"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ぼかし"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模糊"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "흐림"
+          }
+        }
+      }
+    },
+    "ShotImageCapture": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take Screenshot…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hacer captura de pantalla…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faire une capture d’écran…"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screenshot aufnehmen…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazer captura de tela…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acquisisci schermata…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スクリーンショットを撮る…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截屏…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "스크린샷 찍기…"
+          }
+        }
+      }
+    },
+    "ShotImageCaptureFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t take a screenshot. Check screen capture permissions and try again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo hacer la captura. Comprueba los permisos de captura de pantalla e inténtalo de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de faire une capture d’écran. Vérifiez les autorisations de capture d’écran et réessayez."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screenshot konnte nicht aufgenommen werden. Prüfe die Berechtigungen für Bildschirmaufnahmen und versuche es erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível fazer a captura de tela. Verifique as permissões de captura de tela e tente novamente."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile acquisire la schermata. Controlla le autorizzazioni di acquisizione dello schermo e riprova."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スクリーンショットを撮れませんでした。画面収録の権限を確認してやり直してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法截屏。请检查屏幕捕获权限，然后重试。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "스크린샷을 찍을 수 없습니다. 화면 캡처 권한을 확인하고 다시 시도하세요."
+          }
+        }
+      }
+    },
+    "ShotImageChoose": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Image…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elegir imagen…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisir une image…"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bild auswählen…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolher imagem…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli immagine…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像を選択…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选取图像…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이미지 선택…"
+          }
+        }
+      }
+    },
+    "ShotImageClipboard": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From Clipboard"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desde el portapapeles"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depuis le presse-papiers"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus der Zwischenablage"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da área de transferência"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dagli appunti"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クリップボードから"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从剪贴板添加"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "클립보드에서 가져오기"
+          }
+        }
+      }
+    },
+    "ShotImageEmpty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There’s no image on the clipboard. Copy an image and try again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay ninguna imagen en el portapapeles. Copia una imagen e inténtalo de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le presse-papiers ne contient aucune image. Copiez une image et réessayez."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Zwischenablage enthält kein Bild. Kopiere ein Bild und versuche es erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não há imagem na área de transferência. Copie uma imagem e tente novamente."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non ci sono immagini negli appunti. Copia un’immagine e riprova."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クリップボードに画像がありません。画像をコピーしてからやり直してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪贴板中没有图像。请复制图像后重试。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "클립보드에 이미지가 없습니다. 이미지를 복사하고 다시 시도하세요."
+          }
+        }
+      }
+    },
+    "ShotImageFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t add the image. Choose a still PNG, JPEG or WebP up to 32 megapixels and 128 MB."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo añadir la imagen. Elige una imagen fija PNG, JPEG o WebP de hasta 32 megapíxeles y 128 MB."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’ajouter l’image. Choisissez une image fixe PNG, JPEG ou WebP de 32 mégapixels et 128 Mo maximum."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bild konnte nicht hinzugefügt werden. Wähle ein Standbild im Format PNG, JPEG oder WebP mit maximal 32 Megapixeln und 128 MB."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível adicionar a imagem. Escolha uma imagem estática PNG, JPEG ou WebP de até 32 megapixels e 128 MB."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile aggiungere l’immagine. Scegli un’immagine statica PNG, JPEG o WebP fino a 32 megapixel e 128 MB."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像を追加できませんでした。3,200 万画素かつ 128 MB 以下の PNG、JPEG、WebP 静止画像を選択してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法添加图像。请选择不超过 3200 万像素且不超过 128 MB 的 PNG、JPEG 或 WebP 静态图像。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이미지를 추가할 수 없습니다. 3,200만 화소 및 128MB 이하의 PNG, JPEG 또는 WebP 정지 이미지를 선택하세요."
+          }
+        }
+      }
+    },
+    "ShotImageHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag a corner to resize. Hold Shift to restore the original proportions."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrastra una esquina para cambiar el tamaño. Mantén pulsada Mayús para restaurar las proporciones originales."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faites glisser un coin pour redimensionner l’image. Maintenez Maj pour rétablir les proportions d’origine."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum Skalieren eine Ecke ziehen. Die Umschalttaste gedrückt halten, um die ursprünglichen Proportionen wiederherzustellen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arraste um canto para redimensionar. Mantenha Shift pressionado para restaurar as proporções originais."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trascina un angolo per ridimensionare. Tieni premuto Maiusc per ripristinare le proporzioni originali."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "角をドラッグしてサイズを変更します。Shift キーを押しながらドラッグすると元の縦横比に戻ります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖动角点调整大小。按住 Shift 键可恢复原始宽高比。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모서리를 드래그하여 크기를 조절하세요. Shift 키를 누른 채 드래그하면 원래 비율로 돌아갑니다."
+          }
+        }
+      }
+    },
+    "ShotImageOffsetX": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Horizontal offset"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desplazamiento horizontal"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Décalage horizontal"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Horizontaler Versatz"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deslocamento horizontal"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scostamento orizzontale"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "横方向のオフセット"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "水平偏移"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "가로 오프셋"
+          }
+        }
+      }
+    },
+    "ShotImageOffsetY": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vertical offset"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desplazamiento vertical"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Décalage vertical"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vertikaler Versatz"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deslocamento vertical"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scostamento verticale"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "縦方向のオフセット"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "垂直偏移"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "세로 오프셋"
+          }
+        }
+      }
+    },
+    "ShotImageOpacity": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Image opacity"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opacidad de la imagen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opacité de l’image"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilddeckkraft"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opacidade da imagem"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opacità dell’immagine"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像の不透明度"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图像不透明度"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이미지 불투명도"
+          }
+        }
+      }
+    },
+    "ShotImageRadius": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corner radius"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Radio de esquina"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rayon des coins"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eckenradius"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raio dos cantos"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raggio angoli"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "角の半径"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "圆角半径"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모서리 반경"
+          }
+        }
+      }
+    },
+    "ShotImageShadowOpacity": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shadow opacity"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opacidad de la sombra"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opacité de l’ombre"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schattendeckkraft"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opacidade da sombra"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opacità dell’ombra"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "影の不透明度"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "阴影不透明度"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "그림자 불투명도"
+          }
+        }
+      }
+    },
+    "ShotImageShadow": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop shadow"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sombra paralela"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ombre portée"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schlagschatten"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sombra projetada"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ombra esterna"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ドロップシャドウ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "投影"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "그림자"
+          }
+        }
+      }
+    },
+    "ShotImageTool": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Image"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imagen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Image"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bild"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imagem"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Immagine"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图像"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이미지"
           }
         }
       }

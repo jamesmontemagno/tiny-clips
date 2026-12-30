@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Xml.Linq;
+using Microsoft.Graphics.Canvas;
 using TinyClips.App.ScreenshotEditor;
 using TinyClips.Core.Editing;
 using Windows.Foundation;
@@ -9,6 +10,60 @@ namespace TinyClips.App.Tests;
 
 public sealed class ScreenshotReplacementRenderTests
 {
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(24, 2)]
+    public void ImagePreviewCanToggleBlurredShadowAtDisplayScale(int radius, int scale)
+    {
+        var mark = new ScreenshotAnnotation
+        {
+            Tool = EditTool.Image, Bounds = new(8, 8, 960, 540),
+            ImagePixels = new(Enumerable.Repeat((byte)255, 1920 * 1080 * 4).ToArray(), 1920, 1080),
+        };
+        using var preview = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), 976 * scale, 556 * scale, 96);
+        using var bitmap = EditorController.ImageBitmap(preview, mark.CaptureSnapshot());
+        foreach (var (enabled, opacity) in new[] { (false, 1d), (true, 1d), (true, .5), (true, 0d), (false, .5) })
+        {
+            mark.ImageAppearance = new() { Opacity = opacity, CornerRadius = radius, DropShadow = new(Enabled: enabled) };
+            using (var ds = preview.CreateDrawingSession())
+            {
+                ds.Clear(Microsoft.UI.Colors.Transparent);
+                ds.Transform = System.Numerics.Matrix3x2.CreateScale(scale);
+                EditorController.DrawImageAnnotation(ds, mark.CaptureSnapshot(), bitmap);
+            }
+            var shadow = preview.GetPixelColors(969 * scale, 270 * scale, 1, 1)[0];
+            var center = preview.GetPixelColors(480 * scale, 270 * scale, 1, 1)[0];
+            Assert.Equal(enabled && opacity > 0, shadow.A > 20);
+            Assert.InRange(Math.Abs(center.A - opacity * 255), 0, 1);
+        }
+    }
+
+    [Fact]
+    public async Task ImageUsesRotationRoundedAlphaAndCanvasShadowBelowSolidMasks()
+    {
+        const int width = 160, height = 120;
+        var pixels = Enumerable.Repeat((byte)255, width * height * 4).ToArray();
+        var image = new ScreenshotAnnotation
+        {
+            Tool = EditTool.Image, Bounds = new Rect(20, 40, 80, 40), Rotation = 90,
+            ImageAppearance = new() { CornerRadius = 15, DropShadow = new(true, 0, .5, 50, 0) },
+            ImagePixels = new(Enumerable.Range(0, 80 * 40)
+                .SelectMany(i => i % 80 < 40 ? new byte[] { 0, 0, 255, 255 } : new byte[4]).ToArray(), 80, 40),
+        };
+        var mask = new ScreenshotAnnotation { Tool = EditTool.Redact, RedactStyle = RedactionStyle.Solid, Bounds = new(58, 38, 4, 4) };
+        using var rendered = await EditorController.RenderAnnotationsAsync(pixels, width, height,
+            [mask.CaptureSnapshot(), image.CaptureSnapshot()], TestContext.Current.CancellationToken);
+        rendered.CopyToBuffer(pixels.AsBuffer());
+        byte[] Pixel(int x, int y) => pixels.AsSpan((y * width + x) * 4, 4).ToArray();
+        var white = new byte[] { 255, 255, 255, 255 };
+        Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(50, 40));
+        Assert.Equal(new byte[] { 0, 0, 0, 255 }, Pixel(60, 40));
+        Assert.Equal(white, Pixel(41, 21));
+        Assert.Equal(white, Pixel(60, 80));
+        Assert.InRange((int)Pixel(110, 40)[0], 125, 130);
+        Assert.Equal(white, Pixel(110, 80));
+    }
+
     [Theory]
     [InlineData("line")]
     [InlineData("arrow")]

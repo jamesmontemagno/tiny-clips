@@ -488,6 +488,26 @@
                     </StackPanel>
                 </StackPanel>
 
+                <StackPanel x:Name="ImageSection" Spacing="12" Visibility="Collapsed">
+                    <studio:StudioSliderRow x:Name="ImageOpacity" x:Uid="ShotImageOpacity"
+                        Minimum="0" Maximum="100" Step="1" SliderAutomationId="EditorImageOpacity" />
+                    <studio:StudioSliderRow x:Name="ImageRadius" x:Uid="ShotImageRadius"
+                        Minimum="0" Maximum="100" Step="1" SliderAutomationId="EditorImageRadius" />
+                    <CheckBox x:Name="ImageShadow" x:Uid="EditorControlDropShadowName"
+                        AutomationProperties.AutomationId="EditorImageShadow"
+                        Checked="OnImageShadowChanged" Unchecked="OnImageShadowChanged" />
+                    <StackPanel x:Name="ImageShadowSettings" Spacing="12">
+                        <studio:StudioSliderRow x:Name="ImageBlur" x:Uid="ShotImageBlur"
+                            Minimum="0" Maximum="100" Step="1" SliderAutomationId="EditorImageBlur" />
+                        <studio:StudioSliderRow x:Name="ImageShadowOpacity" x:Uid="ShotImageShadowOpacity"
+                            Minimum="0" Maximum="100" Step="1" SliderAutomationId="EditorImageShadowOpacity" />
+                        <studio:StudioSliderRow x:Name="ImageOffsetX" x:Uid="ShotImageOffsetX"
+                            Minimum="-100" Maximum="100" Step="1" SliderAutomationId="EditorImageOffsetX" />
+                        <studio:StudioSliderRow x:Name="ImageOffsetY" x:Uid="ShotImageOffsetY"
+                            Minimum="-100" Maximum="100" Step="1" SliderAutomationId="EditorImageOffsetY" />
+                    </StackPanel>
+                </StackPanel>
+
                 <StackPanel x:Name="MagnifySection" Spacing="12" Visibility="Collapsed">
                     <studio:StudioSliderRow
                         x:Name="LensZoomSlider"
