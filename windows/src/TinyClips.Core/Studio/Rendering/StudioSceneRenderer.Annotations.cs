@@ -116,14 +116,14 @@ public sealed partial class StudioSceneRenderer
     private static StudioResolvedShadow ImageShadow(StudioFrameRect rect) =>
         new(Math.Min(rect.Width, rect.Height) * 0.04, Math.Min(rect.Width, rect.Height) * 0.012, 0.5);
 
-    private void DrawAnnotations(int width, int height, ID2D1Bitmap1 target, StudioProject project, string projectDirectory, StudioRenderQuality quality)
+    private void DrawAnnotations(int width, int height, ID2D1Bitmap1 target, StudioProject project, string projectDirectory, StudioRenderQuality quality, ref bool began)
     {
         foreach (var resolved in _annotations)
         {
             if (resolved.Kind == StudioAnnotationKinds.Magnify) continue;
             if (resolved.Kind == StudioAnnotationKinds.Redact)
             {
-                DrawRedaction(resolved, target, width, height);
+                DrawRedaction(resolved, target, width, height, ref began);
                 continue;
             }
 
@@ -949,7 +949,7 @@ public sealed partial class StudioSceneRenderer
     /// that read nothing outside the area: its edges are repeated outward before it is blurred or
     /// made into cells.
     /// </summary>
-    private void DrawRedaction(in StudioResolvedAnnotation redaction, ID2D1Bitmap1 target, int width, int height)
+    private void DrawRedaction(in StudioResolvedAnnotation redaction, ID2D1Bitmap1 target, int width, int height, ref bool began)
     {
         var rect = redaction.Rect;
         var anchor = redaction.Anchor;
@@ -1006,8 +1006,16 @@ public sealed partial class StudioSceneRenderer
         var areaWidth = right - left;
         var areaHeight = bottom - top;
 
-        // Before any layer is pushed: what is drawn into a layer is not in the target until it is popped.
+        // Finish and unbind the target before reading it. Copying from the active target can
+        // sample the previous frame, including annotations that should be above this redaction.
+        began = false;
+        _context.EndDraw().CheckError();
+        _context.Target = null;
         CopyUnderRedaction(target, left, top, areaWidth, areaHeight);
+        _context.Target = target;
+        _context.BeginDraw();
+        began = true;
+
         _redactCrop ??= new Crop(_context);
         _redactCrop.SetInput(0, _redactPicture!, true);
         _redactCrop.Rectangle = new Vector4(0, 0, areaWidth, areaHeight);

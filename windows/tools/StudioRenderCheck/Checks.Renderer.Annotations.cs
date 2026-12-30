@@ -528,6 +528,43 @@ internal static partial class RendererChecks
         }
     }
 
+    private static void AnnotationRedactionSamplesCurrentFrame(CheckContext context, RenderBench bench)
+    {
+        var project = bench.Base(StudioLayout.Screen) with
+        {
+            Zooms = [new StudioZoom
+            {
+                Start = 0, End = 3, Scale = 2, EaseIn = 0.5, EaseOut = 0.5,
+                Focus = new StudioZoomFocus { X = 0.49, Y = 0.49 },
+            }],
+        };
+        var redaction = new StudioAnnotation
+        {
+            Kind = StudioAnnotationKinds.Redact, Attach = StudioAnnotationAttach.Screen,
+            Start = 0.47, End = 3.47, X = 0.43, Y = 0.59, Width = 0.31, Height = 0.23,
+        };
+        var emoji = new StudioAnnotation
+        {
+            Kind = StudioAnnotationKinds.Emoji, Attach = StudioAnnotationAttach.Screen,
+            Start = 0.88, End = 3.88, X = 0.38, Y = 0.5, Text = "👍",
+        };
+
+        foreach (var style in new[] { StudioRedactStyle.Blur, StudioRedactStyle.Pixelate })
+        {
+            var annotated = WithAnnotations(project, redaction with { RedactStyle = style }, emoji);
+            foreach (var time in new[] { 2.45, 2.65, 2.85, 3.05 })
+            {
+                // The same instant must not include anything from the previous frame, regardless
+                // of where its zoom put the redaction and the emoji.
+                bench.Render(project, time: time, quality: StudioRenderQuality.Export);
+                var reference = bench.Render(annotated, time: time, quality: StudioRenderQuality.Export);
+                bench.Render(annotated, time: time - 0.12, quality: StudioRenderQuality.Export);
+                var actual = bench.Render(annotated, time: time, quality: StudioRenderQuality.Export);
+                ExpectSame(context, actual, reference, $"{style} at {time:0.00}s is independent of the preceding frame", tolerance: 2);
+            }
+        }
+    }
+
     private static double LargestStep(Picture picture, int from, int to, int y)
     {
         var largest = 0.0;

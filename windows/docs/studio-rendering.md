@@ -41,6 +41,9 @@ No additional Agent commands are required: callers of the existing exporter rece
   Direct2D layer, so its shadow, picture, border and click highlights fade as one. The background and
   the shadow of a screen that is whole are kept as one bitmap between frames; a screen that moves
   has it made again for every frame, and one that fades has its shadow drawn with it.
+  Before a blur or pixelate redaction copies the pixels underneath it, the renderer ends the
+  current Direct2D draw and unbinds the target. This samples the current frame in annotation
+  order, not the previous frame's zoom or later annotations.
 - `StudioExporter`: `ExportAsync` writes an MP4 (H.264 or HEVC), `WritePosterAsync` a JPEG.
   `StudioExportService` adapts it to `IStudioExportService`.
 - Internal: `StudioVideoSource`, `StudioAudioSource`, `StudioAudioMixSource`, `StudioSinkWriterEncoder`, `StudioAudioPump`,
