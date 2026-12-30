@@ -126,9 +126,12 @@ final class SettingsSearchTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set("de", forKey: L10n.preferenceKey)
-        XCTAssertNil(defaults.string(forKey: CaptureSettings.studioCaptionLanguageKey))
+        // The test scheme's -appLanguage en overrides string(forKey:) even for a named suite.
+        let stored = try XCTUnwrap(defaults.persistentDomain(forName: suite))
+        XCTAssertEqual(stored[L10n.preferenceKey] as? String, "de")
+        XCTAssertNil(stored[CaptureSettings.studioCaptionLanguageKey])
         CaptureSettings.resetStoredDefaults(defaults)
-        XCTAssertNil(defaults.string(forKey: L10n.preferenceKey))
+        XCTAssertNil(defaults.persistentDomain(forName: suite)?[L10n.preferenceKey])
     }
 
     // MARK: - Catalog matches the Settings views

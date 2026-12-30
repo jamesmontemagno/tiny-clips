@@ -933,7 +933,11 @@ struct PrecisionMeasurement: Equatable {
         let line: String
 
         var id: String { label }
-        var accessibilityLabel: String { L10n.format("OverlayUICopyValue", spokenLabel, spokenValue) }
+        var accessibilityLabel: String {
+            // English uses sentence case after "Copy". Other languages may require capitalized nouns.
+            let noun = L10n.language == "en" ? spokenLabel.lowercased() : spokenLabel
+            return L10n.format("OverlayUICopyValue", noun, spokenValue)
+        }
     }
 
     // The largest term a reduced ratio can have and still read as a ratio: 16:9 and 64:27 do,

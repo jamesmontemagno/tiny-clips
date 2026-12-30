@@ -172,7 +172,8 @@ enum StudioCaptionPanelText {
         // Capped like `formattedTime`: a hand-edited cue time past Int.max would trap.
         let clamped = seconds.isFinite ? min(max(0, seconds), 359_999) : 0
         let tenths = Int((clamped * 10).rounded())
-        return String(format: "%d:%04.1f", locale: .current, tenths / 600, Double(tenths % 600) / 10)
+        // Keep Studio timecodes zero-padded and free of regional number grouping.
+        return String(format: "%d:%04.1f", tenths / 600, Double(tenths % 600) / 10)
     }
 
     /// When a cue starts and ends, as a clock shows it: `0:12.0 – 0:16.5`.
