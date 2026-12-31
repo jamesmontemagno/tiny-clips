@@ -1370,8 +1370,11 @@ enum SpotlightGeometry {
     static func blend(source: String, tint: String, opacity: Double) -> String? {
         guard let below = channels(source), let above = channels(tint) else { return nil }
         let alpha = opacity.isFinite ? min(max(opacity, 0), 1) : Double(SpotlightStyle.defaultOpacity)
-        let mixed = zip(below, above).map { lower, upper in
-            min(255, Int((Double(lower) * (1 - alpha) + Double(upper) * alpha + 0.5 + 1e-9).rounded(.down)))
+        var mixed: [Int] = []
+        for (lower, upper) in zip(below, above) {
+            let value: Double = Double(lower) * (1 - alpha) + Double(upper) * alpha
+            let rounded: Double = (value + 0.5 + 1e-9).rounded(.down)
+            mixed.append(min(255, Int(rounded)))
         }
         return String(format: "#%02X%02X%02X", mixed[0], mixed[1], mixed[2])
     }
