@@ -116,7 +116,7 @@
                     x:Uid="EditorUndoCommand"
                     AutomationProperties.AutomationId="EditorUndoButton"
                     Click="OnUndo"
-                    DynamicOverflowOrder="5"
+                    DynamicOverflowOrder="6"
                     IsEnabled="False">
                     <AppBarButton.Icon>
                         <FontIcon Glyph="&#xE7A7;" />
@@ -127,7 +127,7 @@
                     x:Uid="EditorRedoCommand"
                     AutomationProperties.AutomationId="EditorRedoButton"
                     Click="OnRedo"
-                    DynamicOverflowOrder="4"
+                    DynamicOverflowOrder="5"
                     IsEnabled="False">
                     <AppBarButton.Icon>
                         <FontIcon Glyph="&#xE7A6;" />
@@ -149,7 +149,7 @@
                     x:Uid="EditorDeleteCommand"
                     AutomationProperties.AutomationId="EditorDeleteButton"
                     Click="OnDeleteSelected"
-                    DynamicOverflowOrder="2"
+                    DynamicOverflowOrder="3"
                     Icon="Delete"
                     IsEnabled="False" />
                 <AppBarButton
@@ -157,7 +157,7 @@
                     x:Uid="EditorResetCommand"
                     AutomationProperties.AutomationId="EditorResetButton"
                     Click="OnReset"
-                    DynamicOverflowOrder="3"
+                    DynamicOverflowOrder="4"
                     Icon="Refresh"
                     IsEnabled="False" />
                 <AppBarButton
@@ -165,9 +165,9 @@
                     x:Uid="EditorCopyCommand"
                     AutomationProperties.AutomationId="EditorCopyButton"
                     Click="OnCopy"
-                    DynamicOverflowOrder="6"
+                    DynamicOverflowOrder="7"
                     Icon="Copy" />
-                <AppBarElementContainer DynamicOverflowOrder="7">
+                <AppBarElementContainer DynamicOverflowOrder="8">
                     <DropDownButton
                         x:Name="SaveButton"
                         x:Uid="EditorSaveCommand"
