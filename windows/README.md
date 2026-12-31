@@ -189,7 +189,7 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   refraction and color fringe but keep the soft shadow. With canvas focus, `Ctrl+Tab` cycles
   lenses and arrows nudge the selected lens (hold `Shift` for ten pixels). Unlike view zoom,
   the lens is part of the saved or copied image. **Expand canvas to fit annotations** controls
-  whether it can extend past the screenshot. Lenses mask redacted pixels and sit below other markup.
+  whether it can extend past the screenshot. Lenses show redactions as drawn and sit below other markup.
   **Shape** (`S`) draws the last shape you used; its flyout offers **Rectangle** (`R`), **Ellipse**
   (`O`), **Star**, **Triangle**, **Diamond**, **Polygon**, **Heart**, **Checkmark**, and **X mark**.
   Hold `Shift` for even sides, while drawing or while dragging a selected shape's corner. The
@@ -643,7 +643,7 @@ replacing the release highlights in `Views/WhatsNewWindow.xaml`.
   Drag to move it, resize from the rim, and trim it on the timeline. Set **Zoom** (1–5×),
   **Size** (5–100% of the shorter frame side), or turn off **Glass optics** for a plain lens.
   **Advanced → Attach to** pins it to a point on the recording (**Screen**) or to a spot in the
-  output (**Frame**). The lens includes the visible camera and click rings, masks redacted pixels,
+  output (**Frame**). The lens includes the visible camera and click rings, shows redactions as drawn,
   and stays below other annotations. In Studio, `M` still adds an emoji.
   Drag a shape's corner on the preview to resize it; hold `Shift` while dragging for a perfect
   shape (equal sides, as in the screenshot editor). The opposite corner stays put; redactions resize freely.

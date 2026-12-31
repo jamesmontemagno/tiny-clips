@@ -18,6 +18,7 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 - MCP tools have display titles and `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint` annotations. The server reports its title, description, website, and icon, plus cache hints for its tool and prompt lists.
 - The MCP server uses the official C# SDK 2.5.0 (`ModelContextProtocol` and `ModelContextProtocol.Extensions.Skills`), up from `ModelContextProtocol.Core` 2.3.0, and negotiates MCP protocol versions through 2026-07-28.
 - The MCP Registry listing documents the `TINYCLIPS_MCP_TOOLSETS`, `TINYCLIPS_MCP_READ_ONLY`, and `TINYCLIPS_MCP_SKILLS` environment variables.
+- A `magnify` lens from `editor.annotate` or `studio.project.edit` now shows blur and pixelate redactions as drawn instead of opaque black, on macOS and Windows. Lenses still never sample what a redaction hides. No commands or parameters changed.
 
 ## 3.0.0 - 2026-12-27
 

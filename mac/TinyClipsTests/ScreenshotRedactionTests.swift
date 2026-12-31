@@ -337,6 +337,32 @@ final class ScreenshotRedactionTests: XCTestCase {
     }
 
     @MainActor
+    func testLensMagnifiesABlurRedactionAsDrawnInsteadOfBlack() throws {
+        let source = try makeColorQuadrants(width: 200, height: 100)
+        let (editor, cleanup) = try makeEditor(source: source)
+        defer { cleanup() }
+        editor.selectedTool = .magnify
+        editor.updateLens(MagnifyLens(), sizePercent: 80)
+        editor.placeLens(at: CGPoint(x: 0.45, y: 0.25))
+        let lens = try XCTUnwrap(editor.annotations.first)
+        // Source pixels 96..<112 by 15..<35. The lens at (90, 25) shows source x=105 at output x=120, outside the blur.
+        let blur = ScreenshotAnnotation(tool: .blur, rect: CGRect(x: 0.48, y: 0.15, width: 0.08, height: 0.2),
+                                        color: .black, lineWidth: 0, text: "", points: [], isOpaqueRedaction: false)
+        for order in [[lens, blur], [blur, lens]] {
+            editor.annotations = order
+            let patch = try XCTUnwrap(editor.lensRaster(for: lens, preview: true).render(source: source))
+            XCTAssertGreaterThan(try luminance(NSBitmapImageRep(cgImage: patch), x: patch.width / 2 + 30, y: patch.height / 2), 0.05)
+            let output = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
+            let lensed = try XCTUnwrap(output.colorAt(x: 120, y: 25)?.usingColorSpace(.sRGB))
+            let blurred = try XCTUnwrap(output.colorAt(x: 105, y: 25)?.usingColorSpace(.sRGB))
+            XCTAssertGreaterThan(try luminance(output, x: 120, y: 25), 0.05, "the lens shows black instead of the blur")
+            XCTAssertEqual(lensed.redComponent, blurred.redComponent, accuracy: 0.1)
+            XCTAssertEqual(lensed.greenComponent, blurred.greenComponent, accuracy: 0.1)
+            XCTAssertEqual(lensed.blueComponent, blurred.blueComponent, accuracy: 0.1)
+        }
+    }
+
+    @MainActor
     func testMovedFieldNeedsFreshReviewAndIsMaskedBeforeMagnificationInSavedCopy() throws {
         func field(at x: Int, scale: Int) throws -> CGImage {
             let ctx = try XCTUnwrap(CGContext(data: nil, width: 200 * scale, height: 100 * scale,

@@ -2439,7 +2439,7 @@ final class StudioAnnotationDrawingTests: XCTestCase {
             .composited(over: background)
     }
 
-    func testMagnifySamplesLivePixelsAndMasksRotatedRedactionsBeforeResampling() throws {
+    func testMagnifySamplesLivePixelsAndShowsRotatedRedactionsAsDrawn() throws {
         let base = CIImage(color: CIColor(red: 0, green: 0, blue: 1)).cropped(to: CGRect(origin: .zero, size: size))
         let marker = CIImage(color: CIColor(red: 1, green: 0, blue: 0))
             .cropped(to: CGRect(x: 418, y: 720 - 328, width: 5, height: 5)).composited(over: base)
@@ -2461,12 +2461,23 @@ final class StudioAnnotationDrawingTests: XCTestCase {
 
         var mask = area(StudioAnnotationKind.redact, fill: "#FFFFFF", rect: StudioRect(x: 388, y: 311, width: 44, height: 8))
         mask.rotation = 45
+        mask.redactAmount = 6
         for style in [StudioRedactStyle.blur, .pixelate, .solid] {
             mask.redactStyle = style
+            // The lens enlarges the redaction as the frame shows it, whatever the order: never a black stand-in.
+            let redacted = pixels(compositor.drawAnnotations([mask], over: marker, renderSize: size), x: 420, y: 325)[0]
+            if style != .solid {
+                XCTAssertGreaterThan(redacted.max() ?? 0, 60, "\(style) is not black")
+            }
             for order in [[mask, lens], [lens, mask]] {
                 let safe = try compositor.drawLenses(order, over: marker, renderSize: size)
                 let result = compositor.drawAnnotations(order, over: safe, renderSize: size)
-                assertColor(result, 440, 350, black, "no projected marker outside the redaction")
+                let got = pixels(result, x: 440, y: 350)[0]
+                XCTAssertTrue(zip(got, redacted).allSatisfy { abs($0 - $1) <= 30 },
+                              "\(style): the lens shows \(got), not the redacted \(redacted)")
+                if style == .blur {
+                    XCTAssertGreaterThan(zip(got, red).map { abs($0 - $1) }.max() ?? 0, 60, "the lens shows the hidden marker")
+                }
             }
         }
     }

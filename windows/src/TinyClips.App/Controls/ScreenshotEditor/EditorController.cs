@@ -2778,10 +2778,11 @@ internal sealed partial class EditorController : IDisposable
         var outH = (float)frame.FrameSize.Height;
 
         var annotations = state.Annotations;
-        Rect[] masks = [];
+        LensRedaction[] redactions = [];
         if (annotations.Any(a => a.Tool == EditTool.Magnify))
         {
-            masks = annotations.Where(a => a.Tool == EditTool.Redact).Select(NormalizedBounds).ToArray();
+            redactions = annotations.Where(a => a.Tool == EditTool.Redact)
+                .Select(a => new LensRedaction(NormalizedBounds(a), a.Redaction, a.RedactStyle)).ToArray();
             annotations = annotations.OrderBy(a => a.Tool != EditTool.Magnify).ToImmutableArray();
         }
 
@@ -2818,7 +2819,7 @@ internal sealed partial class EditorController : IDisposable
                 foreach (var ann in annotations)
                 {
                     if (!ScreenshotCropFrame.ShouldRender(ann, imgW, imgH, clipsToImage: true)) continue;
-                    DrawAnnotation(ds, source, ann, masks, cancellationToken);
+                    DrawAnnotation(ds, source, ann, redactions, cancellationToken);
                 }
             }
             else
@@ -2851,7 +2852,7 @@ internal sealed partial class EditorController : IDisposable
                     if (!ScreenshotCropFrame.ShouldRender(ann, imgW, imgH, clipsToImage)) continue;
                     using var clip = clipsToImage ? ds.CreateLayer(1f, cardGeo) : null;
                     ds.Transform = imageTransform;
-                    DrawAnnotation(ds, source, ann, masks, cancellationToken);
+                    DrawAnnotation(ds, source, ann, redactions, cancellationToken);
                     ds.Transform = Matrix3x2.Identity;
                 }
             }
@@ -3196,24 +3197,30 @@ internal sealed partial class EditorController : IDisposable
         };
     }
 
-    private static void DrawRedaction(CanvasDrawingSession ds, CanvasBitmap source, AnnotationSnapshot ann)
+    private static void DrawRedaction(CanvasDrawingSession ds, CanvasBitmap source, AnnotationSnapshot ann) =>
+        DrawRedaction(ds, source, new LensRedaction(NormalizedBounds(ann), ann.Redaction, ann.RedactStyle));
+
+    private static void DrawRedaction(CanvasDrawingSession ds, CanvasBitmap source, LensRedaction redaction)
     {
         // Like magnification, mask every touched physical pixel. A mapped redaction can
         // straddle an image edge or be less than a pixel wide; never silently drop it.
-        var b = NormalizedBounds(ann);
+        var b = redaction.Bounds;
         var left = Math.Max(0, Math.Floor(b.Left));
         var top = Math.Max(0, Math.Floor(b.Top));
         var right = Math.Min(source.SizeInPixels.Width, Math.Ceiling(b.Right));
         var bottom = Math.Min(source.SizeInPixels.Height, Math.Ceiling(b.Bottom));
         if (right <= left || bottom <= top) return;
         var rect = new Rect(left, top, right - left, bottom - top);
-        using var effect = BuildRedactEffect(source, rect, ann.Redaction, ann.RedactStyle);
+        using var effect = BuildRedactEffect(source, rect, redaction.Level, redaction.Style);
         ds.DrawImage(effect, rect, rect);
     }
 
-    internal sealed record LensPreview(Rect Bounds, MagnifyLens Lens, int Side, Rect[] Masks, CancellationToken Document)
+    /// <summary>A redaction as a lens must see it: drawn exactly as the export draws it.</summary>
+    internal readonly record struct LensRedaction(Rect Bounds, RedactionLevel Level, RedactionStyle Style);
+
+    internal sealed record LensPreview(Rect Bounds, MagnifyLens Lens, int Side, LensRedaction[] Redactions, CancellationToken Document)
     {
-        public bool SameSource(LensPreview other) => Document == other.Document && Masks.AsSpan().SequenceEqual(other.Masks);
+        public bool SameSource(LensPreview other) => Document == other.Document && Redactions.AsSpan().SequenceEqual(other.Redactions);
     }
 
     internal LensPreview CaptureLensPreview(Annotation ann)
@@ -3222,7 +3229,9 @@ internal sealed partial class EditorController : IDisposable
         if (ActiveAnnotation is { Tool: EditTool.Redact } drawing) redactions = redactions.Append(drawing);
         var limit = _isLayoutFrozen && ReferenceEquals(ann, SelectedAnnotation) ? 512 : 2048;
         var side = Math.Min(limit, (int)Math.Ceiling(MagnifyLens.VisualBounds(ann.Bounds).Width));
-        return new(ann.Bounds, ann.Lens, side, redactions.Select(NormalizedBounds).ToArray(), _viewCancellation.Token);
+        return new(ann.Bounds, ann.Lens, side,
+            redactions.Select(a => new LensRedaction(NormalizedBounds(a), a.Redaction, a.RedactStyle)).ToArray(),
+            _viewCancellation.Token);
     }
 
     internal async Task<byte[]> RenderLensPreviewAsync(LensPreview request)
@@ -3236,7 +3245,7 @@ internal sealed partial class EditorController : IDisposable
         try
         {
             return await Task.Run(() => RenderLens(image.Value.GetCanvasSource(CanvasDevice.GetSharedDevice()),
-                request.Bounds, request.Lens, request.Side, request.Masks, token), token).ConfigureAwait(false);
+                request.Bounds, request.Lens, request.Side, request.Redactions, token), token).ConfigureAwait(false);
         }
         finally
         {
@@ -3245,25 +3254,41 @@ internal sealed partial class EditorController : IDisposable
     }
 
     private static byte[] RenderLens(CanvasBitmap source, Rect bounds, MagnifyLens lens, int side,
-        Rect[] masks, CancellationToken token)
+        LensRedaction[] redactions, CancellationToken token)
     {
         var size = source.SizeInPixels;
         var region = lens.SampleRegion(bounds, (int)size.Width, (int)size.Height);
         // A lens past the image (or the applied crop) has nothing to read; its glass renders empty.
-        var pixels = region.Width < 1 || region.Height < 1
-            ? []
-            : source.GetPixelBytes((int)region.X, (int)region.Y, (int)region.Width, (int)region.Height);
-        return lens.Render(pixels, region, bounds, masks, side, token);
+        if (region.Width < 1 || region.Height < 1) return lens.Render([], region, bounds, side, token);
+        // Apply every redaction, whatever the annotation order, before the lens resamples anything:
+        // the lens magnifies what the export shows, never the pixels a redaction hides.
+        var touching = redactions.Where(r => r.Bounds.Left < region.Right && region.Left < r.Bounds.Right
+            && r.Bounds.Top < region.Bottom && region.Top < r.Bounds.Bottom).ToArray();
+        if (touching.Length == 0)
+        {
+            return lens.Render(source.GetPixelBytes((int)region.X, (int)region.Y, (int)region.Width, (int)region.Height),
+                region, bounds, side, token);
+        }
+        using var target = new CanvasRenderTarget(source.Device, (float)region.Width, (float)region.Height, 96);
+        using (var ds = target.CreateDrawingSession())
+        {
+            ds.Clear(Colors.Transparent);
+            ds.Transform = Matrix3x2.CreateTranslation((float)-region.X, (float)-region.Y);
+            ds.DrawImage(source, region, region);
+            foreach (var redaction in touching) DrawRedaction(ds, source, redaction);
+        }
+        token.ThrowIfCancellationRequested();
+        return lens.Render(target.GetPixelBytes(), region, bounds, side, token);
     }
 
     private static void DrawAnnotation(CanvasDrawingSession ds, CanvasBitmap source, AnnotationSnapshot ann,
-        Rect[] masks, CancellationToken token)
+        LensRedaction[] redactions, CancellationToken token)
     {
         if (ann.Tool == EditTool.Magnify)
         {
             var bounds = MagnifyLens.VisualBounds(ann.Bounds);
             var side = (int)Math.Ceiling(bounds.Width);
-            var pixels = RenderLens(source, ann.Bounds, ann.Lens, side, masks, token);
+            var pixels = RenderLens(source, ann.Bounds, ann.Lens, side, redactions, token);
             using var bitmap = CanvasBitmap.CreateFromBytes(ds, pixels, side, side,
                 Windows.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized);
             ds.DrawImage(bitmap, bounds, new Rect(0, 0, side, side));

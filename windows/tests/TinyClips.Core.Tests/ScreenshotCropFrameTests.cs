@@ -118,7 +118,7 @@ public sealed class ScreenshotCropFrameTests
         var region = lens.Lens.SampleRegion(bounds, 400, 200);
         Assert.Equal(0, region.Width);
         var side = (int)MagnifyLens.VisualBounds(bounds).Width;
-        var pixels = lens.Lens.Render([], region, bounds, [new Rect(390, 40, 20, 20)], side, TestContext.Current.CancellationToken);
+        var pixels = lens.Lens.Render([], region, bounds, side, TestContext.Current.CancellationToken);
 
         var center = (side / 2 * side + side / 2) * 4;
         Assert.Equal([0, 0, 0, 0], pixels[center..(center + 4)]);
@@ -139,7 +139,7 @@ public sealed class ScreenshotCropFrameTests
         Assert.Equal(400, region.Right);
         var source = Enumerable.Repeat((byte)255, (int)(region.Width * region.Height * 4)).ToArray();
         var side = (int)MagnifyLens.VisualBounds(bounds).Width;
-        var pixels = lens.Render(source, region, bounds, [], side, TestContext.Current.CancellationToken);
+        var pixels = lens.Render(source, region, bounds, side, TestContext.Current.CancellationToken);
 
         byte Alpha(int dx) => pixels[(side / 2 * side + side / 2 + dx) * 4 + 3];
         Assert.Equal(255, Alpha(-20));

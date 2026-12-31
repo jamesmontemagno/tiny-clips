@@ -32,11 +32,22 @@ struct MagnifyLens: Codable, Equatable, Sendable {
     }
 }
 
+/// A redaction as a lens must see it: the whole-pixel area (top-left image pixels) and the opaque
+/// pixels the export draws there. A nil patch stands for the export's solid black fill.
+struct LensRedaction: Equatable, @unchecked Sendable {
+    let rect: CGRect
+    let patch: CGImage?
+
+    static func == (lhs: LensRedaction, rhs: LensRedaction) -> Bool {
+        lhs.rect == rhs.rect && lhs.patch === rhs.patch
+    }
+}
+
 /// Immutable inputs shared by the preview worker and export. All rects are top-left image pixels.
 struct MagnifyRaster: Equatable, Sendable {
     let bounds: CGRect
     let lens: MagnifyLens
-    let masks: [CGRect]
+    let masks: [LensRedaction]
     let side: Int
     /// Source pixels the lens may read (top-left origin), such as an applied crop. Nil reads the whole image.
     var sourceBounds: CGRect? = nil
@@ -69,13 +80,18 @@ struct MagnifyRaster: Equatable, Sendable {
         } else {
             input.clear(CGRect(x: 0, y: 0, width: 1, height: 1))
         }
-        // Mask before resampling, even for a redaction drawn after the lens.
+        // Draw every redaction as the export shows it before resampling, even one drawn after the lens,
+        // so the lens enlarges the blurred, pixelated, or solid pixels and never what they hide.
         input.setFillColor(gray: 0, alpha: 1)
         for mask in masks where !isOutside {
-            let covered = mask.integral.intersection(region)
-            if !covered.isEmpty {
-                input.fill(CGRect(x: covered.minX - region.minX, y: region.maxY - covered.maxY,
-                                  width: covered.width, height: covered.height))
+            let area = mask.rect.integral
+            guard !area.intersection(region).isEmpty else { continue }
+            let destination = CGRect(x: area.minX - region.minX, y: region.maxY - area.maxY,
+                                     width: area.width, height: area.height)
+            if let patch = mask.patch {
+                input.draw(patch, in: destination)
+            } else {
+                input.fill(destination)
             }
         }
 

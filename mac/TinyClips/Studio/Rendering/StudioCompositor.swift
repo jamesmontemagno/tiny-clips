@@ -885,18 +885,14 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
 
     // MARK: - Annotations
 
-    /// All lenses read the same picture, before any annotations. Mask even partially covered
-    /// texels at rotated edges before the processor interpolates them or separates RGB channels.
+    /// All lenses read the same picture, before any other annotations, with every redaction already
+    /// drawn into it exactly as the frame shows it (solid, blurred, or pixelated), whatever the
+    /// annotation order. A lens therefore never enlarges what a redaction hides.
     func drawLenses(_ annotations: [StudioResolvedAnnotation], over image: CIImage, renderSize: CGSize) throws -> CIImage {
         let canvas = CGRect(origin: .zero, size: renderSize)
-        var source = image
-        for area in annotations where area.kind == StudioAnnotationKind.redact {
-            let rect = StudioRenderGeometry.ciRect(forTopLeftRect: area.rect, renderSize: renderSize)
-            source = CIImage(color: .black).cropped(to: rect.insetBy(dx: -2, dy: -2))
-                .transformed(by: Self.annotationRotation(area, renderSize: renderSize))
-                .composited(over: source)
-        }
-        source = source.cropped(to: canvas).clampedToExtent()
+        let redactions = annotations.filter { $0.kind == StudioAnnotationKind.redact }
+        let redacted = redactions.isEmpty ? image : drawAnnotations(redactions, over: image, renderSize: renderSize)
+        let source = redacted.cropped(to: canvas).clampedToExtent()
         var output = image
         // The shader multiplies the whole lens, its rim and shadow too, by its opacity, faded or not.
         for lens in annotations where lens.kind == StudioAnnotationKind.magnify && lens.opacity > 0 {

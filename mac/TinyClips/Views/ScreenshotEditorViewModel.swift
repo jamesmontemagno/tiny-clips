@@ -4306,14 +4306,26 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     func lensRaster(for annotation: ScreenshotAnnotation, preview: Bool) -> MagnifyRaster {
         let bounds = scaledRect(annotation.rect, imageSize: imagePixelSize, origin: .zero)
-        var masks = annotations.filter { $0.tool == .blur }.map(\.rect)
-        if preview, let currentAnnotation, currentAnnotation.tool == .blur { masks.append(currentAnnotation.rect) }
+        var redactions = annotations.filter { $0.tool == .blur }
+        if preview, let currentAnnotation, currentAnnotation.tool == .blur { redactions.append(currentAnnotation) }
         let adjusting = frozenAnnotationOverflow != nil && selectedLensIndex.map { annotations[$0].id } == annotation.id
         let limit = preview ? (adjusting ? Self.inlineLensPreviewSide : 2048) : Int.max
         return MagnifyRaster(bounds: bounds, lens: annotation.lens,
-                             masks: masks.map { scaledRect($0.standardized, imageSize: imagePixelSize, origin: .zero) },
+                             masks: redactions.map { lensRedaction($0) },
                              side: min(limit, Int(ceil(MagnifyLens.visualBounds(bounds).width))),
                              sourceBounds: replacementID == nil ? appliedCropPixelRect : visiblePixelRect)
+    }
+
+    /// The pixels the export draws for a redaction: its blurred or pixelated patch, or solid black.
+    private func lensRedaction(_ mark: ScreenshotAnnotation) -> LensRedaction {
+        if !mark.isOpaqueRedaction, let patch = redactionPatch(for: mark) {
+            let rect = scaledRect(patch.normalizedRect, imageSize: imagePixelSize, origin: .zero)
+            // The patch covers whole pixels; round away float error so it is drawn 1:1.
+            let minX = rect.minX.rounded(), minY = rect.minY.rounded()
+            return LensRedaction(rect: CGRect(x: minX, y: minY, width: rect.maxX.rounded() - minX,
+                                              height: rect.maxY.rounded() - minY), patch: patch.image)
+        }
+        return LensRedaction(rect: scaledRect(mark.rect.standardized, imageSize: imagePixelSize, origin: .zero), patch: nil)
     }
 
     func lensPreview(for annotation: ScreenshotAnnotation) -> CGImage? {
