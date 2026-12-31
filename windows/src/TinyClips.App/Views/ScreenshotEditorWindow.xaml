@@ -199,7 +199,7 @@
                                                AutomationProperties.AutomationId="EditorReplaceImageButton">
                                 <MenuFlyoutItem x:Uid="EditorChooseItem" Click="OnChooseReplacement"
                                                 AutomationProperties.AutomationId="EditorReplaceFromFile" />
-                                <MenuFlyoutItem x:Name="CaptureReplacementItem" x:Uid="EditorCaptureItem" Click="OnCaptureReplacement"
+                                <MenuFlyoutItem x:Name="CaptureReplacementItem" x:Uid="EditorCaptureItem" Click="OnCaptureReplacement" IsEnabled="False"
                                                 AutomationProperties.AutomationId="EditorCaptureReplacement" />
                             </MenuFlyoutSubItem>
                             <MenuFlyoutSeparator />

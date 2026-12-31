@@ -252,6 +252,7 @@ enum EditTool: String, CaseIterable {
     case callout = "text.bubble"
     case number = "number.circle.fill"
     case emoji = "face.smiling"
+    case image = "photo.badge.plus"
     case blur = "eye.slash"
     case pointer = "cursorarrow"
     case magnify = "magnifyingglass"
@@ -269,7 +270,9 @@ enum EditTool: String, CaseIterable {
 
     /// The tools Settings can open the editor with. As on Windows, Rectangle and Circle stay fixed
     /// choices and Shape opens with the last kind used; Callout opens inside Text.
-    static let defaultToolChoices = allCases.filter { $0 != .callout }
+    // Image opens an insertion menu, not a drawing mode to activate at startup.
+    static let persistedTools = allCases.filter { $0 != .image }
+    static let defaultToolChoices = persistedTools.filter { $0 != .callout }
     var defaultToolChoice: EditTool { self == .callout ? .text : self }
     var defaultToolLabel: String { self == .shape ? L10n.text("EditorLastShape") : label }
 
@@ -288,6 +291,7 @@ enum EditTool: String, CaseIterable {
         case .callout: return L10n.text("EditorCallout")
         case .number: return L10n.text("EditorNumber")
         case .emoji: return L10n.text("EditorEmoji")
+        case .image: return L10n.text("ShotImageTool")
         case .blur: return L10n.text("EditorRedact")
         case .pointer: return L10n.text("EditorPointer")
         case .magnify: return L10n.text("EditorMagnify")
@@ -298,7 +302,7 @@ enum EditTool: String, CaseIterable {
     /// Redactions only cover image pixels, and crop selects part of the image.
     var canOverflowImage: Bool {
         switch self {
-        case .rectangle, .circle, .shape, .arrow, .line, .pencil, .text, .callout, .number, .emoji, .pointer, .magnify: return true
+        case .rectangle, .circle, .shape, .arrow, .line, .pencil, .text, .callout, .number, .emoji, .image, .pointer, .magnify: return true
         case .move, .background, .crop, .blur: return false
         }
     }
@@ -307,7 +311,7 @@ enum EditTool: String, CaseIterable {
     /// points in place, so they don't store an angle; see `storesRotation`.
     var supportsRotation: Bool {
         switch self {
-        case .emoji, .text, .callout, .rectangle, .circle, .shape, .pencil, .pointer: return true
+        case .emoji, .image, .text, .callout, .rectangle, .circle, .shape, .pencil, .pointer: return true
         case .move, .background, .crop, .arrow, .line, .number, .blur, .magnify: return false
         }
     }
@@ -329,6 +333,7 @@ enum EditTool: String, CaseIterable {
         case .callout: return "callout"
         case .number: return "number"
         case .emoji: return "emoji"
+        case .image: return "image"
         case .blur: return "redact"
         case .pointer: return "pointer"
         case .magnify: return "magnify"
@@ -336,7 +341,7 @@ enum EditTool: String, CaseIterable {
     }
 
     init?(settingID: String) {
-        guard let tool = Self.allCases.first(where: { $0.settingID == settingID }) else { return nil }
+        guard let tool = Self.persistedTools.first(where: { $0.settingID == settingID }) else { return nil }
         self = tool
     }
 
@@ -1136,6 +1141,82 @@ enum CalloutGeometry {
     }
 }
 
+struct ScreenshotImageShadow: Codable, Equatable {
+    var enabled = false
+    var blur: CGFloat = 4
+    var opacity: CGFloat = 0.35
+    var offsetX: CGFloat = 2
+    var offsetY: CGFloat = 2
+
+    var isVisible: Bool { enabled && opacity > 0 }
+
+    func includingShadow(of rect: CGRect) -> CGRect {
+        guard isVisible else { return rect }
+        let spread = 1.5 * blur
+        return rect.union(rect.offsetBy(dx: offsetX, dy: offsetY).insetBy(dx: -spread, dy: -spread))
+    }
+}
+
+struct ScreenshotImageAppearance: Codable, Equatable {
+    var cornerRadius: CGFloat = 0
+    var dropShadow = ScreenshotImageShadow()
+    var opacity: CGFloat = 1
+
+    var isValid: Bool {
+        (0...1).contains(opacity) && (0...100).contains(cornerRadius) && (0...100).contains(dropShadow.blur)
+            && (0...1).contains(dropShadow.opacity) && (-100...100).contains(dropShadow.offsetX)
+            && (-100...100).contains(dropShadow.offsetY)
+    }
+
+    func radius(in rect: CGRect, scale: CGFloat = 1) -> CGFloat {
+        min(cornerRadius * scale, rect.width / 2, rect.height / 2)
+    }
+}
+
+extension ScreenshotImageAppearance {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        cornerRadius = try values.decode(CGFloat.self, forKey: .cornerRadius)
+        dropShadow = try values.decode(ScreenshotImageShadow.self, forKey: .dropShadow)
+        if values.contains(.opacity) {
+            opacity = try values.decode(CGFloat.self, forKey: .opacity)
+        }
+    }
+}
+
+enum ScreenshotImageGeometry {
+    static func initialRect(size: CGSize, in frame: CGRect) -> CGRect {
+        let scale = min(1, frame.width / (2 * size.width), frame.height / (2 * size.height))
+        let width = size.width * scale, height = size.height * scale
+        return CGRect(x: frame.midX - width / 2, y: frame.midY - height / 2, width: width, height: height)
+    }
+
+    /// Work in source pixels, around the fixed *world* corner, not the drifting center.
+    static func resized(_ original: CGRect, rotation: CGFloat, left: Bool, top: Bool,
+                        to point: CGPoint, lockedTo intrinsic: CGSize?) -> CGRect {
+        let center = CGPoint(x: original.midX, y: original.midY)
+        let opposite = CGPoint(x: left ? original.maxX : original.minX, y: top ? original.maxY : original.minY)
+        let anchor = RotatableAnnotationGeometry.rotate(opposite, around: center, by: rotation)
+        let local = RotatableAnnotationGeometry.rotate(point, around: anchor, by: -rotation)
+        let x: CGFloat = left ? -1 : 1, y: CGFloat = top ? -1 : 1
+        var width = x * (local.x - anchor.x), height = y * (local.y - anchor.y)
+        if let size = intrinsic {
+            // Project onto the oriented source diagonal even after a previous free stretch.
+            let projection = (width * size.width + height * size.height)
+                / (size.width * size.width + size.height * size.height)
+            let scale = max(projection, 1 / min(size.width, size.height))
+            width = size.width * scale
+            height = size.height * scale
+        } else {
+            width = max(1, width)
+            height = max(1, height)
+        }
+        let midpoint = CGPoint(x: anchor.x + x * width / 2, y: anchor.y + y * height / 2)
+        let world = RotatableAnnotationGeometry.rotate(midpoint, around: anchor, by: rotation)
+        return CGRect(x: world.x - width / 2, y: world.y - height / 2, width: width, height: height)
+    }
+}
+
 struct ScreenshotAnnotation: Identifiable {
     let id = UUID()
     var tool: EditTool
@@ -1177,6 +1258,9 @@ struct ScreenshotAnnotation: Identifiable {
     var outlineColor: Color = .black
     var outlineWidth: CGFloat = 0
     var pointer = PointerAppearance()
+    /// Immutable, already oriented pixels shared across history and render snapshots.
+    var imagePixels: CGImage?
+    var imageAppearance = ScreenshotImageAppearance()
     var lens = MagnifyLens()
     /// The Shape tool's outline; rectangles and circles keep their own tools.
     var shapeKind: ShapeKind = .star

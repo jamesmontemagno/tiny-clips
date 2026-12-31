@@ -192,7 +192,7 @@ final class AutomationCommandRouter {
         case "studio.captions.import": return try importStudioCaptions(params)
         case "studio.captions.fix": return try fixStudioCaptions(params)
         case "studio.captions.export": return try exportStudioCaptions(params)
-        case "editor.annotate": return try annotate(params)
+        case "editor.annotate": return try await annotate(params, validateAccess: validateAccess)
         case "editor.trim": return try await trim(params)
         case "editor.saveFrame": return try await saveFrame(params)
         case "library.reveal": return try reveal(params)
@@ -480,19 +480,25 @@ final class AutomationCommandRouter {
         }
     }
 
-    private func annotate(_ params: [String: Any]) throws -> [String: Any] {
+    private func annotate(_ params: [String: Any], validateAccess: @MainActor () throws -> Void) async throws -> [String: Any] {
         if let unknown = params.keys.first(where: { $0 != "path" && $0 != "annotations" }) {
             throw AutomationError(.invalidParams, "Unknown parameter \(unknown).")
         }
-        let source = try existingFile(params)
+        func resolveImage(_ path: String) throws -> URL {
+            guard !path.utf8.contains(0), ["png", "jpg", "jpeg", "webp"].contains((path as NSString).pathExtension.lowercased()) else {
+                throw AutomationError(.invalidParams, "Use an absolute PNG, JPEG or WebP path.")
+            }
+            return try Self.studioOverlayMediaURL(path: path, kind: .image, directories: libraryDirectories(),
+                                                  recentPaths: RecentCaptureStore.shared.items.map(\.path))
+        }
+        let hasImages = (params["annotations"] as? [[String: Any]])?.contains { $0["type"] as? String == "image" } == true
+        let source = try hasImages ? resolveImage(Self.requiredString(params, "path")) : existingFile(params)
         guard AutomationLibrary.kind(forPath: source.path) == "screenshot" else {
             throw AutomationError(.invalidParams, "editor.annotate works on screenshot images only.")
         }
-        let rendered = try AutomationAnnotations.render(sourceURL: source, annotationsJSON: params["annotations"]) { fileExtension in
+        let rendered = try await AutomationAnnotations.render(sourceURL: source, annotationsJSON: params["annotations"],
+                                                               resolveImage: resolveImage, validateAccess: validateAccess) { fileExtension in
             SaveService.shared.generateURL(for: .screenshot, fileExtension: fileExtension, stemSuffix: "annotated")
-        }
-        guard rendered.url.standardizedFileURL != source else {
-            throw AutomationError(.internal, "Refusing to overwrite the source screenshot.")
         }
         SaveService.shared.handleSavedFile(url: rendered.url, type: .screenshot)
         return [

@@ -530,7 +530,7 @@ Freigabe
     <value>3. Gezielte Anfrage ausprobieren</value>
   </data>
   <data name="BookEditorAnnotationsAndAdjustments.Subtitle" xml:space="preserve">
-    <value>Füge Formen, gerade oder gebogene Pfeile, Linien, Freihandstriche, Text, Nummernmarken oder Emojis hinzu. Ziehe an der neuen Anmerkung oder ihren Griffen, um sie anzupassen. Klicke oder ziehe an einer anderen Stelle, um mit demselben Werkzeug eine weitere Anmerkung hinzuzufügen. Klicke mit der rechten Maustaste auf die Arbeitsfläche, um die Auswahl aufzuheben und die Werkzeugvorgaben zu ändern. Mit „Auswählen“ kannst du eine ältere Anmerkung auswählen.</value>
+    <value>Füge Formen, gerade oder gebogene Pfeile, Linien, Freihandstriche, Text, Nummernmarken oder Emojis hinzu. Ziehe an der neuen Anmerkung oder ihren Griffen, um sie anzupassen. Klicke oder ziehe an einer anderen Stelle, um mit demselben Werkzeug eine weitere Anmerkung hinzuzufügen. Klicke mit der rechten Maustaste auf die Arbeitsfläche, um die Auswahl aufzuheben und die Werkzeugvorgaben zu ändern. Mit „Auswählen“ kannst du eine ältere Anmerkung auswählen. Mit „Bild“ fügst du eine Datei, ein Bild aus der Zwischenablage oder einen neuen Screenshot ein. Halte beim Skalieren die Umschalttaste gedrückt, um die ursprünglichen Proportionen wiederherzustellen. Passe Drehung, Ecken und Schatten im Inspektor an.</value>
   </data>
   <data name="BookEditorAnnotationsAndAdjustments.Title" xml:space="preserve">
     <value>Anmerkungen und Anpassungen</value>
@@ -15458,5 +15458,74 @@ Stelle die Geschwindigkeit so ein, dass du bequem lesen kannst.</value>
   </data>
   <data name="WelcomeWindowsWindow" xml:space="preserve">
     <value>Fenster aufnehmen</value>
+  </data>
+  <data name="EditorRailImage.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Bild hinzufügen</value>
+  </data>
+  <data name="ShotImageAdd" xml:space="preserve">
+    <value>Bild hinzufügen</value>
+  </data>
+  <data name="ShotImageBlur.AccessibleName" xml:space="preserve">
+    <value>Weichzeichnung</value>
+  </data>
+  <data name="ShotImageBlur.Title" xml:space="preserve">
+    <value>Weichzeichnung</value>
+  </data>
+  <data name="ShotImageCapture.Text" xml:space="preserve">
+    <value>Screenshot aufnehmen…</value>
+  </data>
+  <data name="ShotImageCaptureFailed" xml:space="preserve">
+    <value>Screenshot konnte nicht aufgenommen werden. Prüfe die Berechtigungen für Bildschirmaufnahmen und versuche es erneut.</value>
+  </data>
+  <data name="ShotImageChoose.Text" xml:space="preserve">
+    <value>Bild auswählen…</value>
+  </data>
+  <data name="ShotImageClipboard.Text" xml:space="preserve">
+    <value>Aus der Zwischenablage</value>
+  </data>
+  <data name="ShotImageEmpty" xml:space="preserve">
+    <value>Die Zwischenablage enthält kein Bild. Kopiere ein Bild und versuche es erneut.</value>
+  </data>
+  <data name="ShotImageFailed" xml:space="preserve">
+    <value>Bild konnte nicht hinzugefügt werden. Wähle ein Standbild im Format PNG, JPEG oder WebP mit maximal 32 Megapixeln und 128 MB.</value>
+  </data>
+  <data name="ShotImageHint" xml:space="preserve">
+    <value>Zum Skalieren eine Ecke ziehen. Die Umschalttaste gedrückt halten, um die ursprünglichen Proportionen wiederherzustellen.</value>
+  </data>
+  <data name="ShotImageOffsetX.AccessibleName" xml:space="preserve">
+    <value>Horizontaler Versatz</value>
+  </data>
+  <data name="ShotImageOffsetX.Title" xml:space="preserve">
+    <value>Horizontaler Versatz</value>
+  </data>
+  <data name="ShotImageOffsetY.AccessibleName" xml:space="preserve">
+    <value>Vertikaler Versatz</value>
+  </data>
+  <data name="ShotImageOffsetY.Title" xml:space="preserve">
+    <value>Vertikaler Versatz</value>
+  </data>
+  <data name="ShotImageOpacity.AccessibleName" xml:space="preserve">
+    <value>Bilddeckkraft</value>
+  </data>
+  <data name="ShotImageOpacity.Title" xml:space="preserve">
+    <value>Bilddeckkraft</value>
+  </data>
+  <data name="ShotImageShadowOpacity.AccessibleName" xml:space="preserve">
+    <value>Schattendeckkraft</value>
+  </data>
+  <data name="ShotImageShadowOpacity.Title" xml:space="preserve">
+    <value>Schattendeckkraft</value>
+  </data>
+  <data name="ShotImagePreviewFailed" xml:space="preserve">
+    <value>Bildvorschau fehlgeschlagen. Füge das Bild erneut hinzu.</value>
+  </data>
+  <data name="ShotImageRadius.AccessibleName" xml:space="preserve">
+    <value>Eckenradius</value>
+  </data>
+  <data name="ShotImageRadius.Title" xml:space="preserve">
+    <value>Eckenradius</value>
+  </data>
+  <data name="ShotImageTool" xml:space="preserve">
+    <value>Bild</value>
   </data>
 </root>

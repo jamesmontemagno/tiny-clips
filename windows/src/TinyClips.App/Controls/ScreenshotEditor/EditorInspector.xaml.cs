@@ -183,6 +183,12 @@ public sealed partial class EditorInspector : UserControl
         }
         SyncBackgroundControls();
 
+        foreach (var slider in new[] { ImageOpacity, ImageRadius, ImageBlur, ImageShadowOpacity, ImageOffsetX, ImageOffsetY })
+        {
+            slider.GestureStarted += (_, _) => controller.BeginAnnotationEdit();
+            slider.GestureCompleted += (_, _) => controller.EndAnnotationEdit();
+            slider.RegisterPropertyChangedCallback(StudioSliderRow.ValueProperty, OnImageSliderChanged);
+        }
         foreach (var slider in new[] { LensZoomSlider, LensSizeSlider })
         {
             slider.GestureStarted += (_, _) => controller.BeginAnnotationEdit();
@@ -619,6 +625,7 @@ public sealed partial class EditorInspector : UserControl
         SensitiveTextSection.Visibility = showsRedact && !_controller.IsStyleDraft ? Visibility.Visible : Visibility.Collapsed;
         EmojiSection.Visibility = showsEmoji ? Visibility.Visible : Visibility.Collapsed;
         PointerSection.Visibility = showsPointer ? Visibility.Visible : Visibility.Collapsed;
+        ShowImageControls(tool);
         MagnifySection.Visibility = tool == EditTool.Magnify ? Visibility.Visible : Visibility.Collapsed;
         if (tool == EditTool.Magnify) SyncLensControls();
         PointerPlaceAtCenterButton.Visibility = _controller.IsStyleDraft ? Visibility.Collapsed : Visibility.Visible;
@@ -708,6 +715,7 @@ public sealed partial class EditorInspector : UserControl
         SensitiveTextSection.Visibility = _controller.Tool == EditTool.Redact ? Visibility.Visible : Visibility.Collapsed;
         EmojiSection.Visibility = isEmoji ? Visibility.Visible : Visibility.Collapsed;
         PointerSection.Visibility = isPointer ? Visibility.Visible : Visibility.Collapsed;
+        ShowImageControls(ann.Tool);
         MagnifySection.Visibility = ann.Tool == EditTool.Magnify ? Visibility.Visible : Visibility.Collapsed;
         if (ann.Tool == EditTool.Magnify) SyncLensControls();
         PointerPlaceAtCenterButton.Visibility = _controller.Tool == EditTool.Pointer ? Visibility.Visible : Visibility.Collapsed;
@@ -773,6 +781,49 @@ public sealed partial class EditorInspector : UserControl
         SyncFillOpacityControls();
         UpdateInspectorHeaders();
         _inspectorInitializing = false;
+    }
+
+    private void ShowImageControls(EditTool tool)
+    {
+        ImageSection.Visibility = tool == EditTool.Image ? Visibility.Visible : Visibility.Collapsed;
+        if (tool != EditTool.Image) return;
+        var appearance = _controller.ImageForInspector;
+        var shadow = appearance.DropShadow;
+        ImageOpacity.Value = appearance.Opacity * 100;
+        ImageRadius.Value = appearance.CornerRadius;
+        ImageShadow.IsChecked = shadow.Enabled;
+        ImageBlur.Value = shadow.Blur;
+        ImageShadowOpacity.Value = shadow.Opacity * 100;
+        ImageOffsetX.Value = shadow.OffsetX;
+        ImageOffsetY.Value = shadow.OffsetY;
+        UpdateImageValues();
+    }
+
+    private void UpdateImageValues()
+    {
+        ImageShadowSettings.Visibility = ImageShadow.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        ImageRadius.ValueText = Pixels(ImageRadius.Value);
+        ImageBlur.ValueText = Pixels(ImageBlur.Value);
+        ImageOpacity.ValueText = Percent(Math.Round(ImageOpacity.Value));
+        ImageShadowOpacity.ValueText = Percent(Math.Round(ImageShadowOpacity.Value));
+        ImageOffsetX.ValueText = Pixels(ImageOffsetX.Value);
+        ImageOffsetY.ValueText = Pixels(ImageOffsetY.Value);
+    }
+
+    private void OnImageSliderChanged(DependencyObject sender, DependencyProperty property) => UpdateImageAppearance();
+    private void OnImageShadowChanged(object sender, RoutedEventArgs e) => UpdateImageAppearance();
+
+    private void UpdateImageAppearance()
+    {
+        if (_inspectorInitializing || ImageSection.Visibility != Visibility.Visible) return;
+        _controller.SetImageAppearance(new ScreenshotImageAppearance
+        {
+            Opacity = ImageOpacity.Value / 100,
+            CornerRadius = ImageRadius.Value,
+            DropShadow = new(ImageShadow.IsChecked == true, ImageBlur.Value, ImageShadowOpacity.Value / 100,
+                ImageOffsetX.Value, ImageOffsetY.Value),
+        });
+        UpdateImageValues();
     }
 
     private void SyncLensControls()

@@ -9,6 +9,7 @@ struct ScreenshotEditorCommandActions {
     let saveAs: () -> Void
     let chooseReplacement: () -> Void
     let captureReplacement: () -> Void
+    let addImage: (ScreenshotImageInput) -> Void
     let isBusy: Bool
     let canReplace: Bool
     let canSave: Bool
@@ -87,6 +88,13 @@ private struct ScreenshotEditorMenuCommands: Commands {
             .keyboardShortcut("w", modifiers: [.command, .option])
 
             Divider()
+
+            Menu(L10n.text("ShotImageAdd")) {
+                ForEach(ScreenshotImageInput.allCases, id: \.self) { input in
+                    Button(input.label, systemImage: input.symbol) { editor?.addImage(input) }
+                }
+            }
+            .disabled(editor?.canReplace != true)
 
             Menu(L10n.text("EditorReplace")) {
                 Button(L10n.text("EditorChooseFile")) { editor?.chooseReplacement() }
@@ -434,6 +442,17 @@ final class ScreenshotEditorLifecycle: ObservableObject {
     }
 
     var isReplacingImage: Bool { viewModel?.isReplacingImage == true }
+
+    /// Keep capture, file and clipboard imports under the same close/reopen guard as Replace.
+    func addImage(loading load: @MainActor () async throws -> CGImage?) async throws {
+        guard let window, let viewModel, !isFinishing, !isSaving,
+              !viewModel.isReplacingImage, viewModel.canApplyLook else { return }
+        viewModel.isReplacingImage = true
+        defer { viewModel.isReplacingImage = false }
+        guard let pixels = try await load(), !Task.isCancelled, !isFinishing,
+              self.window === window, self.viewModel === viewModel, viewModel.canApplyLook else { return }
+        viewModel.placeImageAnnotation(pixels)
+    }
 
     var canCopyImage: Bool {
         guard let viewModel else { return false }

@@ -62,6 +62,24 @@ public sealed record ScreenshotReplacement(int Width, int Height, PixelRect? Cro
                 new Vector2((float)(p.X * scale + x), (float)(p.Y * scale + y)))],
         };
         if (scale == 1) return moved;
+        if (mark.Tool == EditTool.Image)
+        {
+            var appearance = mark.ImageAppearance;
+            var shadow = appearance.DropShadow;
+            return moved with
+            {
+                ImageAppearance = appearance with
+                {
+                    CornerRadius = Math.Min(100, appearance.CornerRadius * scale),
+                    DropShadow = shadow with
+                    {
+                        Blur = Math.Min(100, shadow.Blur * scale),
+                        OffsetX = Math.Clamp(shadow.OffsetX * scale, -100, 100),
+                        OffsetY = Math.Clamp(shadow.OffsetY * scale, -100, 100),
+                    },
+                },
+            };
+        }
         var box = mark.TextBoxStyle;
         var ink = mark.CalloutInk;
         return moved with
@@ -119,7 +137,7 @@ public sealed record ScreenshotReplacement(int Width, int Height, PixelRect? Cro
 public sealed class ScreenshotPrivacyReview
 {
     private readonly record struct PrivacyMark(EditTool Tool, Rect Bounds, RedactionLevel Level,
-        RedactionStyle Style, MagnifyLens Lens);
+        RedactionStyle Style, MagnifyLens Lens, ScreenshotBackgroundPixels? Image, double Rotation, double Radius, double Opacity);
     private PrivacyMark[]? _approved;
     private PixelRect? _approvedCrop;
     public bool HasReplacement { get; private set; }
@@ -132,8 +150,9 @@ public sealed class ScreenshotPrivacyReview
     }
 
     private static IEnumerable<PrivacyMark> PrivacyMarks(IEnumerable<AnnotationSnapshot> marks) =>
-        marks.Where(a => a.Tool is EditTool.Redact or EditTool.Magnify)
-            .Select(a => new PrivacyMark(a.Tool, a.Bounds, a.Redaction, a.RedactStyle, a.Lens));
+        marks.Where(a => a.Tool is EditTool.Redact or EditTool.Magnify or EditTool.Image)
+            .Select(a => new PrivacyMark(a.Tool, a.Bounds, a.Redaction, a.RedactStyle, a.Lens,
+                a.ImagePixels, a.Rotation, a.ImageAppearance.CornerRadius, a.ImageAppearance.Opacity));
 
     public void Observe(PixelRect? crop, IEnumerable<AnnotationSnapshot> marks)
     {

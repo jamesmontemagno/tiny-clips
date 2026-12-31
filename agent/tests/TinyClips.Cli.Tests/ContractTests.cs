@@ -236,6 +236,50 @@ public class ContractTests
     }
 
     [Fact]
+    public void ImageOverlaysRequireAnImagePathAndOnlyAppearanceCanBeSaved()
+    {
+        var annotate = Contract.Current.Find("editor.annotate")!;
+        var save = Contract.Current.Find("screenshot.style.save")!;
+        var args = JsonNode.Parse("""
+            {"path":"shot.png","annotations":[{"type":"image","imagePath":"logo.png","bounds":{"x":0,"y":4,"width":40,"height":20},
+              "rotationDegrees":-15,"opacity":0.4,"cornerRadius":6,"dropShadow":{"enabled":true,"offsetX":-4,"opacity":0.7}}]}
+            """)!.AsObject();
+        var mark = args["annotations"]![0]!.AsObject();
+        Assert.Null(Contract.Validate(annotate, args));
+        var style = JsonNode.Parse("""{"name":"Logo","style":{"marks":{}}}""")!.AsObject();
+        var appearance = new JsonObject { ["opacity"] = .4, ["cornerRadius"] = 6d, ["dropShadow"] = mark["dropShadow"]!.DeepClone() };
+        style["style"]!["marks"]!["image"] = appearance;
+        Assert.Null(Contract.Validate(save, style));
+        foreach (var key in new[] { "imagePath", "bounds", "rotationDegrees" })
+        {
+            appearance[key] = mark[key]!.DeepClone();
+            Assert.Contains(key, Contract.Validate(save, style));
+            appearance.Remove(key);
+        }
+        appearance["opacity"] = -0.1;
+        Assert.Contains("image.opacity", Contract.Validate(save, style));
+        appearance.Remove("opacity");
+        mark["opacity"] = 1.1;
+        Assert.Contains("opacity", Contract.Validate(annotate, args));
+        mark.Remove("opacity");
+        appearance["dropShadow"]!["opacity"] = 1.1;
+        Assert.Contains("dropShadow.opacity", Contract.Validate(save, style));
+        mark["shadow"] = true;
+        Assert.Contains("shadow", Contract.Validate(annotate, args));
+        mark.Remove("shadow");
+        mark["cornerRadius"] = 101d;
+        Assert.Contains("cornerRadius", Contract.Validate(annotate, args));
+        mark.Remove("cornerRadius");
+        mark["type"] = "pointer";
+        Assert.Contains("imagePath", Contract.Validate(annotate, args));
+        mark["type"] = "image";
+        mark["bounds"]!["width"] = 0d;
+        Assert.Contains("bounds.width", Contract.Validate(annotate, args));
+        mark.Remove("imagePath");
+        Assert.Contains("imagePath", Contract.Validate(annotate, args));
+    }
+
+    [Fact]
     public void ScreenshotCalloutIsExposedInCliAndMcpSchemas()
     {
         var command = Contract.Current.Find("editor.annotate")!;

@@ -1420,6 +1420,35 @@ internal sealed partial class EditorController : IDisposable
         AnnotationVisualInvalidated?.Invoke(this, ann);
     }
 
+    public void AddImageAnnotation(ScreenshotBackgroundPixels pixels)
+    {
+        var (dx, dy) = ViewToFrame;
+        var frame = new Rect(-dx, -dy, OutputRect.Width, OutputRect.Height);
+        SetTool(EditTool.Image);
+        CommitManualAnnotation(new Annotation
+        {
+            Tool = EditTool.Image,
+            ImagePixels = pixels,
+            ImageAppearance = _tools.Image,
+            Bounds = ScreenshotImageGeometry.Place(pixels.Width, pixels.Height, frame),
+        });
+    }
+
+    public ScreenshotImageAppearance ImageForInspector =>
+        SelectedAnnotation is { Tool: EditTool.Image } ann ? ann.ImageAppearance : _tools.Image;
+
+    public void SetImageAppearance(ScreenshotImageAppearance appearance)
+    {
+        if (appearance == ImageForInspector) return;
+        if (SelectedAnnotation is { Tool: EditTool.Image } ann)
+        {
+            ann.ImageAppearance = appearance;
+            MarkDirty();
+            AnnotationVisualInvalidated?.Invoke(this, ann);
+        }
+        else SetTools(_tools with { Image = appearance });
+    }
+
     public Annotation AddEmojiAnnotation(Point pixelCenter)
     {
         var ann = NewEmoji(EmojiDefault, pixelCenter, _bitmap?.PixelWidth ?? 1000, _bitmap?.PixelHeight ?? 1000);
@@ -2200,6 +2229,16 @@ internal sealed partial class EditorController : IDisposable
             AnnotationVisualInvalidated?.Invoke(this, ann);
             return;
         }
+        if (ann.Tool == EditTool.Image && ann.ImagePixels is { } image)
+        {
+            ann.Bounds = ScreenshotImageGeometry.Resize(ToRectD(originalBounds), ann.Rotation,
+                handle is AnnotationResizeHandle.TopLeft or AnnotationResizeHandle.BottomLeft,
+                handle is AnnotationResizeHandle.TopLeft or AnnotationResizeHandle.TopRight,
+                new(pixelPoint.X, pixelPoint.Y), image.Width, image.Height, keepsSidesEqual);
+            MarkDirty();
+            AnnotationVisualInvalidated?.Invoke(this, ann);
+            return;
+        }
         var keepsShapeSidesEqual = keepsSidesEqual && ann.Tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape;
         if (ann.Tool is EditTool.Emoji or EditTool.Pointer || ann.IsRotated)
         {
@@ -2784,6 +2823,19 @@ internal sealed partial class EditorController : IDisposable
             masks = annotations.Where(a => a.Tool == EditTool.Redact).Select(NormalizedBounds).ToArray();
             annotations = annotations.OrderBy(a => a.Tool != EditTool.Magnify).ToImmutableArray();
         }
+        if (annotations.Any(a => a.Tool == EditTool.Image))
+            annotations = annotations.OrderBy(a => a.Tool == EditTool.Redact && a.RedactStyle == RedactionStyle.Solid).ToImmutableArray();
+
+        // Keep shared uploads alive until the command list has been replayed and released.
+        using var images = new ImageBitmapCache(device);
+        void DrawMark(CanvasDrawingSession ds, AnnotationSnapshot ann)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (ann.Tool == EditTool.Image)
+                DrawImageAnnotation(ds, ann, images.Get(ann));
+            else
+                DrawAnnotation(ds, source, ann, masks, cancellationToken);
+        }
 
         // Replay the logical-size composition once into the final-sized target.
         using var commands = new CanvasCommandList(device);
@@ -2818,7 +2870,7 @@ internal sealed partial class EditorController : IDisposable
                 foreach (var ann in annotations)
                 {
                     if (!ScreenshotCropFrame.ShouldRender(ann, imgW, imgH, clipsToImage: true)) continue;
-                    DrawAnnotation(ds, source, ann, masks, cancellationToken);
+                    DrawMark(ds, ann);
                 }
             }
             else
@@ -2851,7 +2903,7 @@ internal sealed partial class EditorController : IDisposable
                     if (!ScreenshotCropFrame.ShouldRender(ann, imgW, imgH, clipsToImage)) continue;
                     using var clip = clipsToImage ? ds.CreateLayer(1f, cardGeo) : null;
                     ds.Transform = imageTransform;
-                    DrawAnnotation(ds, source, ann, masks, cancellationToken);
+                    DrawMark(ds, ann);
                     ds.Transform = Matrix3x2.Identity;
                 }
             }
@@ -3311,6 +3363,63 @@ internal sealed partial class EditorController : IDisposable
         }
     }
 
+    internal sealed class ImageBitmapCache(CanvasDevice device) : IDisposable
+    {
+        private readonly Dictionary<ScreenshotBackgroundPixels, CanvasBitmap> _bitmaps = new(ReferenceEqualityComparer.Instance);
+
+        public CanvasBitmap Get(AnnotationSnapshot ann)
+        {
+            var pixels = ann.ImagePixels ?? throw new InvalidDataException("Missing image annotation pixels.");
+            if (!_bitmaps.TryGetValue(pixels, out var bitmap))
+            {
+                bitmap = ImageBitmap(device, ann);
+                _bitmaps.Add(pixels, bitmap);
+            }
+            return bitmap;
+        }
+
+        public void Dispose()
+        {
+            foreach (var bitmap in _bitmaps.Values) bitmap.Dispose();
+            _bitmaps.Clear();
+        }
+    }
+
+    internal static CanvasBitmap ImageBitmap(ICanvasResourceCreator resources, AnnotationSnapshot ann)
+    {
+        var pixels = ann.ImagePixels ?? throw new InvalidDataException("Missing image annotation pixels.");
+        return CanvasBitmap.CreateFromBytes(resources, pixels.BgraPixels, pixels.Width, pixels.Height,
+            Windows.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized);
+    }
+
+    internal static void DrawImageAnnotation(CanvasDrawingSession ds, AnnotationSnapshot ann, CanvasBitmap bitmap)
+    {
+        var appearance = ann.ImageAppearance;
+        if (appearance.Opacity <= 0) return;
+        var bounds = ann.Bounds;
+        var radius = (float)ShapeGeometry.ClampCornerRadius(appearance.CornerRadius, bounds.Width, bounds.Height);
+        using var body = new CanvasCommandList(ds.Device);
+        using (var layer = body.CreateDrawingSession())
+        {
+            if (ann.IsRotated)
+            {
+                var center = new Vector2((float)(bounds.X + bounds.Width / 2), (float)(bounds.Y + bounds.Height / 2));
+                layer.Transform = Matrix3x2.CreateRotation((float)(ann.Rotation * Math.PI / 180), center);
+            }
+            // ShadowEffect replays the body. A recorded Direct2D clip layer cannot be used twice
+            // concurrently, so draw the bitmap as a rounded fill instead.
+            using var brush = new CanvasImageBrush(ds.Device, bitmap)
+            {
+                Transform = Matrix3x2.CreateScale((float)(bounds.Width / bitmap.Bounds.Width), (float)(bounds.Height / bitmap.Bounds.Height))
+                    * Matrix3x2.CreateTranslation((float)bounds.X, (float)bounds.Y),
+            };
+            layer.FillRoundedRectangle(bounds, radius, radius, brush);
+        }
+        var shadow = appearance.DropShadow;
+        DrawShadowedBody(ds, body, appearance.Opacity,
+            new PointerShadow(shadow.Enabled, shadow.Opacity, shadow.Blur, shadow.OffsetX, shadow.OffsetY));
+    }
+
     /// <summary>Builds a pointer outline fitted into <paramref name="bounds"/>.</summary>
     internal static CanvasGeometry PointerOutlineGeometry(ICanvasResourceCreator resources, PointerStyle style, Rect bounds)
     {
@@ -3349,8 +3458,12 @@ internal sealed partial class EditorController : IDisposable
             }
         }
 
-        using var layer = ds.CreateLayer((float)Math.Clamp(pointer.Opacity, 0, 1));
-        var shadow = pointer.Shadow;
+        DrawShadowedBody(ds, body, pointer.Opacity, pointer.Shadow);
+    }
+
+    private static void DrawShadowedBody(CanvasDrawingSession ds, CanvasCommandList body, double opacity, PointerShadow shadow)
+    {
+        using var layer = opacity < 1 ? ds.CreateLayer((float)Math.Clamp(opacity, 0, 1)) : null;
         if (shadow.Enabled && shadow.Opacity > 0)
         {
             using var effect = new ShadowEffect

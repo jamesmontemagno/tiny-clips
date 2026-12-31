@@ -10,18 +10,25 @@ public static class ScreenshotAnnotationHitTest
         where T : ScreenshotAnnotation
     {
         if (tool is EditTool.Crop or EditTool.Background) return null;
-        if (tool is not (EditTool.Select or EditTool.Text or EditTool.Magnify))
+        if (tool is not (EditTool.Select or EditTool.Text or EditTool.Magnify or EditTool.Image))
         {
             // A drawing tool can adjust its selection, never pick another item underneath.
             return selected is not null && Contains(selected, pixel, useLineOutline: true) ? selected : null;
         }
 
+        if (tool == EditTool.Select && annotations.Any(a => a.Tool == EditTool.Image))
+        {
+            var mask = annotations.LastOrDefault(a => a.Tool == EditTool.Redact && a.RedactStyle == RedactionStyle.Solid
+                && Contains(a, pixel, useLineOutline: false));
+            if (mask is not null) return mask;
+        }
         T? lens = null;
         for (var i = annotations.Count - 1; i >= 0; i--)
         {
             var annotation = annotations[i];
             if (tool == EditTool.Text && annotation.Tool is not (EditTool.Text or EditTool.Callout)) continue;
             if (tool == EditTool.Magnify && annotation.Tool != EditTool.Magnify) continue;
+            if (tool == EditTool.Image && annotation.Tool != EditTool.Image) continue;
             if (!Contains(annotation, pixel, useLineOutline: false)) continue;
             if (annotation.Tool != EditTool.Magnify) return annotation;
             // Lenses are drawn below all other annotations.

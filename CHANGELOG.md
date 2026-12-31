@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### Added
+- **Image annotations:** Add a file, clipboard image or fresh screenshot to the screenshot editor. Move, resize and rotate it, or hold Shift while dragging a corner to restore its original proportions. Select, move and resize images with the keyboard or VoiceOver. Screenshot Styles remember image opacity, rounded corners and drop shadow settings.
 - **Language preview:** choose System or a preferred interface language in General settings, then quit and reopen Tiny Clips. The app keeps your regional formatting preferences and sizes the Settings sidebar to fit translated page names and the search hint. Spanish, French, German, Brazilian Portuguese, Italian, Japanese, Simplified Chinese and Korean are in progress; some screens still use English. Studio caption times keep the same format (for example, `1:05.3`) in every language.
 
 ### Changed

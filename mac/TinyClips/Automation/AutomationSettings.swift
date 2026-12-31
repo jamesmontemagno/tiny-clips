@@ -139,7 +139,7 @@ struct AutomationSetting {
         .bool("studioRevealAfterFirstSave", \.studioRevealAfterFirstSave),
         .bool("showSaveNotifications", \.showSaveNotifications),
         .screenshotOutput("showScreenshotEditor", .openEditor),
-        .string("screenshotEditorDefaultTool", \.screenshotEditorDefaultTool, allowed: EditTool.allCases.map(\.settingID)),
+        .string("screenshotEditorDefaultTool", \.screenshotEditorDefaultTool, allowed: EditTool.persistedTools.map(\.settingID)),
         .bool("showTrimmer", \.showTrimmer),
         .bool("showGifTrimmer", \.showGifTrimmer),
         .bool("showScreenshotCapturePicker", \.showScreenshotCapturePicker),

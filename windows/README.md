@@ -132,11 +132,16 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   off in General settings; in the editor it clears a crop or annotation selection first.
   The screenshot editor's **More** menu includes Open Folder, Pin to screen, Replace image
   and Delete screenshot. Use the **Save** dropdown or `Ctrl+S` / `Ctrl+Shift+S` for Save / Save As.
+  Use **Image → Choose Image…**, **From Clipboard**, or **Take Screenshot…** to add an
+  [editable image](../README.md#add-an-image-to-a-screenshot). A region, window or screen
+  capture goes directly into the draft. Drag a corner freely or hold **Shift** to restore
+  the original proportions. Rotate the image, round its corners or adjust its drop shadow.
+  **Image opacity** fades the image and shadow together. **Shadow opacity** changes only the shadow.
   Create, edit, rename or delete **[Styles](../README.md#screenshot-styles)** in
   **Settings → Styles → Screenshot**. New starts from built-in defaults, not your screenshot.
   Pick a tool to edit its defaults on a live sample; each of the nine shapes and four text
   variants has its own settings. You can also set the frame and canvas, arrow, line, pen,
-  number, pointer, emoji, lens and redaction. **Save style** commits the name and all options;
+  number, pointer, emoji, image opacity, corners and shadow, lens and redaction. **Save style** commits the name and all options;
   **Cancel** discards them. Styles never store screenshots, markup content or background images.
   Each editor starts at **Default**, which remembers changes to future annotations when no mark
   is selected. Canvas changes and edits to selected marks don't update Default. Named styles

@@ -32,6 +32,7 @@ struct ScreenshotStylePalette: Equatable {
         var foreground: ScreenshotLookColor?
         var boxFill: ScreenshotLookColor?
         var boxBorder: ScreenshotLookColor?
+        var image = ScreenshotImageAppearance()
     }
 
     var canvas: Canvas
@@ -75,7 +76,8 @@ struct ScreenshotStylePalette: Equatable {
                 numeral: tools.numeral,
                 foreground: label?.foreground,
                 boxFill: label?.box.flatMap { $0.fill.isClear ? nil : $0.fill },
-                boxBorder: label?.box.flatMap { $0.width == 0 || $0.border.isClear ? nil : $0.border }
+                boxBorder: label?.box.flatMap { $0.width == 0 || $0.border.isClear ? nil : $0.border },
+                image: tools.image
             )
         )
     }
@@ -94,6 +96,7 @@ struct ScreenshotStylePalette: Equatable {
             outline: marks.outline, outlineWidth: CGFloat(marks.outlineWidth), numeral: marks.numeral,
             foreground: marks.foreground, boxFill: marks.boxFill, boxBorder: marks.boxBorder
         ))
+        style.tools.image = marks.image
         return style
     }
 
@@ -136,6 +139,15 @@ struct ScreenshotStylePalette: Equatable {
         marksObject["style"] = marks.gradient?.preset?.rawValue
         marksObject["strokeGradient"] = marks.gradient?.custom?.fields
         marksObject["fillGradient"] = marks.fillGradient?.fields
+        let shadow = marks.image.dropShadow
+        marksObject["image"] = [
+            "opacity": Double(marks.image.opacity),
+            "cornerRadius": Double(marks.image.cornerRadius),
+            "dropShadow": [
+                "enabled": shadow.enabled, "blur": Double(shadow.blur), "opacity": Double(shadow.opacity),
+                "offsetX": Double(shadow.offsetX), "offsetY": Double(shadow.offsetY)
+            ] as [String: Any]
+        ] as [String: Any]
         return ["canvas": canvasObject, "marks": marksObject]
     }
 
@@ -227,7 +239,11 @@ extension ScreenshotStylePalette {
     }
 
     private static func parseMarks(_ object: [String: Any], into marks: inout Marks) throws {
-        try requireKeys(object, ["ink", "style", "strokeGradient", "fillGradient", "width", "fill", "outline", "outlineWidth", "numeral", "text"], in: "style.marks")
+        try requireKeys(object, ["ink", "style", "strokeGradient", "fillGradient", "width", "fill", "outline", "outlineWidth", "numeral", "text", "image"], in: "style.marks")
+        if let image = try part(object, "image", in: "style.marks") {
+            try requireKeys(image, ["opacity", "cornerRadius", "dropShadow"], in: "style.marks.image")
+            marks.image = try imageAppearance(image, in: "style.marks.image")
+        }
         if let value = object["style"] {
             guard let name = value as? String, let gradient = StrokeGradient(rawValue: name) else {
                 throw AutomationError(.invalidParams, "style.marks.style must be lagoon, berry or sunrise.")
@@ -264,6 +280,30 @@ extension ScreenshotStylePalette {
         }
     }
 
+    static func imageAppearance(_ object: [String: Any], in path: String) throws -> ScreenshotImageAppearance {
+        var appearance = ScreenshotImageAppearance()
+        if let opacity = try number(object, "opacity", in: path, range: 0...1) {
+            appearance.opacity = CGFloat(opacity)
+        }
+        if let radius = try number(object, "cornerRadius", in: path, range: 0...100) {
+            appearance.cornerRadius = CGFloat(radius)
+        }
+        guard let shadow = try part(object, "dropShadow", in: path) else { return appearance }
+        let key = "\(path).dropShadow"
+        try requireKeys(shadow, ["enabled", "blur", "opacity", "offsetX", "offsetY"], in: key)
+        if let value = shadow["enabled"] {
+            guard let enabled = AutomationValue.bool(value) else {
+                throw AutomationError(.invalidParams, "\(key).enabled must be true or false.")
+            }
+            appearance.dropShadow.enabled = enabled
+        }
+        if let blur = try number(shadow, "blur", in: key, range: 0...100) { appearance.dropShadow.blur = CGFloat(blur) }
+        if let opacity = try number(shadow, "opacity", in: key, range: 0...1) { appearance.dropShadow.opacity = CGFloat(opacity) }
+        if let x = try number(shadow, "offsetX", in: key, range: -100...100) { appearance.dropShadow.offsetX = CGFloat(x) }
+        if let y = try number(shadow, "offsetY", in: key, range: -100...100) { appearance.dropShadow.offsetY = CGFloat(y) }
+        return appearance
+    }
+
     private static func part(_ object: [String: Any], _ key: String, in path: String = "style") throws -> [String: Any]? {
         guard let value = object[key] else { return nil }
         guard let part = value as? [String: Any] else {
@@ -288,7 +328,7 @@ extension ScreenshotStylePalette {
 
     private static func requireKeys(_ object: [String: Any], _ allowed: Set<String>, in path: String) throws {
         if let unknown = Set(object.keys).subtracting(allowed).sorted().first {
-            throw AutomationError(.invalidParams, "\(path).\(unknown) is not a screenshot style property.")
+            throw AutomationError(.invalidParams, "\(path).\(unknown) is not a supported property.")
         }
     }
 }

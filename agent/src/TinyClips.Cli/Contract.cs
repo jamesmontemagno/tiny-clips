@@ -195,6 +195,10 @@ internal sealed class Contract
         if (!matchesType)
             return $"\"{path}\" must be {(type == "boolean" ? "true or false" : type)}.";
 
+        if (kind == JsonValueKind.String && schema["minLength"]?.GetValue<int>() is { } length &&
+            value.GetValue<string>().Length < length)
+            return $"\"{path}\" must contain at least {length} character(s).";
+
         if (schema["enum"] is JsonArray values &&
             !values.Any(candidate => JsonNode.DeepEquals(candidate, value)))
         {
@@ -206,6 +210,8 @@ internal sealed class Contract
         {
             if (schema["minimum"]?.GetValue<double>() is { } minimum && numericValue < minimum)
                 return $"\"{path}\" must be at least {minimum}.";
+            if (schema["exclusiveMinimum"]?.GetValue<double>() is { } exclusive && numericValue <= exclusive)
+                return $"\"{path}\" must be greater than {exclusive}.";
             if (schema["maximum"]?.GetValue<double>() is { } maximum && numericValue > maximum)
                 return $"\"{path}\" must be at most {maximum}.";
             if (schema["multipleOf"]?.GetValue<double>() is { } multiple && numericValue % multiple != 0)
@@ -248,6 +254,8 @@ internal sealed class Contract
                         return $"Unknown parameter \"{path}.{key}\".";
                     continue;
                 }
+                if (propertySchema is JsonValue flag && flag.TryGetValue<bool>(out var allowedProperty) && !allowedProperty)
+                    return $"\"{path}.{key}\" is not allowed.";
                 if (child is null)
                 {
                     if (propertySchema?["type"] is JsonArray allowed && allowed.Any(t => t?.GetValue<string>() == "null"))
@@ -258,6 +266,12 @@ internal sealed class Contract
                     ValidateValue(child, childSchema, $"{path}.{key}") is { } error)
                     return error;
             }
+        }
+
+        if (schema["if"] is JsonObject condition)
+        {
+            var branch = ValidateValue(value, condition, path) is null ? "then" : "else";
+            if (schema[branch] is JsonObject rules) return ValidateValue(value, rules, path);
         }
 
         return null;

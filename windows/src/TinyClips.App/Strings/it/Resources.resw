@@ -530,7 +530,7 @@ Approva
     <value>3. Prova una richiesta mirata</value>
   </data>
   <data name="BookEditorAnnotationsAndAdjustments.Subtitle" xml:space="preserve">
-    <value>Aggiungi forme, frecce dritte o curve, linee, tratti a mano libera, testo, contrassegni numerati o emoji. Trascina la nuova annotazione o le sue maniglie per regolarla. Fai clic o trascina altrove per aggiungerne un’altra con lo stesso strumento. Fai clic con il tasto destro sull’area di lavoro per deselezionare l’annotazione e cambiare le impostazioni predefinite dello strumento. Usa Seleziona per scegliere un’annotazione precedente.</value>
+    <value>Aggiungi forme, frecce dritte o curve, linee, tratti a mano libera, testo, contrassegni numerati o emoji. Trascina la nuova annotazione o le sue maniglie per regolarla. Fai clic o trascina altrove per aggiungerne un’altra con lo stesso strumento. Fai clic con il tasto destro sull’area di lavoro per deselezionare l’annotazione e cambiare le impostazioni predefinite dello strumento. Usa Seleziona per scegliere un’annotazione precedente. Usa Immagine per aggiungere un file, un’immagine dagli appunti o una nuova schermata. Tieni premuto Maiusc mentre ridimensioni per ripristinare le proporzioni originali. Regola rotazione, angoli e ombra nel pannello delle proprietà.</value>
   </data>
   <data name="BookEditorAnnotationsAndAdjustments.Title" xml:space="preserve">
     <value>Annotazioni e regolazioni</value>
@@ -15458,5 +15458,74 @@ Regola la velocità per leggere comodamente.</value>
   </data>
   <data name="WelcomeWindowsWindow" xml:space="preserve">
     <value>Acquisisci una finestra</value>
+  </data>
+  <data name="EditorRailImage.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Aggiungi immagine</value>
+  </data>
+  <data name="ShotImageAdd" xml:space="preserve">
+    <value>Aggiungi immagine</value>
+  </data>
+  <data name="ShotImageBlur.AccessibleName" xml:space="preserve">
+    <value>Sfocatura</value>
+  </data>
+  <data name="ShotImageBlur.Title" xml:space="preserve">
+    <value>Sfocatura</value>
+  </data>
+  <data name="ShotImageCapture.Text" xml:space="preserve">
+    <value>Acquisisci schermata…</value>
+  </data>
+  <data name="ShotImageCaptureFailed" xml:space="preserve">
+    <value>Impossibile acquisire la schermata. Controlla le autorizzazioni di acquisizione dello schermo e riprova.</value>
+  </data>
+  <data name="ShotImageChoose.Text" xml:space="preserve">
+    <value>Scegli immagine…</value>
+  </data>
+  <data name="ShotImageClipboard.Text" xml:space="preserve">
+    <value>Dagli appunti</value>
+  </data>
+  <data name="ShotImageEmpty" xml:space="preserve">
+    <value>Non ci sono immagini negli appunti. Copia un’immagine e riprova.</value>
+  </data>
+  <data name="ShotImageFailed" xml:space="preserve">
+    <value>Impossibile aggiungere l’immagine. Scegli un’immagine statica PNG, JPEG o WebP fino a 32 megapixel e 128 MB.</value>
+  </data>
+  <data name="ShotImageHint" xml:space="preserve">
+    <value>Trascina un angolo per ridimensionare. Tieni premuto Maiusc per ripristinare le proporzioni originali.</value>
+  </data>
+  <data name="ShotImageOffsetX.AccessibleName" xml:space="preserve">
+    <value>Scostamento orizzontale</value>
+  </data>
+  <data name="ShotImageOffsetX.Title" xml:space="preserve">
+    <value>Scostamento orizzontale</value>
+  </data>
+  <data name="ShotImageOffsetY.AccessibleName" xml:space="preserve">
+    <value>Scostamento verticale</value>
+  </data>
+  <data name="ShotImageOffsetY.Title" xml:space="preserve">
+    <value>Scostamento verticale</value>
+  </data>
+  <data name="ShotImageOpacity.AccessibleName" xml:space="preserve">
+    <value>Opacità dell’immagine</value>
+  </data>
+  <data name="ShotImageOpacity.Title" xml:space="preserve">
+    <value>Opacità dell’immagine</value>
+  </data>
+  <data name="ShotImageShadowOpacity.AccessibleName" xml:space="preserve">
+    <value>Opacità dell’ombra</value>
+  </data>
+  <data name="ShotImageShadowOpacity.Title" xml:space="preserve">
+    <value>Opacità dell’ombra</value>
+  </data>
+  <data name="ShotImagePreviewFailed" xml:space="preserve">
+    <value>Impossibile visualizzare l’anteprima. Prova ad aggiungere di nuovo l’immagine.</value>
+  </data>
+  <data name="ShotImageRadius.AccessibleName" xml:space="preserve">
+    <value>Raggio angoli</value>
+  </data>
+  <data name="ShotImageRadius.Title" xml:space="preserve">
+    <value>Raggio angoli</value>
+  </data>
+  <data name="ShotImageTool" xml:space="preserve">
+    <value>Immagine</value>
   </data>
 </root>

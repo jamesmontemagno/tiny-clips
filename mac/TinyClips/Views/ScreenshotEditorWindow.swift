@@ -941,7 +941,7 @@ private struct ScreenshotRailSymbol: View {
             .font(.system(size: 16, weight: isSelected ? .semibold : .regular))
             .frame(width: size, height: size)
             .overlay(alignment: .bottomTrailing) {
-                if tool == .shape {
+                if tool == .shape || tool == .image {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 8, weight: .bold))
                         .padding(4)
@@ -1644,6 +1644,7 @@ extension ScreenshotEditorView {
             saveAs: beginSaveAs,
             chooseReplacement: chooseReplacement,
             captureReplacement: captureReplacement,
+            addImage: addImage,
             isBusy: isPreviewing || isSaving || lifecycle.isFinishing,
             canReplace: canReplace,
             canSave: !isSaving && viewModel.canPublishImage,
@@ -1920,15 +1921,48 @@ extension ScreenshotEditorView {
         }
     }
 
-    private func chooseReplacement() {
-        guard canReplace else { return }
+    private func chooseStillImage(title: String) -> URL? {
         let panel = NSOpenPanel()
-        panel.title = L10n.text("ShotToolsChooseReplacement")
+        panel.title = title
         panel.allowedContentTypes = [.png, .jpeg, .webP]
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    private func addImage(_ input: ScreenshotImageInput) {
+        guard canReplace, let window = lifecycle.window as? NSWindow else { return }
+        Task {
+            guard lifecycle.window === window else { return }
+            do {
+                try await lifecycle.addImage {
+                    switch input {
+                    case .file:
+                        guard let url = chooseStillImage(title: L10n.text("ShotImageChoose")) else { return nil }
+                        return try await Task.detached(priority: .userInitiated) {
+                            try ScreenshotReplacement.decode(url).image
+                        }.value
+                    case .clipboard:
+                        return try await ScreenshotImageInput.clipboardPixels { NSPasteboard.general.data(forType: $0) }
+                    case .capture:
+                        window.orderOut(nil)
+                        defer {
+                            if lifecycle.window === window, !lifecycle.isFinishing { WindowPresenter.shared.present(window) }
+                        }
+                        return try await captureManager.captureEditorImage(for: .add)?.image
+                    }
+                }
+            } catch {
+                guard lifecycle.window === window, !lifecycle.isFinishing else { return }
+                SaveService.shared.showError(input.message(for: error))
+            }
+        }
+    }
+
+    private func chooseReplacement() {
+        guard canReplace else { return }
         viewModel.isReplacingImage = true
-        guard panel.runModal() == .OK, let url = panel.url else {
+        guard let url = chooseStillImage(title: L10n.text("ShotToolsChooseReplacement")) else {
             viewModel.isReplacingImage = false
             return
         }
@@ -2160,7 +2194,9 @@ extension ScreenshotEditorView {
                         if tool == .shape || tool == .blur {
                             Divider().frame(width: 24).padding(.vertical, 4)
                         }
-                        toolButton(tool, size: geometry.size.height < 600 ? 34 : 40)
+                        let size: CGFloat = geometry.size.height < 600 ? 34 : 40
+                        if tool == .image { imageMenu(size: size) }
+                        else { toolButton(tool, size: size) }
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -2172,6 +2208,26 @@ extension ScreenshotEditorView {
         .background(.regularMaterial)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.text("EditorTools"))
+    }
+
+    private func imageMenu(size: CGFloat) -> some View {
+        let selected = viewModel.selectedTool == .image
+        return Menu {
+            ForEach(ScreenshotImageInput.allCases, id: \.self) { input in
+                Button(input.label, systemImage: input.symbol) { addImage(input) }
+            }
+        } label: {
+            ScreenshotRailSymbol(tool: .image, shape: viewModel.toolbarShapeKind, isSelected: selected, size: size)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(!canReplace)
+        .help(L10n.text("ShotImageAdd"))
+        .accessibilityLabel(L10n.text("ShotImageTool"))
+        .accessibilityHint(L10n.text("ShotImageAdd"))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func toolButton(_ tool: EditTool, size: CGFloat) -> some View {
@@ -2501,8 +2557,39 @@ extension ScreenshotPropertyInspector {
         )
     }
 
+    private func imageSlider(_ title: String, value: Binding<CGFloat>, range: ClosedRange<CGFloat> = 0...100,
+                             percent: Bool = false) -> some View {
+        let displayed = percent ? Binding<CGFloat>(
+            get: { value.wrappedValue * 100 }, set: { value.wrappedValue = $0 / 100 }
+        ) : value
+        let amount = Int(displayed.wrappedValue.rounded())
+        return annotationSlider(title, value: displayed, range: range, step: 1,
+                                displayValue: percent ? L10n.format("ShotToolsPercent", amount) : L10n.format("VidPrefPixels", amount),
+                                onEditingChanged: viewModel.setAdjustingSelectedPaint)
+    }
+
+    @ViewBuilder private var imageControls: some View {
+        let style = $viewModel.imageAppearanceForInspector
+        if !viewModel.isStyleDraft, viewModel.editableSelectionIndex != nil {
+            Text(L10n.text("ShotImageHint"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        imageSlider(L10n.text("ShotImageOpacity"), value: style.opacity, percent: true)
+        imageSlider(L10n.text("ShotImageRadius"), value: style.cornerRadius)
+        Toggle(L10n.text("ShotImageShadow"), isOn: style.dropShadow.enabled)
+        if style.wrappedValue.dropShadow.enabled {
+            imageSlider(L10n.text("ShotImageBlur"), value: style.dropShadow.blur)
+            imageSlider(L10n.text("ShotImageShadowOpacity"), value: style.dropShadow.opacity, percent: true)
+            imageSlider(L10n.text("ShotImageOffsetX"), value: style.dropShadow.offsetX, range: -100...100)
+            imageSlider(L10n.text("ShotImageOffsetY"), value: style.dropShadow.offsetY, range: -100...100)
+        }
+    }
+
     private var styleControls: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if inspectorTool == .image { imageControls }
             if inspectorTool == .magnify { lensControls }
             if inspectorTool == .pointer {
                 segmentedPicker(L10n.text("ShotToolsPointerStyle"), selection: pointerBinding(\.style), options: PointerAnnotationStyle.allCases, label: \.editorLabel)

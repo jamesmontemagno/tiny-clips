@@ -42,6 +42,7 @@ public sealed partial class ScreenshotStyleEditor : UserControl
         AddTool(EditTool.Text, AppText.Get("EditorText"), "\uE8D2");
         AddTool(EditTool.Counter, AppText.Get("SavedStyleNumber"), null);
         AddTool(EditTool.Emoji, AppText.Get("EditorEmoji"), "\uE76E");
+        AddTool(EditTool.Image, AppText.Get("ShotImageTool"), "\uEB9F");
         AddTool(EditTool.Pointer, AppText.Get("EditorPointer"), "\uE7C9");
         AddTool(EditTool.Magnify, AppText.Get("EditorMagnify"), "\uE721");
         AddTool(EditTool.Redact, AppText.Get("EditorRedact"), "\uED1A");

@@ -108,6 +108,7 @@ public sealed record ScreenshotLookTools(LookStrokes Strokes, ShapeOptions Shape
     MagnifyLens Lens, double LensSize, string Emoji, RedactionStyle Redaction, RedactionLevel Strength)
 {
     public static ScreenshotLookTools Default { get; } = CreateDefault();
+    public ScreenshotImageAppearance Image { get; init; } = new();
 
     private static ScreenshotLookTools CreateDefault()
     {
@@ -139,7 +140,7 @@ public sealed record ScreenshotLookTools(LookStrokes Strokes, ShapeOptions Shape
         && Pointer.Shadow with { Enabled = true } == PointerShadow.Default
         && Lens.Zoom is >= MagnifyLens.MinimumZoom and <= MagnifyLens.MaximumZoom && LensSize is >= 5 and <= 100
         && Emoji is { Length: > 0 and <= 64 } && EmojiAnnotationMath.ExtractEmoji(Emoji) == Emoji
-        && Enum.IsDefined(Redaction) && Enum.IsDefined(Strength);
+        && Image is { IsValid: true } && Enum.IsDefined(Redaction) && Enum.IsDefined(Strength);
 
     // An editor can be older than the remembered defaults. Only copy the settings it edited.
     internal ScreenshotLookTools RememberChanges(ScreenshotLookTools before, ScreenshotLookTools after)
@@ -172,6 +173,9 @@ public sealed record ScreenshotLookTools(LookStrokes Strokes, ShapeOptions Shape
             });
         }
 
+        var shadow = Image.DropShadow;
+        var previousShadow = before.Image.DropShadow;
+        var newShadow = after.Image.DropShadow;
         return this with
         {
             Strokes = strokes,
@@ -192,6 +196,17 @@ public sealed record ScreenshotLookTools(LookStrokes Strokes, ShapeOptions Shape
                 Changed(Counter.Scale, before.Counter.Scale, after.Counter.Scale)),
             Pointer = Changed(Pointer, before.Pointer, after.Pointer),
             PointerSize = Changed(PointerSize, before.PointerSize, after.PointerSize),
+            Image = Image with
+            {
+                Opacity = Changed(Image.Opacity, before.Image.Opacity, after.Image.Opacity),
+                CornerRadius = Changed(Image.CornerRadius, before.Image.CornerRadius, after.Image.CornerRadius),
+                DropShadow = new(
+                    Changed(shadow.Enabled, previousShadow.Enabled, newShadow.Enabled),
+                    Changed(shadow.Blur, previousShadow.Blur, newShadow.Blur),
+                    Changed(shadow.Opacity, previousShadow.Opacity, newShadow.Opacity),
+                    Changed(shadow.OffsetX, previousShadow.OffsetX, newShadow.OffsetX),
+                    Changed(shadow.OffsetY, previousShadow.OffsetY, newShadow.OffsetY)),
+            },
             Lens = Changed(Lens, before.Lens, after.Lens),
             LensSize = Changed(LensSize, before.LensSize, after.LensSize),
             Emoji = Changed(Emoji, before.Emoji, after.Emoji),
@@ -236,6 +251,12 @@ public sealed record ScreenshotLookTools(LookStrokes Strokes, ShapeOptions Shape
     /// a recipe's text metrics, arrow options, badge scale or privacy settings onto existing marks.</summary>
     public bool Restyle(ScreenshotAnnotation mark, bool apply)
     {
+        if (mark.Tool == EditTool.Image)
+        {
+            if (mark.ImageAppearance == Image) return false;
+            if (apply) mark.ImageAppearance = Image;
+            return true;
+        }
         if (mark.Tool is EditTool.Redact or EditTool.Magnify or EditTool.Emoji or EditTool.Pointer) return false;
         var stroke = Strokes.For(mark.Tool, mark.Shape);
         var text = Labels.For(mark.TextShape);
