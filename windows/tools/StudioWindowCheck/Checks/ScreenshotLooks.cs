@@ -225,7 +225,7 @@ internal sealed partial class WindowChecks
         var switched = await Render();
         _report.Check("switching via the flyout leaves the tool, selection, mixed marks and lens masks intact",
             editor.SelectedAnnotation == mark && editor.Tool == EditTool.Rectangle && editor.RestyleCount == 2
-            && mark.Color == white && badge.Color == navy && mask.RedactStyle == RedactionStyle.Solid && editor.CaptureLensPreview(lens).Masks.Single() == mask.Bounds
+            && mark.Color == white && badge.Color == navy && mask.RedactStyle == RedactionStyle.Solid && editor.CaptureLensPreview(lens).Redactions.Single().Bounds == mask.Bounds
             && switched.Length == (320 + 48) * (240 + 48) * 4);
         await Activate("EditorRestyleMarkup");
         var restyled = await Render();
@@ -314,7 +314,7 @@ internal sealed partial class WindowChecks
         using var fresh = editor.CaptureRenderSnapshot(includeBackground: false, includeLenses: false);
         _report.Check("Apply covers both matches before the lens resamples",
             editor.ApplySensitiveTextRedactions(fresh.Revision, approved)
-            && editor.CaptureLensPreview(originalLens).Masks.SequenceEqual(approved.Select(s => s.Bounds)));
+            && editor.CaptureLensPreview(originalLens).Redactions.Select(r => r.Bounds).SequenceEqual(approved.Select(s => s.Bounds)));
         var redacted = await Render();
         await editor.UndoAsync();
         _report.Check("one Undo removes the entire batch, not the lens", editor.Annotations.Single() == originalLens);

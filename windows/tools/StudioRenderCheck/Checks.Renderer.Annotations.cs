@@ -103,8 +103,20 @@ internal static partial class RendererChecks
         foreach (var style in Enum.GetValues<StudioRedactStyle>())
         {
             mask = mask with { RedactStyle = style };
-            ExpectColor(context, Render([lens, mask]), 440, 350, "#000000", $"{style} blocks the projected copy");
-            ExpectColor(context, Render([mask, lens], quality: StudioRenderQuality.Export), 440, 350, "#000000", $"{style} before the lens");
+            // The lens enlarges the redaction as drawn: never the red marker it hides, and never a black stand-in for blur or pixelate.
+            var redacted = Render([mask]).Pixel(420, 325);
+            if (style != StudioRedactStyle.Solid) context.Expect(redacted.Distance(new Rgb(0, 0, 0)) > 60, $"{style} is not black ({redacted})");
+            foreach (var (items, quality, label) in new[]
+            {
+                (new[] { lens, mask }, StudioRenderQuality.Preview, "over the lens"),
+                (new[] { mask, lens }, StudioRenderQuality.Export, "before the lens"),
+            })
+            {
+                var got = Render(items, quality: quality).Pixel(440, 350);
+                context.Expect(got.Distance(redacted) < 30, $"{style} {label}: lens shows {got}, expected the redacted {redacted}");
+                if (style == StudioRedactStyle.Blur)
+                    context.Expect(got.Distance(new Rgb(255, 0, 0)) > 60, $"{style} {label}: lens shows the hidden marker ({got})");
+            }
         }
         ExpectColor(context, Render([lens, mask], 2), 440, 350, "#FF0000", "expired mask");
     }

@@ -182,6 +182,32 @@ public sealed class ScreenshotReplacementRenderTests
     }
 
     [Fact]
+    public async Task LensMagnifiesABlurRedactionAsDrawnInsteadOfBlackOrTheOriginal()
+    {
+        const int width = 200, height = 160;
+        var source = Enumerable.Repeat((byte)255, width * height * 4).ToArray();
+        // A sharp red stripe inside the redaction. The lens maps source x=112 to output x=124, outside the mask.
+        for (var y = 0; y < height; y++)
+        for (var x = 112; x < 114; x++)
+        {
+            source[(y * width + x) * 4] = 0;
+            source[(y * width + x) * 4 + 1] = 0;
+        }
+        var lens = new ScreenshotAnnotation { Tool = EditTool.Magnify, Bounds = new Rect(50, 50, 100, 100), Lens = new(2, false) };
+        var mask = new ScreenshotAnnotation { Tool = EditTool.Redact, RedactStyle = RedactionStyle.Blur, Redaction = RedactionLevel.Heavy, Bounds = new Rect(80, 0, 40, 160) };
+        using var rendered = await EditorController.RenderAnnotationsAsync(source, width, height,
+            [lens.CaptureSnapshot(), mask.CaptureSnapshot()], TestContext.Current.CancellationToken);
+        var output = new byte[source.Length];
+        rendered.CopyToBuffer(output.AsBuffer());
+        byte[] Pixel(int x) => output.AsSpan((100 * width + x) * 4, 4).ToArray();
+
+        // Blurred white, not an opaque black mask.
+        Assert.All(Pixel(135)[..3], channel => Assert.True(channel > 150, $"lens shows {channel}, expected blurred white"));
+        // The stripe is blurred into its surroundings, never magnified sharp.
+        Assert.True(Pixel(125)[1] > 100, $"lens shows the original red stripe ({Pixel(125)[1]})");
+    }
+
+    [Fact]
     public void PreviewReviewAndRecoveryHaveDistinctAccessibleControls()
     {
         var markup = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "ScreenshotEditorWindow.xaml"));

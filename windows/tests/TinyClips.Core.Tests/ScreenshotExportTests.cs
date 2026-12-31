@@ -173,12 +173,12 @@ public sealed class ScreenshotExportTests
     }
 
     [Fact]
-    public void LensMagnifiesTheCenterAndMasksBeforeResampling()
+    public void LensMagnifiesTheCenterAndBendsAtTheRim()
     {
         var bounds = new Rect(0, 0, 100, 100);
         var region = MagnifyLens.Default.SampleRegion(bounds, 100, 100);
         var side = (int)MagnifyLens.VisualBounds(bounds).Width;
-        byte[] Render(bool glass, bool mask)
+        byte[] Render(bool glass)
         {
             var source = new byte[(int)(region.Width * region.Height * 4)];
             for (var i = 0; i < source.Length; i += 4)
@@ -187,19 +187,16 @@ public sealed class ScreenshotExportTests
                 source[i + 2] = x is >= 60 and < 63 ? (byte)255 : (byte)0;
                 source[i + 3] = 255;
             }
-            return new MagnifyLens(2, glass).Render(source, region, bounds,
-                mask ? [new Rect(60.4, 0, 2.2, 100)] : [], side, TestContext.Current.CancellationToken);
+            return new MagnifyLens(2, glass).Render(source, region, bounds, side, TestContext.Current.CancellationToken);
         }
         byte Red(byte[] pixels, int offset) => pixels[(side / 2 * side + side / 2 + offset) * 4 + 2];
 
-        var plain = Render(glass: false, mask: false);
-        var glass = Render(glass: true, mask: false);
+        var plain = Render(glass: false);
+        var glass = Render(glass: true);
         Assert.Equal(0, Red(glass, 11));
         Assert.Equal(255, Red(glass, 22));
         Assert.Equal(Red(plain, 22), Red(glass, 22));
         Assert.NotEqual(Red(plain, 49), Red(glass, 49));
-        var masked = Render(glass: true, mask: true);
-        for (var offset = 19; offset <= 26; offset++) Assert.Equal(0, Red(masked, offset));
     }
 
     [Fact]
@@ -211,7 +208,7 @@ public sealed class ScreenshotExportTests
         var side = (int)MagnifyLens.VisualBounds(bounds).Width;
         var source = new byte[(int)(region.Width * region.Height * 4)];
         Array.Fill(source, (byte)255);
-        var pixels = lens.Render(source, region, bounds, [], side, TestContext.Current.CancellationToken);
+        var pixels = lens.Render(source, region, bounds, side, TestContext.Current.CancellationToken);
         byte Alpha(int x) => pixels[(side / 2 * side + side / 2 + x) * 4 + 3];
         Assert.Equal(0, Alpha(-20));
         Assert.Equal(255, Alpha(20));

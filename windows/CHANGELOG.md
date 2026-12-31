@@ -28,6 +28,7 @@ own `CHANGELOG.md` at the repository root.
 - Studio no longer shows Style presets, Fill color, or the ineffective Size slider for image and video overlays. Use Width to resize them without stretching.
 - Agent Control setup commands wrap below their instructions so long commands no longer squeeze the text on the left.
 - Studio blur and pixelate redactions no longer flicker or show ghost annotations during zooms.
+- A magnifier over a blur or pixelate redaction now shows the blurred or pixelated pixels instead of a black block, in the screenshot editor and Studio. It still never shows what the redaction hides.
 - Capture pickers and trimmers now open in every supported language. Studio's Esc confirmation uses the selected interface language.
 - The capture picker and recording setup panels resize when dragged between monitors with different scaling, so their controls aren't cut off.
 

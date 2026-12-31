@@ -1,6 +1,5 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using Windows.Foundation;
 
 namespace TinyClips.Core.Editing;
@@ -48,23 +47,14 @@ public readonly record struct MagnifyLens(double Zoom, bool GlassOptics)
         return ((1 - 0.095f * bend) / (float)Zoom, 0.009f * bend / (float)Zoom);
     }
 
-    /// <summary>Consumes a private copy of SampleRegion in premultiplied BGRA. The result covers VisualBounds.</summary>
-    public byte[] Render(byte[] regionPixels, Rect region, Rect bounds, IReadOnlyList<Rect> redactions,
-        int side, CancellationToken cancellationToken)
+    /// <summary>
+    /// Reads SampleRegion in premultiplied BGRA. The caller must already have drawn every redaction into
+    /// those pixels, whatever the annotation order. The result covers VisualBounds.
+    /// </summary>
+    public byte[] Render(byte[] regionPixels, Rect region, Rect bounds, int side, CancellationToken cancellationToken)
     {
         var width = (int)region.Width;
         var height = (int)region.Height;
-        // Mask whole source pixels before any interpolation, even when a redaction comes after the lens.
-        foreach (var mask in redactions)
-        {
-            var x = Math.Max(0, (int)Math.Floor(mask.Left - region.X));
-            var end = Math.Min(width, (int)Math.Ceiling(mask.Right - region.X));
-            if (end <= x) continue;
-            var bottom = Math.Min(height, (int)Math.Ceiling(mask.Bottom - region.Y));
-            for (var y = Math.Max(0, (int)Math.Floor(mask.Top - region.Y)); y < bottom; y++)
-                MemoryMarshal.Cast<byte, uint>(regionPixels.AsSpan((y * width + x) * 4, (end - x) * 4)).Fill(0xff000000);
-        }
-
         var output = new byte[checked(side * side * 4)];
         var radius = (float)bounds.Width / 2;
         var center = new Vector2((float)(bounds.X - region.X) + radius, (float)(bounds.Y - region.Y) + radius);
