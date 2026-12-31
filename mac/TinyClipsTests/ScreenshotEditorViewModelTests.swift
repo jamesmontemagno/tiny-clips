@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import XCTest
 @testable import TinyClips
@@ -2219,6 +2220,52 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         let olderOnly = CGPoint(x: 0.15, y: 0.15)
         editor.handleDragEnd(start: olderOnly, end: olderOnly)
         XCTAssertEqual(editor.selectedAnnotationIndex, 0)
+    }
+
+    @MainActor
+    func testBlankCanvasClickDoesNotRefreshTheEditorOrDisableImageImport() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let point = CGPoint(x: 0.5, y: 0.5)
+
+        for tool in [EditTool.move, .image, .background] {
+            editor.selectedTool = tool
+            var refreshCount = 0
+            let observation = editor.objectWillChange.sink { refreshCount += 1 }
+            editor.handleDrag(start: point, current: point)
+            XCTAssertTrue(editor.canApplyLook, "Image import should stay available during a click")
+            editor.handleDragEnd(start: point, end: point)
+            editor.finishCancelledGesture()
+            XCTAssertEqual(refreshCount, 0, "Blank canvas click with \(tool) selected")
+            observation.cancel()
+        }
+    }
+
+    @MainActor
+    func testImageImportStaysAvailableWhenClickingASelectedImageButNotWhenDraggingIt() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.placeImageAnnotation(try ScreenshotReplacement.decode(editor.sourceURL).image)
+        let image = try XCTUnwrap(editor.annotations.first)
+        let start = CGPoint(x: image.rect.midX, y: image.rect.midY)
+        let size = editor.imagePixelSize
+
+        var refreshCount = 0
+        let observation = editor.objectWillChange.sink { refreshCount += 1 }
+        let tap = CGPoint(x: start.x + 0.5 / size.width, y: start.y)
+        editor.handleDrag(start: start, current: tap, displaySize: size)
+        XCTAssertTrue(editor.canApplyLook)
+        editor.handleDragEnd(start: start, end: tap, displaySize: size)
+        XCTAssertEqual(editor.editableSelectionIndex, 0)
+        XCTAssertEqual(refreshCount, 0)
+        observation.cancel()
+
+        let end = CGPoint(x: start.x + 0.1, y: start.y)
+        editor.handleDrag(start: start, current: end, displaySize: size)
+        XCTAssertFalse(editor.canApplyLook)
+        editor.handleDragEnd(start: start, end: end, displaySize: size)
+        XCTAssertTrue(editor.canApplyLook)
+        XCTAssertEqual(editor.annotations[0].rect.midX, end.x, accuracy: 0.0001)
     }
 
     @MainActor
