@@ -1222,7 +1222,7 @@ enum ScreenshotImageGeometry {
 }
 
 struct ScreenshotAnnotation: Identifiable {
-    let id = UUID()
+    private(set) var id = UUID()
     var tool: EditTool
     var rect: CGRect
     var color: Color
@@ -1272,6 +1272,15 @@ struct ScreenshotAnnotation: Identifiable {
     var shapeParameters = ShapeParameters()
     /// Clockwise rotation in radians around the center of `rect` for tools where `tool.storesRotation`.
     var rotation: CGFloat = 0
+
+    func duplicated(offset: CGPoint) -> Self {
+        var copy = self
+        copy.id = UUID()
+        copy.rect.origin.x += offset.x
+        copy.rect.origin.y += offset.y
+        copy.points = points.map { CGPoint(x: $0.x + offset.x, y: $0.y + offset.y) }
+        return copy
+    }
 
     /// Whether this annotation is drawn through a rotation transform.
     var isRotated: Bool {

@@ -2614,6 +2614,15 @@ Fora da captura</value>
   <data name="EditorDraw" xml:space="preserve">
     <value>Desenhar</value>
   </data>
+  <data name="EditorDuplicateCommand.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Duplicar anotação</value>
+  </data>
+  <data name="EditorDuplicateCommand.Label" xml:space="preserve">
+    <value>Duplicar</value>
+  </data>
+  <data name="EditorDuplicateCommand.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Duplicar anotação (Ctrl+D)</value>
+  </data>
   <data name="EditorEditText" xml:space="preserve">
     <value>Editar texto…</value>
   </data>

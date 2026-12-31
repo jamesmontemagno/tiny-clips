@@ -282,6 +282,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         UndoButton.IsEnabled = !_isOutputBusy && _controller.CanUndo;
         RedoButton.IsEnabled = !_isOutputBusy && _controller.CanRedo;
         ResetButton.IsEnabled = !_isOutputBusy && _controller.CanReset;
+        DuplicateButton.IsEnabled = CanDuplicateAnnotation;
         DeleteButton.IsEnabled = _controller.CanDeleteSelected;
         PinButton.IsEnabled = !_isOutputBusy && _controller.CanPublish;
     }
@@ -752,6 +753,13 @@ public sealed partial class ScreenshotEditorWindow : Window
         var alt = Microsoft.UI.Input.InputKeyboardSource
             .GetKeyStateForCurrentThread(Windows.System.VirtualKey.Menu)
             .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (ctrl && !shift && !alt && e.Key == Windows.System.VirtualKey.D)
+        {
+            if (!e.KeyStatus.WasKeyDown) DuplicateAnnotation();
+            e.Handled = true;
+            return;
+        }
+
         if (Canvas.HandleAnnotationKey(e.OriginalSource, e.Key, ctrl, shift, alt, e.KeyStatus.WasKeyDown))
         {
             e.Handled = true;
@@ -881,6 +889,21 @@ public sealed partial class ScreenshotEditorWindow : Window
         // drag/move interaction targeting it must be cancelled first.
         Canvas.CancelActiveInteraction();
         _controller.DeleteSelected();
+    }
+
+    private bool CanDuplicateAnnotation => !_isClosed && !IsPreviewBusy && !_isOutputBusy
+        && !_isDeletingSource && !_isChoosingBackground && !_isClosePromptOpen
+        && _controller.CanDuplicateSelected;
+
+    private void OnDuplicateSelected(object sender, RoutedEventArgs e) => DuplicateAnnotation();
+
+    private void DuplicateAnnotation()
+    {
+        if (CanDuplicateAnnotation && !_isSensitiveTextReviewOpen && !LooksPicker.IsOpen
+            && !Inspector.HasOpenBackgroundColorDialog)
+        {
+            _controller.DuplicateSelected();
+        }
     }
 
     private async void OnRedo(object sender, RoutedEventArgs e)

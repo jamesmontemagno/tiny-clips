@@ -199,6 +199,9 @@ internal sealed partial class EditorController : IDisposable
 
     public bool CanDeleteSelected => CanExport && SelectedAnnotation is not null;
 
+    public bool CanDuplicateSelected => CanExport && Tool is not (EditTool.Crop or EditTool.Background)
+        && SelectedAnnotation is { Tool: not EditTool.Spotlight } selected && IsAnnotationVisible(selected);
+
     public event EventHandler? DocumentChanged;
 
     private void MarkDirty(bool resettableExportEdit = false)
@@ -2659,6 +2662,25 @@ internal sealed partial class EditorController : IDisposable
         MarkDirty();
         AnnotationsStructureChanged?.Invoke(this, EventArgs.Empty);
         SelectionChanged?.Invoke(this, null);
+    }
+
+    public void DuplicateSelected()
+    {
+        if (!CanDuplicateSelected || !CanApplyLook || SelectedAnnotation is not { } original) return;
+        var index = _annotations.IndexOf(original);
+        if (index < 0) return;
+
+        var snapshot = original.CaptureSnapshot();
+        var (dx, dy) = ScreenshotCropFrame.DuplicateOffset(snapshot, AnnotationPixelLimits(snapshot.Tool));
+        snapshot = ScreenshotCropFrame.Translate(snapshot, dx, dy);
+        if (snapshot.Tool == EditTool.Counter) snapshot = snapshot with { Number = _counterValue++ };
+
+        var copy = new Annotation { LastVisibleFill = original.LastVisibleFill };
+        copy.RestoreSnapshot(snapshot);
+        _annotations.Insert(index + 1, copy);
+        Select(copy);
+        MarkDirty();
+        AnnotationsStructureChanged?.Invoke(this, EventArgs.Empty);
     }
 
     // -- Crop -------------------------------------------------------------------------------

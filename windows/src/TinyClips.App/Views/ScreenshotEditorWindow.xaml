@@ -134,6 +134,17 @@
                     </AppBarButton.Icon>
                 </AppBarButton>
                 <AppBarButton
+                    x:Name="DuplicateButton"
+                    x:Uid="EditorDuplicateCommand"
+                    AutomationProperties.AutomationId="EditorDuplicateButton"
+                    Click="OnDuplicateSelected"
+                    DynamicOverflowOrder="2"
+                    IsEnabled="False">
+                    <AppBarButton.Icon>
+                        <FontIcon Glyph="&#xECC8;" />
+                    </AppBarButton.Icon>
+                </AppBarButton>
+                <AppBarButton
                     x:Name="DeleteButton"
                     x:Uid="EditorDeleteCommand"
                     AutomationProperties.AutomationId="EditorDeleteButton"

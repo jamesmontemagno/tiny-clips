@@ -160,6 +160,7 @@ Test-UI "Clean editor keeps edit commands disabled" {
     Invoke-UI wait-for "EditorUndoButton" @firstTarget -p IsEnabled --value False -t 3000 | Out-Null
     Invoke-UI wait-for "EditorResetButton" @firstTarget -p IsEnabled --value False -t 3000 | Out-Null
     Invoke-UI wait-for "EditorDeleteButton" @firstTarget -p IsEnabled --value False -t 3000 | Out-Null
+    Invoke-UI wait-for "EditorDuplicateButton" @firstTarget -p IsEnabled --value False -t 3000 | Out-Null
 }
 
 Test-UI "Fit clears the remembered actual-size mode" {
@@ -456,6 +457,24 @@ Test-UI "Delete is enabled only for a selected annotation" {
     Invoke-UI wait-for "EditorDeleteButton" @firstTarget -p IsEnabled --value True -t 3000 | Out-Null
     Invoke-UI invoke "EditorToolText" @firstTarget
     Invoke-UI wait-for "EditorDeleteButton" @firstTarget -p IsEnabled --value False -t 3000 | Out-Null
+}
+
+Test-UI "The Duplicate button and Ctrl+D each add one editable copy" {
+    Invoke-UI invoke "EditorToolSelect" @firstTarget
+    Invoke-UI click "multi-editor regression" @firstTarget
+    Invoke-UI wait-for "EditorDuplicateButton" @firstTarget -p IsEnabled --value True -t 3000
+    Invoke-UI wait-for "EditorDuplicateButton" @firstTarget -p Name --value "Duplicate annotation" -t 3000
+    Invoke-UI invoke "EditorDuplicateButton" @firstTarget
+    Invoke-UI focus "OverlayCanvas" @firstTarget
+    Invoke-UI send-keys "ctrl+d" @firstTarget --via send-input
+
+    Invoke-UI invoke "EditorUndoButton" @firstTarget
+    Invoke-UI invoke "EditorUndoButton" @firstTarget
+    Invoke-UI wait-for "multi-editor regression" @firstTarget -t 3000
+    Invoke-UI wait-for "EditorDuplicateButton" @firstTarget -p IsEnabled --value False -t 3000
+    Invoke-UI invoke "EditorRedoButton" @firstTarget
+    Invoke-UI wait-for "EditorDuplicateButton" @firstTarget -p IsEnabled --value True -t 3000
+    Invoke-UI invoke "EditorUndoButton" @firstTarget
 }
 
 Test-UI "Undo crop restores the full document and editable annotations" {
