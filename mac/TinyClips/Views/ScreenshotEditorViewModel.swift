@@ -4492,14 +4492,20 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     func lensRaster(for annotation: ScreenshotAnnotation, preview: Bool) -> MagnifyRaster {
         let bounds = scaledRect(annotation.rect, imageSize: imagePixelSize, origin: .zero)
-        var masks = annotations.filter { $0.tool == .blur }.map(\.rect)
-        if preview, let currentAnnotation, currentAnnotation.tool == .blur { masks.append(currentAnnotation.rect) }
+        var redactions = annotations.filter { $0.tool == .blur }
+        if preview, let currentAnnotation, currentAnnotation.tool == .blur { redactions.append(currentAnnotation) }
         let adjusting = frozenAnnotationOverflow != nil && selectedLensIndex.map { annotations[$0].id } == annotation.id
         let limit = preview ? (adjusting ? Self.inlineLensPreviewSide : 2048) : Int.max
         return MagnifyRaster(bounds: bounds, lens: annotation.lens,
-                             masks: masks.map { scaledRect($0.standardized, imageSize: imagePixelSize, origin: .zero) },
+                             masks: redactions.drawOrderIndices.map { index in
+                                 let mark = redactions[index]
+                                 return LensRedaction(normalizedRect: mark.rect.standardized,
+                                                      preset: mark.isOpaqueRedaction ? nil : mark.redactionBlurPreset,
+                                                      isPixelated: mark.isPixelatedRedaction)
+                             },
                              side: min(limit, Int(ceil(MagnifyLens.visualBounds(bounds).width))),
-                             sourceBounds: replacementID == nil ? appliedCropPixelRect : visiblePixelRect)
+                             sourceBounds: replacementID == nil ? appliedCropPixelRect : visiblePixelRect,
+                             pixelDensity: sourcePixelScale)
     }
 
     func lensPreview(for annotation: ScreenshotAnnotation) -> CGImage? {
@@ -4600,8 +4606,7 @@ class ScreenshotEditorViewModel: ObservableObject {
 
         let bytes = patch.image.bytesPerRow * patch.image.height
         if redactionPatchBytes + bytes > Self.maximumRedactionPatchBytes {
-            redactionPatches.removeAll()
-            redactionPatchBytes = 0
+            evictRedactionPatches()
         }
         redactionPatches[key] = patch
         redactionPatchBytes += bytes
@@ -4610,6 +4615,10 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     private func invalidateRedactionPatches() {
         redactionSourceImage = nil
+        evictRedactionPatches()
+    }
+
+    func evictRedactionPatches() {
         redactionPatches.removeAll()
         redactionPatchBytes = 0
     }

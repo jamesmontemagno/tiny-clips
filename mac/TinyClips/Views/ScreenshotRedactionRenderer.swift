@@ -16,6 +16,11 @@ struct RedactionPatch {
 enum ScreenshotRedactionRenderer {
     private static let context = CIContext(options: [.cacheIntermediates: false])
 
+    static func pixelBounds(_ rect: CGRect, in size: CGSize) -> CGRect {
+        CGRect(x: rect.minX * size.width, y: rect.minY * size.height,
+               width: rect.width * size.width, height: rect.height * size.height).integral
+    }
+
     /// `sourceBounds` (source pixels, top-left origin) limits what is read, such as an applied crop,
     /// so no pixel outside it can bleed into the patch.
     static func patch(
@@ -24,20 +29,15 @@ enum ScreenshotRedactionRenderer {
         preset: RedactionBlurPreset,
         isPixelated: Bool = false,
         pixelDensity: CGFloat = 1,
-        sourceBounds: CGRect? = nil
+        sourceBounds: CGRect? = nil,
+        solidCovers: [CGRect] = []
     ) -> RedactionPatch? {
         let sourceWidth = CGFloat(source.width)
         let sourceHeight = CGFloat(source.height)
         let readable = CGRect(x: 0, y: 0, width: sourceWidth, height: sourceHeight)
             .intersection(sourceBounds?.integral ?? .infinite)
-        let pixelRect = CGRect(
-            x: normalizedRect.minX * sourceWidth,
-            y: normalizedRect.minY * sourceHeight,
-            width: normalizedRect.width * sourceWidth,
-            height: normalizedRect.height * sourceHeight
-        )
-        .integral
-        .intersection(readable)
+        let pixelRect = pixelBounds(normalizedRect, in: CGSize(width: sourceWidth, height: sourceHeight))
+            .intersection(readable)
 
         guard !pixelRect.isNull, pixelRect.width >= 1, pixelRect.height >= 1,
               let region = source.cropping(to: pixelRect) else {
@@ -54,8 +54,16 @@ enum ScreenshotRedactionRenderer {
             height: ceil(extent.height / cell)
         )
 
+        var input = CIImage(cgImage: region)
+        for cover in solidCovers {
+            let overlap = cover.intersection(pixelRect)
+            guard !overlap.isEmpty else { continue }
+            let local = CGRect(x: overlap.minX - pixelRect.minX, y: pixelRect.maxY - overlap.maxY,
+                               width: overlap.width, height: overlap.height)
+            input = CIImage(color: .black).cropped(to: local).composited(over: input)
+        }
         let padding = ceil(cell * 4)
-        let reduced = CIImage(cgImage: region)
+        let reduced = input
             .clampedToExtent()
             .cropped(to: extent.insetBy(dx: -padding, dy: -padding))
             .applyingFilter("CILanczosScaleTransform", parameters: [

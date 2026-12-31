@@ -2883,14 +2883,14 @@ internal sealed partial class EditorController : IDisposable
         var annotations = state.Annotations;
         var spotlight = annotations.FirstOrDefault(a => a.Tool == EditTool.Spotlight);
         annotations = annotations.Where(a => a.Tool != EditTool.Spotlight).ToImmutableArray();
-        Rect[] masks = [];
+        LensRedaction[] redactions = [];
         if (annotations.Any(a => a.Tool == EditTool.Magnify))
         {
-            masks = annotations.Where(a => a.Tool == EditTool.Redact).Select(NormalizedBounds).ToArray();
+            redactions = annotations.Where(a => a.Tool == EditTool.Redact)
+                .Select(a => new LensRedaction(NormalizedBounds(a), a.Redaction, a.RedactStyle)).ToArray();
             annotations = annotations.OrderBy(a => a.Tool != EditTool.Magnify).ToImmutableArray();
         }
-        if (annotations.Any(a => a.Tool == EditTool.Image))
-            annotations = annotations.OrderBy(a => a.Tool == EditTool.Redact && a.RedactStyle == RedactionStyle.Solid).ToImmutableArray();
+        annotations = annotations.OrderBy(a => a.Tool == EditTool.Redact && a.RedactStyle == RedactionStyle.Solid).ToImmutableArray();
 
         // Keep shared uploads alive until the command list has been replayed and released.
         using var images = new ImageBitmapCache(device);
@@ -2900,7 +2900,7 @@ internal sealed partial class EditorController : IDisposable
             if (ann.Tool == EditTool.Image)
                 DrawImageAnnotation(ds, ann, images.Get(ann));
             else
-                DrawAnnotation(ds, source, ann, masks, cancellationToken);
+                DrawAnnotation(ds, source, ann, redactions, cancellationToken);
         }
 
         // Replay the logical-size composition once into the final-sized target.
@@ -3275,7 +3275,7 @@ internal sealed partial class EditorController : IDisposable
         return ReadTarget(target, w, h, token);
     }
 
-    private static ICanvasImage BuildRedactEffect(CanvasBitmap source, Rect region, RedactionLevel level, RedactionStyle style)
+    private static ICanvasImage BuildRedactEffect(ICanvasImage source, Rect region, RedactionLevel level, RedactionStyle style)
     {
         if (style == RedactionStyle.Solid)
         {
@@ -3324,33 +3324,78 @@ internal sealed partial class EditorController : IDisposable
         };
     }
 
-    private static void DrawRedaction(CanvasDrawingSession ds, CanvasBitmap source, AnnotationSnapshot ann)
+    private static void DrawRedaction(CanvasDrawingSession ds, CanvasBitmap source, AnnotationSnapshot ann) =>
+        DrawRedaction(ds, source, new LensRedaction(NormalizedBounds(ann), ann.Redaction, ann.RedactStyle));
+
+    private static void DrawRedaction(CanvasDrawingSession ds, CanvasBitmap source, LensRedaction redaction,
+        ICanvasImage? lensEffectSource = null)
     {
         // Like magnification, mask every touched physical pixel. A mapped redaction can
         // straddle an image edge or be less than a pixel wide; never silently drop it.
-        var b = NormalizedBounds(ann);
+        var b = redaction.Bounds;
         var left = Math.Max(0, Math.Floor(b.Left));
         var top = Math.Max(0, Math.Floor(b.Top));
         var right = Math.Min(source.SizeInPixels.Width, Math.Ceiling(b.Right));
         var bottom = Math.Min(source.SizeInPixels.Height, Math.Ceiling(b.Bottom));
         if (right <= left || bottom <= top) return;
         var rect = new Rect(left, top, right - left, bottom - top);
-        using var effect = BuildRedactEffect(source, rect, ann.Redaction, ann.RedactStyle);
+        if (lensEffectSource is not null) ds.FillRectangle(rect, Colors.Black);
+        using var effect = BuildRedactEffect(lensEffectSource ?? source, rect, redaction.Level, redaction.Style);
         ds.DrawImage(effect, rect, rect);
     }
 
-    internal sealed record LensPreview(Rect Bounds, MagnifyLens Lens, int Side, Rect[] Masks, CancellationToken Document)
+    /// <summary>A redaction as a lens must see it: drawn exactly as the export draws it.</summary>
+    internal readonly record struct LensRedaction(Rect Bounds, RedactionLevel Level, RedactionStyle Style)
     {
-        public bool SameSource(LensPreview other) => Document == other.Document && Masks.AsSpan().SequenceEqual(other.Masks);
+        public bool IntersectsSample(Rect region) => region.Width > 0 && region.Height > 0
+            && Bounds.Left < region.Right && region.Left < Bounds.Right
+            && Bounds.Top < region.Bottom && region.Top < Bounds.Bottom;
+
+        public bool SharesPixelsWith(Rect area) =>
+            Math.Floor(Bounds.Left) < Math.Ceiling(area.Right) && Math.Floor(area.Left) < Math.Ceiling(Bounds.Right)
+            && Math.Floor(Bounds.Top) < Math.Ceiling(area.Bottom) && Math.Floor(area.Top) < Math.Ceiling(Bounds.Bottom);
+    }
+
+    internal sealed record LensPreview(Rect Bounds, MagnifyLens Lens, int Side, LensRedaction[] Redactions,
+        CancellationToken Document, bool IsInteractive)
+    {
+        public Rect? SampleRegion { get; init; }
+        public LensRedaction[] SampledRedactions => SampleRegion is { } region ? LensRedactionsForRegion(Redactions, region) : Redactions;
+
+        public bool SameSource(LensPreview other) => Document == other.Document && Redactions.AsSpan().SequenceEqual(other.Redactions);
+        public bool SameSampleRedactions(LensPreview other) => Document == other.Document
+            && (SameSource(other) && SampleRegion == other.SampleRegion
+                || SampledRedactions.AsSpan().SequenceEqual(other.SampledRedactions));
+
+        public bool ShouldPauseForRedactionDrag(LensPreview? previous, bool alreadyPaused) =>
+            alreadyPaused || (previous is null ? SampledRedactions.Length > 0 : !SameSampleRedactions(previous));
+
+        public bool CanUseCompletedFrame(LensPreview completed) =>
+            !Document.IsCancellationRequested && (ReferenceEquals(this, completed)
+                || (IsInteractive && completed.IsInteractive && Side == completed.Side && Lens == completed.Lens
+                    && Bounds.Width == completed.Bounds.Width && Bounds.Height == completed.Bounds.Height
+                    && SameSource(completed)));
     }
 
     internal LensPreview CaptureLensPreview(Annotation ann)
     {
         var redactions = _annotations.Where(a => a.Tool == EditTool.Redact);
         if (ActiveAnnotation is { Tool: EditTool.Redact } drawing) redactions = redactions.Append(drawing);
-        var limit = _isLayoutFrozen && ReferenceEquals(ann, SelectedAnnotation) ? 512 : 2048;
+        var interactive = _isLayoutFrozen && ReferenceEquals(ann, SelectedAnnotation);
+        var limit = interactive ? 512 : 2048;
         var side = Math.Min(limit, (int)Math.Ceiling(MagnifyLens.VisualBounds(ann.Bounds).Width));
-        return new(ann.Bounds, ann.Lens, side, redactions.Select(NormalizedBounds).ToArray(), _viewCancellation.Token);
+        var region = ann.Lens.SampleRegion(ann.Bounds, _bitmap?.PixelWidth ?? 0, _bitmap?.PixelHeight ?? 0);
+        return new(ann.Bounds, ann.Lens, side,
+            redactions.Select(a => new LensRedaction(NormalizedBounds(a), a.Redaction, a.RedactStyle)).ToArray(),
+            _viewCancellation.Token, interactive) { SampleRegion = region };
+    }
+
+    private static LensRedaction[] LensRedactionsForRegion(LensRedaction[] redactions, Rect region)
+    {
+        var touching = redactions.Where(r => r.IntersectsSample(region)).ToArray();
+        var effects = touching.Where(r => r.Style != RedactionStyle.Solid).ToArray();
+        return redactions.Where(r => r.IntersectsSample(region)
+            || (r.Style == RedactionStyle.Solid && effects.Any(effect => r.SharesPixelsWith(effect.Bounds)))).ToArray();
     }
 
     internal async Task<byte[]> RenderLensPreviewAsync(LensPreview request)
@@ -3364,7 +3409,7 @@ internal sealed partial class EditorController : IDisposable
         try
         {
             return await Task.Run(() => RenderLens(image.Value.GetCanvasSource(CanvasDevice.GetSharedDevice()),
-                request.Bounds, request.Lens, request.Side, request.Masks, token), token).ConfigureAwait(false);
+                request.Bounds, request.Lens, request.Side, request.Redactions, token), token).ConfigureAwait(false);
         }
         finally
         {
@@ -3373,15 +3418,43 @@ internal sealed partial class EditorController : IDisposable
     }
 
     private static byte[] RenderLens(CanvasBitmap source, Rect bounds, MagnifyLens lens, int side,
-        Rect[] masks, CancellationToken token)
+        LensRedaction[] redactions, CancellationToken token)
     {
         var size = source.SizeInPixels;
         var region = lens.SampleRegion(bounds, (int)size.Width, (int)size.Height);
         // A lens past the image (or the applied crop) has nothing to read; its glass renders empty.
-        var pixels = region.Width < 1 || region.Height < 1
-            ? []
-            : source.GetPixelBytes((int)region.X, (int)region.Y, (int)region.Width, (int)region.Height);
-        return lens.Render(pixels, region, bounds, masks, side, token);
+        if (region.Width < 1 || region.Height < 1) return lens.Render([], region, bounds, side, token);
+        // Apply every redaction, whatever the annotation order, before the lens resamples anything:
+        // the lens magnifies what the export shows, never the pixels a redaction hides.
+        var touching = redactions.Where(r => r.IntersectsSample(region)).ToArray();
+        if (touching.Length == 0)
+        {
+            return lens.Render(source.GetPixelBytes((int)region.X, (int)region.Y, (int)region.Width, (int)region.Height),
+                region, bounds, side, token);
+        }
+        var effects = touching.Where(r => r.Style != RedactionStyle.Solid).ToArray();
+        var solids = LensRedactionsForRegion(redactions, region).Where(r => r.Style == RedactionStyle.Solid).ToArray();
+        // Effects may read past the lens bounds. Cover solids in their input before filtering.
+        using var masked = solids.Length > 0 && effects.Length > 0
+            ? new CanvasRenderTarget(source.Device, (float)size.Width, (float)size.Height, 96) : null;
+        if (masked is not null)
+        {
+            using var ds = masked.CreateDrawingSession();
+            ds.Clear(Colors.Transparent);
+            ds.DrawImage(source);
+            foreach (var solid in solids) DrawRedaction(ds, source, solid);
+        }
+        using var target = new CanvasRenderTarget(source.Device, (float)region.Width, (float)region.Height, 96);
+        using (var ds = target.CreateDrawingSession())
+        {
+            ds.Clear(Colors.Transparent);
+            ds.Transform = Matrix3x2.CreateTranslation((float)-region.X, (float)-region.Y);
+            ds.DrawImage(source, region, region);
+            foreach (var redaction in effects) DrawRedaction(ds, source, redaction, (ICanvasImage?)masked ?? source);
+            foreach (var solid in solids) DrawRedaction(ds, source, solid);
+        }
+        token.ThrowIfCancellationRequested();
+        return lens.Render(target.GetPixelBytes(), region, bounds, side, token);
     }
 
     /// <summary>
@@ -3425,7 +3498,7 @@ internal sealed partial class EditorController : IDisposable
     }
 
     private static void DrawAnnotation(CanvasDrawingSession ds, CanvasBitmap source, AnnotationSnapshot ann,
-        Rect[] masks, CancellationToken token)
+        LensRedaction[] redactions, CancellationToken token)
     {
         if (ann.Tool == EditTool.Spotlight)
         {
@@ -3436,7 +3509,7 @@ internal sealed partial class EditorController : IDisposable
         {
             var bounds = MagnifyLens.VisualBounds(ann.Bounds);
             var side = (int)Math.Ceiling(bounds.Width);
-            var pixels = RenderLens(source, ann.Bounds, ann.Lens, side, masks, token);
+            var pixels = RenderLens(source, ann.Bounds, ann.Lens, side, redactions, token);
             using var bitmap = CanvasBitmap.CreateFromBytes(ds, pixels, side, side,
                 Windows.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized);
             ds.DrawImage(bitmap, bounds, new Rect(0, 0, side, side));

@@ -41,7 +41,7 @@ public sealed partial class StudioSceneRenderer
 
         // Refresh once per clip and frame, before drawing ANY lens: overlapping lenses cannot recurse.
         _lensPicture.CopyFromBitmap(new System.Drawing.Point(0, 0), picture, new System.Drawing.Rectangle(0, 0, width, height)).CheckError();
-        if (_annotations.Exists(a => a.Kind == StudioAnnotationKinds.Redact)) DrawInto(_lensPicture, MaskLensSource);
+        if (_annotations.Exists(a => a.Kind == StudioAnnotationKinds.Redact)) RedactLensSource(_lensPicture, width, height);
     }
 
     private void DrawLenses(ID2D1Bitmap1 picture, ID3D11Texture2D target, int width, int height, bool sourceReady = false)
@@ -95,17 +95,43 @@ public sealed partial class StudioSceneRenderer
         }
     }
 
-    private void MaskLensSource()
+    /// <summary>
+    /// Covers solid areas before effects can read them, then restores solids above those effects.
+    /// </summary>
+    private void RedactLensSource(ID2D1Bitmap1 lensPicture, int width, int height)
     {
-        _brush.Color = Black;
-        foreach (var area in _annotations)
+        _context.Target = lensPicture;
+        var began = false;
+        try
         {
-            if (area.Kind != StudioAnnotationKinds.Redact) continue;
-            _context.Transform = Matrix3x2.CreateRotation((float)(area.Rotation * Math.PI / 180), ToVector(area.Anchor));
-            // Cover even partially redacted texels at rotated, antialiased edges before bilinear sampling.
-            var r = area.Rect;
-            _context.FillRectangle(new RawRectF((float)r.X - 2, (float)r.Y - 2,
-                (float)(r.X + r.Width) + 2, (float)(r.Y + r.Height) + 2), _brush);
+            _context.BeginDraw();
+            began = true;
+            _context.Transform = Matrix3x2.Identity;
+            for (var pass = 0; pass < 3; pass++)
+            {
+                foreach (var area in _annotations)
+                {
+                    if (area.Kind != StudioAnnotationKinds.Redact) continue;
+                    var isSolid = area.RedactStyle == StudioRedactStyle.Solid || !(area.RedactAmount > 0);
+                    var drawSolids = pass != 1;
+                    if (isSolid != drawSolids) continue;
+                    var r = area.Rect;
+                    // Pad fractional and rotated edges so every touched source texel is covered.
+                    var bounds = new StudioFrameRect(r.X - 2, r.Y - 2, r.Width + 4, r.Height + 4);
+                    DrawRedaction(area with { Opacity = 1, Rect = bounds }, lensPicture, width, height, ref began, opaqueFill: true);
+                }
+            }
+            _context.EndDraw().CheckError();
+            began = false;
+        }
+        finally
+        {
+            if (began)
+            {
+                EndDrawQuietly();
+            }
+
+            _context.Target = null;
         }
     }
 

@@ -225,7 +225,7 @@ internal sealed partial class WindowChecks
         var switched = await Render();
         _report.Check("switching via the flyout leaves the tool, selection, mixed marks and lens masks intact",
             editor.SelectedAnnotation == mark && editor.Tool == EditTool.Rectangle && editor.RestyleCount == 2
-            && mark.Color == white && badge.Color == navy && mask.RedactStyle == RedactionStyle.Solid && editor.CaptureLensPreview(lens).Masks.Single() == mask.Bounds
+            && mark.Color == white && badge.Color == navy && mask.RedactStyle == RedactionStyle.Solid && editor.CaptureLensPreview(lens).Redactions.Single().Bounds == mask.Bounds
             && switched.Length == (320 + 48) * (240 + 48) * 4);
         await Activate("EditorRestyleMarkup");
         var restyled = await Render();
@@ -312,9 +312,10 @@ internal sealed partial class WindowChecks
         _report.Check("widening back to the original size does not revive old matches",
             !editor.ApplySensitiveTextRedactions(scan.Revision, approved) && editor.Annotations.Single() == originalLens);
         using var fresh = editor.CaptureRenderSnapshot(includeBackground: false, includeLenses: false);
-        _report.Check("Apply covers both matches before the lens resamples",
+        _report.Check("Apply covers both matches; the lens samples only the overlapping redaction",
             editor.ApplySensitiveTextRedactions(fresh.Revision, approved)
-            && editor.CaptureLensPreview(originalLens).Masks.SequenceEqual(approved.Select(s => s.Bounds)));
+            && editor.Annotations.Where(a => a.Tool == EditTool.Redact).Select(a => a.Bounds).SequenceEqual(approved.Select(s => s.Bounds))
+            && editor.CaptureLensPreview(originalLens).SampledRedactions.Select(r => r.Bounds).SequenceEqual([approved[0].Bounds]));
         var redacted = await Render();
         await editor.UndoAsync();
         _report.Check("one Undo removes the entire batch, not the lens", editor.Annotations.Single() == originalLens);

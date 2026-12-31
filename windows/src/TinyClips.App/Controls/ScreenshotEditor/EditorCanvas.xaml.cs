@@ -86,6 +86,7 @@ public sealed partial class EditorCanvas : UserControl
         public CanvasBitmap? ImageBitmap;
         public (Size Size, double Rotation, ScreenshotImageAppearance Appearance, int Width, int Height)? ImageRender;
         public bool RenderingLens;
+        public bool LensPausedForRedactionDrag;
         // Arrows and lines hold their body and outline in one container, so the outline can
         // move behind the body for an outside stroke.
         public Canvas? Group;
@@ -409,6 +410,7 @@ public sealed partial class EditorCanvas : UserControl
             // UpdateVisual must not resurrect a visual for it.
             UpdateVisual(moved);
         }
+        if (moved is { Tool: EditTool.Redact }) RefreshLenses();
         if (resized is { Tool: EditTool.Text or EditTool.Counter } && ReferenceEquals(resized, _controller.SelectedAnnotation))
         {
             // Handle resizing changes the font/box or badge size shown in the inspector.
@@ -1080,7 +1082,7 @@ public sealed partial class EditorCanvas : UserControl
         {
             if (ReferenceEquals(list[i], ann))
             {
-                if (ann.Tool == EditTool.Redact && ann.RedactStyle == RedactionStyle.Solid && list.Any(a => a.Tool == EditTool.Image))
+                if (ann.Tool == EditTool.Redact && ann.RedactStyle == RedactionStyle.Solid)
                     return i + list.Count + 1;
                 return ann.Tool switch
                 {
@@ -1641,9 +1643,26 @@ public sealed partial class EditorCanvas : UserControl
         if (!_controller.CanExport) return;
 
         var next = _controller.CaptureLensPreview(ann);
-        if (visual.LensRequest is { } previous && previous.SameSource(next))
+        var previous = visual.LensRequest;
+        if (_movingAnnotation is { Tool: EditTool.Redact }
+            && next.ShouldPauseForRedactionDrag(previous, visual.LensPausedForRedactionDrag))
         {
-            if (previous.Bounds == next.Bounds && previous.Lens == next.Lens && previous.Side == next.Side) return;
+            // Once the sampled redactions change, keep the lens paused until release rather
+            // than clearing and republishing it between pointer moves.
+            visual.LensPausedForRedactionDrag = true;
+            image.Source = null;
+            visual.LensRequest = null;
+            return;
+        }
+        visual.LensPausedForRedactionDrag = false;
+        if (previous is not null && (previous.SameSource(next) || previous.SameSampleRedactions(next)))
+        {
+            if (previous.Bounds == next.Bounds && previous.Lens == next.Lens && previous.Side == next.Side
+                && previous.IsInteractive == next.IsInteractive && (!visual.RenderingLens || previous.SameSource(next)))
+            {
+                if (!visual.RenderingLens) visual.LensRequest = next;
+                return;
+            }
         }
         else
         {
@@ -1656,8 +1675,8 @@ public sealed partial class EditorCanvas : UserControl
         var request = next;
         try
         {
-            // One worker per visible lens, with just the latest request queued behind it. A result is
-            // published only for the exact latest request; superseded work is discarded.
+            // Keep only the newest request queued. During a move, show completed frames from the
+            // same redacted source rather than discarding every frame while the pointer is moving.
             while (true)
             {
                 byte[]? pixels = null;
@@ -1685,13 +1704,20 @@ public sealed partial class EditorCanvas : UserControl
                     System.Diagnostics.Debug.WriteLine($"Lens preview failed: {failure}");
                     return;
                 }
-                if (pixels is not null && isLatest && !_controller.IsReframing && !request.Document.IsCancellationRequested)
+                if (pixels is not null && latest?.CanUseCompletedFrame(request) == true && !_controller.IsReframing)
                 {
-                    if (image.Source is not WriteableBitmap bitmap || bitmap.PixelWidth != request.Side)
-                        bitmap = new WriteableBitmap(request.Side, request.Side);
-                    using (var stream = bitmap.PixelBuffer.AsStream()) stream.Write(pixels);
-                    bitmap.Invalidate();
-                    image.Source = bitmap;
+                    try
+                    {
+                        if (image.Source is not WriteableBitmap bitmap || bitmap.PixelWidth != request.Side)
+                            bitmap = new WriteableBitmap(request.Side, request.Side);
+                        using (var stream = bitmap.PixelBuffer.AsStream()) stream.Write(pixels);
+                        bitmap.Invalidate();
+                        image.Source = bitmap;
+                    }
+                    catch (Exception ex) when (!isLatest && ex is (System.Runtime.InteropServices.COMException or IOException or ArgumentException or OutOfMemoryException))
+                    {
+                        System.Diagnostics.Debug.WriteLine($"Intermediate lens preview failed: {ex}");
+                    }
                 }
                 // Stop when hidden, when caught up, or when the latest request belongs to a view that
                 // has already been replaced (the next layout pass posts a fresh one).

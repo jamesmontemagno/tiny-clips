@@ -2568,7 +2568,7 @@ final class StudioAnnotationDrawingTests: XCTestCase {
             .composited(over: background)
     }
 
-    func testMagnifySamplesLivePixelsAndMasksRotatedRedactionsBeforeResampling() throws {
+    func testMagnifySamplesLivePixelsAndShowsRotatedRedactionsAsDrawn() throws {
         let base = CIImage(color: CIColor(red: 0, green: 0, blue: 1)).cropped(to: CGRect(origin: .zero, size: size))
         let marker = CIImage(color: CIColor(red: 1, green: 0, blue: 0))
             .cropped(to: CGRect(x: 418, y: 720 - 328, width: 5, height: 5)).composited(over: base)
@@ -2590,14 +2590,46 @@ final class StudioAnnotationDrawingTests: XCTestCase {
 
         var mask = area(StudioAnnotationKind.redact, fill: "#FFFFFF", rect: StudioRect(x: 388, y: 311, width: 44, height: 8))
         mask.rotation = 45
+        mask.redactAmount = 6
         for style in [StudioRedactStyle.blur, .pixelate, .solid] {
             mask.redactStyle = style
+            // The lens enlarges the redaction with a two-pixel safety margin, whatever the order.
+            // Bilinear sampling can blend neighbouring pixelate cells, so allow the range of nearby redacted pixels.
+            var padded = mask
+            padded.rect = StudioRect(x: 386, y: 309, width: 48, height: 12)
+            let redactedPicture = compositor.drawAnnotations([padded], over: marker, renderSize: size)
+            let nearby = (324...326).flatMap { pixels(redactedPicture, x: 419, y: $0, width: 3) }
+            let redacted = nearby[4]
+            if style != .solid {
+                XCTAssertGreaterThan(redacted.max() ?? 0, 60, "\(style) is not black")
+            }
             for order in [[mask, lens], [lens, mask]] {
                 let safe = try compositor.drawLenses(order, over: marker, renderSize: size)
                 let result = compositor.drawAnnotations(order, over: safe, renderSize: size)
-                assertColor(result, 440, 350, black, "no projected marker outside the redaction")
+                let got = pixels(result, x: 440, y: 350)[0]
+                let inRange = got.indices.allSatisfy { channel in
+                    let values = nearby.map { $0[channel] }
+                    return got[channel] >= values.min()! - 30 && got[channel] <= values.max()! + 30
+                }
+                XCTAssertTrue(inRange, "\(style): the lens shows \(got), not the redacted pixels \(nearby)")
+                if style == .blur {
+                    XCTAssertGreaterThan(zip(got, red).map { abs($0 - $1) }.max() ?? 0, 60, "the lens shows the hidden marker")
+                }
             }
         }
+
+        var fadingCover = mask
+        fadingCover.redactStyle = .solid
+        fadingCover.opacity = 0.25
+        fadingCover.fill = "#00000040"
+        let protectedFrame = try compositor.drawLenses([lens, fadingCover], over: marker, renderSize: size)
+        assertColor(protectedFrame, 440, 350, black, "the lens never samples through a partially opaque cover")
+        assertColor(protectedFrame, 440, 361, black, "the lens never samples through the rotated edge")
+
+        mask.redactStyle = .blur
+        let withoutTint = try compositor.drawLenses([lens, mask], over: marker, renderSize: size)
+        let overTint = try compositor.drawLenses([lens, mask], over: background, source: marker, renderSize: size)
+        assertColor(overTint, 440, 350, pixels(withoutTint, x: 440, y: 350)[0], "spotlight tint is not sampled")
     }
 
     func testARectangleHasItsOutlineOverItsInsideFill() {

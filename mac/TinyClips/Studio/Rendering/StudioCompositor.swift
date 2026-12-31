@@ -910,20 +910,36 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
 
     // MARK: - Annotations
 
-    /// All lenses read the same picture, before any annotations. Mask even partially covered
-    /// texels at rotated edges before the processor interpolates them or separates RGB channels.
+    /// All lenses read the same picture with every redaction drawn before resampling,
+    /// regardless of annotation order.
     /// `source` is the picture the lenses read when it is not `image`, as under a spotlight's tint.
     func drawLenses(_ annotations: [StudioResolvedAnnotation], over image: CIImage, source picture: CIImage? = nil,
                     renderSize: CGSize) throws -> CIImage {
         let canvas = CGRect(origin: .zero, size: renderSize)
-        var source = picture ?? image
-        for area in annotations where area.kind == StudioAnnotationKind.redact {
-            let rect = StudioRenderGeometry.ciRect(forTopLeftRect: area.rect, renderSize: renderSize)
-            source = CIImage(color: .black).cropped(to: rect.insetBy(dx: -2, dy: -2))
-                .transformed(by: Self.annotationRotation(area, renderSize: renderSize))
-                .composited(over: source)
+        let lensPicture = picture ?? image
+        let redactions = annotations.filter { $0.kind == StudioAnnotationKind.redact }.map { area in
+            var cover = area
+            cover.opacity = 1
+            let r = area.rect
+            // Pad before rotation so partially covered texels cannot feed the lens sampler.
+            cover.rect = StudioRect(x: r.x - 2, y: r.y - 2, width: r.width + 4, height: r.height + 4)
+            return cover
         }
-        source = source.cropped(to: canvas).clampedToExtent()
+        let solids = redactions.filter { $0.redactStyle == .solid || !($0.redactAmount > 0) }
+        let effects = redactions.filter { $0.redactStyle != .solid && $0.redactAmount > 0 }
+        func drawSolidCovers(over picture: CIImage) -> CIImage {
+            solids.reduce(picture) { result, cover in
+                let rect = StudioRenderGeometry.ciRect(forTopLeftRect: cover.rect, renderSize: renderSize)
+                let fill = CIImage(color: CIColor(cgColor: Self.annotationColor(cover.fill)))
+                return fill.composited(over: CIImage(color: .black)).cropped(to: rect)
+                    .transformed(by: Self.annotationRotation(cover, renderSize: renderSize))
+                    .composited(over: result)
+            }
+        }
+        var redacted = drawSolidCovers(over: lensPicture)
+        redacted = drawAnnotations(effects, over: redacted, renderSize: renderSize)
+        redacted = drawSolidCovers(over: redacted)
+        let source = redacted.cropped(to: canvas).clampedToExtent()
         var output = image
         // The shader multiplies the whole lens, its rim and shadow too, by its opacity, faded or not.
         for lens in annotations where lens.kind == StudioAnnotationKind.magnify && lens.opacity > 0 {
