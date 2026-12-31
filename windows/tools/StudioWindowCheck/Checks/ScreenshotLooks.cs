@@ -312,9 +312,10 @@ internal sealed partial class WindowChecks
         _report.Check("widening back to the original size does not revive old matches",
             !editor.ApplySensitiveTextRedactions(scan.Revision, approved) && editor.Annotations.Single() == originalLens);
         using var fresh = editor.CaptureRenderSnapshot(includeBackground: false, includeLenses: false);
-        _report.Check("Apply covers both matches before the lens resamples",
+        _report.Check("Apply covers both matches; the lens samples only the overlapping redaction",
             editor.ApplySensitiveTextRedactions(fresh.Revision, approved)
-            && editor.CaptureLensPreview(originalLens).Redactions.Select(r => r.Bounds).SequenceEqual(approved.Select(s => s.Bounds)));
+            && editor.Annotations.Where(a => a.Tool == EditTool.Redact).Select(a => a.Bounds).SequenceEqual(approved.Select(s => s.Bounds))
+            && editor.CaptureLensPreview(originalLens).Redactions.Select(r => r.Bounds).SequenceEqual([approved[0].Bounds]));
         var redacted = await Render();
         await editor.UndoAsync();
         _report.Check("one Undo removes the entire batch, not the lens", editor.Annotations.Single() == originalLens);

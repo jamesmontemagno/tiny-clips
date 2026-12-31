@@ -3344,22 +3344,40 @@ internal sealed partial class EditorController : IDisposable
     }
 
     /// <summary>A redaction as a lens must see it: drawn exactly as the export draws it.</summary>
-    internal readonly record struct LensRedaction(Rect Bounds, RedactionLevel Level, RedactionStyle Style);
+    internal readonly record struct LensRedaction(Rect Bounds, RedactionLevel Level, RedactionStyle Style)
+    {
+        public bool IntersectsSample(Rect region) => region.Width > 0 && region.Height > 0
+            && Bounds.Left < region.Right && region.Left < Bounds.Right
+            && Bounds.Top < region.Bottom && region.Top < Bounds.Bottom;
+    }
 
-    internal sealed record LensPreview(Rect Bounds, MagnifyLens Lens, int Side, LensRedaction[] Redactions, CancellationToken Document)
+    internal sealed record LensPreview(Rect Bounds, MagnifyLens Lens, int Side, LensRedaction[] Redactions,
+        CancellationToken Document, bool IsInteractive)
     {
         public bool SameSource(LensPreview other) => Document == other.Document && Redactions.AsSpan().SequenceEqual(other.Redactions);
+
+        public bool ShouldPauseForRedactionDrag(LensPreview? previous, bool alreadyPaused) =>
+            alreadyPaused || (previous is null ? Redactions.Length > 0 : !SameSource(previous));
+
+        public bool CanUseCompletedFrame(LensPreview completed) =>
+            !Document.IsCancellationRequested && (ReferenceEquals(this, completed)
+                || (IsInteractive && completed.IsInteractive && Side == completed.Side && Lens == completed.Lens
+                    && Bounds.Width == completed.Bounds.Width && Bounds.Height == completed.Bounds.Height
+                    && SameSource(completed)));
     }
 
     internal LensPreview CaptureLensPreview(Annotation ann)
     {
         var redactions = _annotations.Where(a => a.Tool == EditTool.Redact);
         if (ActiveAnnotation is { Tool: EditTool.Redact } drawing) redactions = redactions.Append(drawing);
-        var limit = _isLayoutFrozen && ReferenceEquals(ann, SelectedAnnotation) ? 512 : 2048;
+        var interactive = _isLayoutFrozen && ReferenceEquals(ann, SelectedAnnotation);
+        var limit = interactive ? 512 : 2048;
         var side = Math.Min(limit, (int)Math.Ceiling(MagnifyLens.VisualBounds(ann.Bounds).Width));
+        var region = ann.Lens.SampleRegion(ann.Bounds, _bitmap?.PixelWidth ?? 0, _bitmap?.PixelHeight ?? 0);
         return new(ann.Bounds, ann.Lens, side,
-            redactions.Select(a => new LensRedaction(NormalizedBounds(a), a.Redaction, a.RedactStyle)).ToArray(),
-            _viewCancellation.Token);
+            redactions.Select(a => new LensRedaction(NormalizedBounds(a), a.Redaction, a.RedactStyle))
+                .Where(redaction => redaction.IntersectsSample(region)).ToArray(),
+            _viewCancellation.Token, interactive);
     }
 
     internal async Task<byte[]> RenderLensPreviewAsync(LensPreview request)
@@ -3390,8 +3408,7 @@ internal sealed partial class EditorController : IDisposable
         if (region.Width < 1 || region.Height < 1) return lens.Render([], region, bounds, side, token);
         // Apply every redaction, whatever the annotation order, before the lens resamples anything:
         // the lens magnifies what the export shows, never the pixels a redaction hides.
-        var touching = redactions.Where(r => r.Bounds.Left < region.Right && region.Left < r.Bounds.Right
-            && r.Bounds.Top < region.Bottom && region.Top < r.Bounds.Bottom).ToArray();
+        var touching = redactions.Where(r => r.IntersectsSample(region)).ToArray();
         if (touching.Length == 0)
         {
             return lens.Render(source.GetPixelBytes((int)region.X, (int)region.Y, (int)region.Width, (int)region.Height),

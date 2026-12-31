@@ -208,6 +208,54 @@ public sealed class ScreenshotReplacementRenderTests
     }
 
     [Fact]
+    public void MovingLensAcceptsIntermediateFramesButSettledLensRequiresTheExactRequest()
+    {
+        var rendered = new EditorController.LensPreview(new Rect(10, 10, 100, 100), MagnifyLens.Default, 116,
+            [], CancellationToken.None, IsInteractive: true);
+        var moving = rendered with { Bounds = new Rect(12, 10, 100, 100) };
+        var settled = moving with { IsInteractive = false };
+
+        Assert.True(moving.CanUseCompletedFrame(rendered));
+        Assert.False(settled.CanUseCompletedFrame(moving));
+        Assert.True(settled.CanUseCompletedFrame(settled));
+    }
+
+    [Fact]
+    public void MovingLensRejectsFramesFromOlderRedactionsOrDocuments()
+    {
+        using var document = new CancellationTokenSource();
+        var mask = new EditorController.LensRedaction(new Rect(20, 20, 5, 5), RedactionLevel.Medium, RedactionStyle.Blur);
+        var rendered = new EditorController.LensPreview(new Rect(10, 10, 100, 100), MagnifyLens.Default, 116,
+            [mask], document.Token, IsInteractive: true);
+        var moving = rendered with { Bounds = new Rect(12, 10, 100, 100) };
+
+        Assert.False((moving with { Redactions = [mask with { Style = RedactionStyle.Solid }] }).CanUseCompletedFrame(rendered));
+        Assert.False((moving with { Document = CancellationToken.None }).CanUseCompletedFrame(rendered));
+        document.Cancel();
+        Assert.False(moving.CanUseCompletedFrame(rendered));
+    }
+
+    [Fact]
+    public void RedactionDragPausesOnlyAfterChangingTheLensSampleAndStaysPausedUntilRelease()
+    {
+        var lens = new MagnifyLens(2, true);
+        var bounds = new Rect(50, 50, 100, 100);
+        var region = lens.SampleRegion(bounds, 200, 200);
+        var clear = new EditorController.LensPreview(bounds, lens, 116, [], CancellationToken.None, IsInteractive: false);
+        var mask = new EditorController.LensRedaction(new Rect(62, 90, 12, 20), RedactionLevel.Medium, RedactionStyle.Blur);
+        var touching = mask with { Bounds = new Rect(62.5, 90, 12, 20) };
+
+        Assert.False(mask.IntersectsSample(region));
+        Assert.False(clear.ShouldPauseForRedactionDrag(clear, alreadyPaused: false));
+        Assert.True(touching.IntersectsSample(region));
+        var covered = clear with { Redactions = [touching] };
+        Assert.True(covered.ShouldPauseForRedactionDrag(clear, alreadyPaused: false));
+        Assert.True(clear.ShouldPauseForRedactionDrag(previous: null, alreadyPaused: true));
+        Assert.False(clear.CanUseCompletedFrame(covered));
+        Assert.True(clear.CanUseCompletedFrame(clear));
+    }
+
+    [Fact]
     public void PreviewReviewAndRecoveryHaveDistinctAccessibleControls()
     {
         var markup = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "ScreenshotEditorWindow.xaml"));
