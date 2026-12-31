@@ -3638,7 +3638,7 @@ Non registrato</value>
     <value>I progetti sono salvati con l’app. Disinstallando Tiny Clips o reimpostandola nelle Impostazioni di Windows elimini tutti i progetti, bozze incluse. Per conservarne uno, salvalo come cartella con Salva progetto nell’editor.</value>
   </data>
   <data name="ExtraPrefSendDiagnostics.Description" xml:space="preserve">
-    <value>Sentry riceve tipi di errore, tracce dello stack, versioni dell’app e del sistema operativo e un campione dei tempi di avvio. I rapporti non includono indirizzi IP, ID di account o dispositivo, messaggi di errore o contenuti acquisiti. Sentry vede l’IP della connessione per ricevere i rapporti, ma è configurato per non conservarlo negli eventi.</value>
+    <value>Sentry riceve tipi e codici di errore, tracce dello stack, il passaggio di una registrazione o di un’esportazione di Studio non riuscito, versioni dell’app e del sistema operativo e un campione del tempo necessario perché Tiny Clips sia pronto all’uso. I rapporti non includono indirizzi IP, ID di account o dispositivo, messaggi di errore o contenuti acquisiti. Sentry vede l’IP della connessione per ricevere i rapporti, ma è configurato per non conservarlo negli eventi.</value>
   </data>
   <data name="ExtraPrefSendDiagnostics.Header" xml:space="preserve">
     <value>Invia rapporti di diagnostica</value>

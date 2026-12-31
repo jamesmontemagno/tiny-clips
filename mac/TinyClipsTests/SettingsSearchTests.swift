@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import TinyClips
 
@@ -22,6 +23,43 @@ final class SettingsSearchTests: XCTestCase {
 
         defaults.set("invalid", forKey: DiagnosticReporting.preferenceKey)
         XCTAssertFalse(DiagnosticReporting.isEnabled(in: defaults))
+    }
+
+    func testFailureReportsKeepOnlyFixedTags() {
+        let tags = DiagnosticReporting.allowedTags([
+            "operation": "recording_finish",
+            "stage": "writer",
+            "error_domain": "AVFoundationErrorDomain",
+            "error_code": "-11800",
+            "file": "/Users/someone/Movies/clip.mp4",
+        ])
+        XCTAssertEqual(tags, [
+            "operation": "recording_finish",
+            "stage": "writer",
+            "error_domain": "AVFoundationErrorDomain",
+            "error_code": "-11800",
+        ])
+        XCTAssertNil(DiagnosticReporting.allowedTags([
+            "operation": "renamed", "stage": "Someone's export", "error_domain": "a/b", "error_code": "x",
+        ]))
+        XCTAssertEqual(DiagnosticReporting.reportableDomain("/Users/someone/domain"), "other")
+    }
+
+    func testExpectedFailuresAreNotReported() {
+        XCTAssertTrue(DiagnosticReporting.isExpectedFailure(CancellationError()))
+        XCTAssertTrue(DiagnosticReporting.isExpectedFailure(CaptureError.permissionDenied))
+        XCTAssertTrue(DiagnosticReporting.isExpectedFailure(NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError)))
+        XCTAssertTrue(DiagnosticReporting.isExpectedFailure(
+            NSError(domain: "com.apple.ScreenCaptureKit.SCStreamErrorDomain", code: -3817)))
+        XCTAssertFalse(DiagnosticReporting.isExpectedFailure(NSError(domain: AVFoundationErrorDomain, code: -11800)))
+    }
+
+    func testRepeatedFailuresAreThrottled() {
+        let key = UUID().uuidString
+        let now = Date()
+        XCTAssertTrue(DiagnosticReporting.shouldReportFailure(key: key, at: now))
+        XCTAssertFalse(DiagnosticReporting.shouldReportFailure(key: key, at: now.addingTimeInterval(60)))
+        XCTAssertTrue(DiagnosticReporting.shouldReportFailure(key: key, at: now.addingTimeInterval(11 * 60)))
     }
 
     func testConfirmDeleteFindsTheClipsLibrarySetting() throws {

@@ -3638,7 +3638,7 @@ CLI / MCP</value>
     <value>프로젝트는 앱에 저장됩니다. Tiny Clips를 제거하거나 Windows 설정에서 초기화하면 초안을 포함한 모든 프로젝트가 삭제됩니다. 보관하려면 편집기에서 프로젝트 저장으로 폴더에 저장하세요.</value>
   </data>
   <data name="ExtraPrefSendDiagnostics.Description" xml:space="preserve">
-    <value>Sentry에는 오류 유형, 스택 추적, 앱 및 운영 체제 버전, 일부 시작 시간이 전송됩니다. 보고서에는 IP 주소, 계정 또는 기기 ID, 오류 메시지, 캡처 콘텐츠가 포함되지 않습니다. Sentry는 보고서를 수신할 때 연결 IP 주소를 확인하지만 이벤트에 저장하지 않도록 설정되어 있습니다.</value>
+    <value>Sentry에는 오류 유형 및 코드, 스택 추적, 녹화 또는 Studio 내보내기에서 실패한 단계, 앱 및 운영 체제 버전, Tiny Clips를 사용할 준비가 될 때까지 걸린 일부 시간이 전송됩니다. 보고서에는 IP 주소, 계정 또는 기기 ID, 오류 메시지, 캡처 콘텐츠가 포함되지 않습니다. Sentry는 보고서를 수신할 때 연결 IP 주소를 확인하지만 이벤트에 저장하지 않도록 설정되어 있습니다.</value>
   </data>
   <data name="ExtraPrefSendDiagnostics.Header" xml:space="preserve">
     <value>진단 보고서 보내기</value>

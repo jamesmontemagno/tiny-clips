@@ -52,3 +52,9 @@ Use Xcode Cloud for the Mac App Store (`TinyClipsMAS`) CI/CD path.
 - Ensure the cloud workflow builds the `TinyClipsMAS` scheme for App Store validation/distribution.
 - If automatic Swift package resolution is disabled, commit `mac/TinyClips.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved` to the branch being built.
 - In App Store Connect, make sure the app record and signing assets align with the MAS bundle identifier `com.refractored.tinyclips`.
+- Set `SENTRY_DSN` and `SENTRY_AUTH_TOKEN` in the Xcode Cloud workflow environment. The
+  build embeds the public DSN in the app; the token is used only by the post-archive script.
+  Successful archive actions upload dSYMs to `tiny-clips-mac` and wait for Sentry to process
+  them. Build and test actions do not upload symbols.
+- The Sparkle release uses the same upload script with the GitHub Actions `SENTRY_AUTH_TOKEN`
+  secret. Set `SENTRY_DSN_MAC` in GitHub Actions for the Sparkle app's built-in DSN.

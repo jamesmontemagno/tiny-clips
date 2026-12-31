@@ -41,6 +41,12 @@ versioned winget manifest artifact, and creates the GitHub Release. The generate
 configuration is published only as standalone `.appinstaller` release assets; neither direct nor
 Store packages embed it.
 
+Direct and Microsoft Store release builds embed the public DSN from the
+`SENTRY_DSN_WINDOWS` Actions secret. Both workflows upload the app and core PDBs for x64
+and ARM64 to `tiny-clips-windows` with `SENTRY_AUTH_TOKEN` and wait for processing before
+distribution. The Store workflow uses symbols verified against the actual Store bundle.
+WinGet reuses the direct release MSIX files and needs no separate upload.
+
 #### Direct install auto-updates
 
 Each versioned Windows release publishes `TinyClips-x64.appinstaller` and

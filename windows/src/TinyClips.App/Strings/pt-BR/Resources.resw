@@ -3638,7 +3638,7 @@ Fora da captura</value>
     <value>Os projetos ficam no aplicativo. Desinstalar o Tiny Clips ou redefini-lo nas Configurações do Windows exclui todos, inclusive rascunhos. Para manter um projeto, salve-o como pasta com Salvar projeto no editor.</value>
   </data>
   <data name="ExtraPrefSendDiagnostics.Description" xml:space="preserve">
-    <value>O Sentry recebe tipos de erro, rastreamentos de pilha, versões do aplicativo e do sistema operacional e uma amostra dos tempos de inicialização. Os relatórios não incluem endereços IP, IDs de conta ou dispositivo, mensagens de erro nem conteúdo capturado. O Sentry vê o IP da conexão para receber os relatórios, mas está configurado para não armazená-lo nos eventos.</value>
+    <value>O Sentry recebe tipos e códigos de erro, rastreamentos de pilha, a etapa de uma gravação ou exportação do Studio que falhou, versões do aplicativo e do sistema operacional e uma amostra do tempo até o Tiny Clips ficar pronto para uso. Os relatórios não incluem endereços IP, IDs de conta ou dispositivo, mensagens de erro nem conteúdo capturado. O Sentry vê o IP da conexão para receber os relatórios, mas está configurado para não armazená-lo nos eventos.</value>
   </data>
   <data name="ExtraPrefSendDiagnostics.Header" xml:space="preserve">
     <value>Enviar relatórios de diagnóstico</value>

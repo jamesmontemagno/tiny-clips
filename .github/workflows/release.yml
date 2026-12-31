@@ -101,6 +101,7 @@ jobs:
       - name: Build and Archive
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN_MAC }}
         run: |
           xcodebuild archive \
             -project mac/${{ env.SCHEME }}.xcodeproj \
@@ -117,20 +118,7 @@ jobs:
       - name: Upload Sentry dSYMs
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-        run: |
-          if [[ -z "$SENTRY_AUTH_TOKEN" ]]; then
-            echo "::warning::SENTRY_AUTH_TOKEN is not configured; macOS dSYMs will not be uploaded to Sentry."
-            exit 0
-          fi
-
-          DSYMS_PATH="$RUNNER_TEMP/${{ env.PRODUCT_NAME }}.xcarchive/dSYMs"
-          if [[ ! -d "$DSYMS_PATH" ]]; then
-            echo "::error::The macOS archive did not contain a dSYMs directory."
-            exit 1
-          fi
-
-          brew install getsentry/tools/sentry
-          sentry debug-file upload refractored-llc/tiny-clips-mac "$DSYMS_PATH" --wait --type dsym
+        run: bash mac/ci_scripts/upload-sentry-dsyms.sh "$RUNNER_TEMP/${PRODUCT_NAME}.xcarchive"
 
       - name: List Available Signing Identities
         run: |

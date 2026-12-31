@@ -65,6 +65,13 @@
     </AssemblyAttribute>
   </ItemGroup>
 
+  <ItemGroup Condition="'$(TinyClipsSentryDsn)' != ''">
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>TinyClipsSentryDsn</_Parameter1>
+      <_Parameter2>$(TinyClipsSentryDsn)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
   <PropertyGroup Condition="'$(TinyClipsDirectReleaseBuild)' == 'true'">
     <!--
       Direct releases run on CoreCLR, the same code path as the Store flavor. 1.8.0 and 1.8.1

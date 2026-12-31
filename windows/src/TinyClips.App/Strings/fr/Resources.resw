@@ -3638,7 +3638,7 @@ Non enregistré</value>
     <value>Les projets sont stockés avec l’application. Désinstaller Tiny Clips ou le réinitialiser dans les Paramètres Windows supprime tous les projets, brouillons compris. Pour en conserver un, enregistrez-le comme dossier avec Enregistrer le projet dans l’éditeur.</value>
   </data>
   <data name="ExtraPrefSendDiagnostics.Description" xml:space="preserve">
-    <value>Sentry reçoit les types d’erreur, les traces de pile, les versions de l’application et du système, et un échantillon des temps de démarrage. Les rapports excluent les adresses IP, les identifiants de compte ou d’appareil, les messages d’erreur et le contenu capturé. Sentry voit l’adresse IP de la connexion pour recevoir les rapports, mais est configuré pour ne pas la conserver dans les événements.</value>
+    <value>Sentry reçoit les types et codes d’erreur, les traces de pile, l’étape d’un enregistrement ou d’une exportation Studio qui a échoué, les versions de l’application et du système, et un échantillon du temps nécessaire pour que Tiny Clips soit prêt à l’emploi. Les rapports excluent les adresses IP, les identifiants de compte ou d’appareil, les messages d’erreur et le contenu capturé. Sentry voit l’adresse IP de la connexion pour recevoir les rapports, mais est configuré pour ne pas la conserver dans les événements.</value>
   </data>
   <data name="ExtraPrefSendDiagnostics.Header" xml:space="preserve">
     <value>Envoyer des rapports de diagnostic</value>

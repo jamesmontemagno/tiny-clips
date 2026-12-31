@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using Sentry;
+using TinyClips.Core.Reporting;
 using Windows.Storage;
 
 namespace TinyClips.App.Settings;
@@ -13,7 +15,29 @@ internal static class DiagnosticReporting
     private static volatile bool _isEnabled;
     private static HttpClientHandler? _transportHandler;
 
+    public const string StartupTransactionName = "Tiny Clips Startup";
+    private static ITransactionTracer? _startupTransaction;
+
     public static bool IsEnabled => _isEnabled;
+
+    /// <summary>Times launch until the tray icon can be used. Only the first call starts a measurement.</summary>
+    public static void BeginStartup()
+    {
+        if (_isEnabled && SentrySdk.IsEnabled && _startupTransaction is null)
+        {
+            _startupTransaction = SentrySdk.StartTransaction(StartupTransactionName, "app.startup");
+        }
+    }
+
+    public static void FinishStartup(bool isUsable)
+    {
+        var transaction = _startupTransaction;
+        _startupTransaction = null;
+        if (isUsable)
+        {
+            transaction?.Finish();
+        }
+    }
 
     public static void Initialize()
     {
@@ -57,6 +81,8 @@ internal static class DiagnosticReporting
         }
         else
         {
+            DiagnosticFailure.Reporter = null;
+            _startupTransaction = null;
             _transportHandler?.Dispose();
             _transportHandler = null;
             SentrySdk.Close();
@@ -71,9 +97,12 @@ internal static class DiagnosticReporting
     {
         var handler = new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false };
         _transportHandler = handler;
+        var buildDsn = typeof(DiagnosticReporting).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(attribute => attribute.Key == "TinyClipsSentryDsn")?.Value;
         SentrySdk.Init(options =>
         {
             options.Dsn = Environment.GetEnvironmentVariable("SENTRY_DSN")
+                ?? buildDsn
                 ?? "https://3539b496241cedb2bba09f9281e73b46@o4512545015726080.ingest.us.sentry.io/4512696998035456";
             options.SendDefaultPii = false;
             options.IsGlobalModeEnabled = true;
@@ -100,6 +129,13 @@ internal static class DiagnosticReporting
             options.TracesSampleRate = 0.1;
 #endif
         });
+        DiagnosticFailure.Reporter = static (exception, tags) => SentrySdk.CaptureException(exception, scope =>
+        {
+            foreach (var (key, value) in tags)
+            {
+                scope.SetTag(key, value);
+            }
+        });
     }
 
     internal static SentryEvent? Scrub(SentryEvent report)
@@ -116,6 +152,11 @@ internal static class DiagnosticReporting
         report.Logger = null;
         report.Modules.Clear();
         report.Contexts = OsContextOnly(report.Contexts);
+        KeepAllowedTags(report);
+        foreach (var key in report.Extra.Keys.ToArray())
+        {
+            report.SetExtra(key, null);
+        }
 
         foreach (var exception in exceptions)
         {
@@ -144,7 +185,7 @@ internal static class DiagnosticReporting
 
     internal static SentryTransaction? Scrub(SentryTransaction transaction)
     {
-        if (transaction.Operation != "app.startup" || transaction.Name != "Tiny Clips Startup" || transaction.Spans.Count != 0)
+        if (transaction.Operation != "app.startup" || transaction.Name != StartupTransactionName || transaction.Spans.Count != 0)
         {
             return null;
         }
@@ -152,7 +193,26 @@ internal static class DiagnosticReporting
         transaction.User = new SentryUser();
         transaction.Request = new SentryRequest();
         transaction.Contexts = OsContextOnly(transaction.Contexts);
+        foreach (var key in transaction.Tags.Keys.ToArray())
+        {
+            transaction.UnsetTag(key);
+        }
+        foreach (var key in transaction.Extra.Keys.ToArray())
+        {
+            transaction.SetExtra(key, null);
+        }
         return transaction;
+    }
+
+    private static void KeepAllowedTags(SentryEvent report)
+    {
+        foreach (var (key, value) in report.Tags.ToArray())
+        {
+            if (!DiagnosticFailure.IsAllowedTag(key, value))
+            {
+                report.UnsetTag(key);
+            }
+        }
     }
 
     private static SentryContexts OsContextOnly(SentryContexts original)

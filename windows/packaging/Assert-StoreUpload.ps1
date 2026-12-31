@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [string] $UploadPath
+    [string] $UploadPath,
+    [string] $SymbolsPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -48,7 +49,7 @@ try {
                 try {
                     $reader = $provider.GetMetadataReader()
                     $id = [System.Reflection.Metadata.BlobContentId]::new($reader.DebugMetadataHeader.Id)
-                    $symbols += [pscustomobject]@{ Name = $name; Guid = $id.Guid; Stamp = $id.Stamp }
+                    $symbols += [pscustomobject]@{ Name = $name; Guid = $id.Guid; Stamp = $id.Stamp; Archive = $entry; Path = $pdb.FullName }
                 }
                 finally {
                     $provider.Dispose()
@@ -107,10 +108,22 @@ try {
                                 continue
                             }
                             $codeView = $pe.ReadCodeViewDebugDirectoryData($debugEntry)
-                            $matchingSymbols = @($symbols | Where-Object {
+                            $matchingSymbol = $symbols | Where-Object {
                                 $_.Name -eq $name -and $_.Guid -eq $codeView.Guid -and $_.Stamp -eq $debugEntry.Stamp
-                            })
-                            if ($matchingSymbols.Count -gt 0) {
+                            } | Select-Object -First 1
+                            if ($matchingSymbol) {
+                                if ($SymbolsPath) {
+                                    $destination = Join-Path $SymbolsPath $architecture
+                                    New-Item -ItemType Directory -Force -Path $destination | Out-Null
+                                    $symbolArchive = Open-NestedArchive $matchingSymbol.Archive
+                                    try {
+                                        [IO.Compression.ZipFileExtensions]::ExtractToFile(
+                                            $symbolArchive.GetEntry($matchingSymbol.Path), (Join-Path $destination "$name.pdb"), $true)
+                                    }
+                                    finally {
+                                        $symbolArchive.Dispose()
+                                    }
+                                }
                                 $matched = $true
                                 break
                             }

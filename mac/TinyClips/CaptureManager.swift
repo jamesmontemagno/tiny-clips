@@ -2927,6 +2927,7 @@ class CaptureManager: ObservableObject {
                     self.debugRecordingLifecycle("Starting video session \(sessionID)")
                     let captureManager = self
                     recorder.onStreamFailure = { [weak captureManager] error in
+                        DiagnosticReporting.reportFailure(.recordingFinish, stage: .stream, error: error)
                         let message = error.localizedDescription
                         Task { @MainActor [weak captureManager] in
                             captureManager?.handleStreamFailure(
@@ -2937,6 +2938,7 @@ class CaptureManager: ObservableObject {
                         }
                     }
                     recorder.onWriterFailure = { [weak captureManager] error in
+                        DiagnosticReporting.reportFailure(.recordingFinish, stage: .writer, error: error)
                         let message = error.localizedDescription
                         Task { @MainActor [weak captureManager] in
                             captureManager?.handleWriterFailure(for: sessionID, message: message)
@@ -3134,6 +3136,7 @@ class CaptureManager: ObservableObject {
                 } catch {
                     // A stop, discard or restart already owns cleanup for this recorder.
                     guard self.activeRecordingSessionID == sessionID else { return }
+                    DiagnosticReporting.reportFailure(.recordingStart, stage: .start, error: error)
                     if automationDevices != nil {
                         self.automationRecordingError = Self.automationRecordingFailure(error)
                     }
@@ -3233,6 +3236,7 @@ class CaptureManager: ObservableObject {
                     self.debugRecordingLifecycle("Starting GIF session \(sessionID)")
                     let captureManager = self
                     writer.onStreamFailure = { [weak captureManager] error in
+                        DiagnosticReporting.reportFailure(.recordingFinish, stage: .stream, error: error)
                         let message = error.localizedDescription
                         Task { @MainActor [weak captureManager] in
                             captureManager?.handleStreamFailure(
@@ -3275,6 +3279,7 @@ class CaptureManager: ObservableObject {
                         await writer.cancel()
                         return
                     }
+                    DiagnosticReporting.reportFailure(.recordingStart, stage: .start, error: error)
                     self.endIdleSleepAssertion()
                     await writer.cancel()
                     guard self.activeRecordingSessionID == sessionID, self.gifWriter === writer else { return }
@@ -3750,6 +3755,7 @@ class CaptureManager: ObservableObject {
             do {
                 savedWebcamURL = try await recorder.stop()
             } catch {
+                DiagnosticReporting.reportFailure(.recordingFinish, stage: .camera, error: error)
                 alertsAfterRecordersStop.append(L10n.format("CaptureFeedbackWebcamExportFailed", error.localizedDescription))
             }
 
@@ -3789,6 +3795,9 @@ class CaptureManager: ObservableObject {
                         ? L10n.text("CaptureFeedbackOverlays") : L10n.text("CaptureFeedbackSavingStudio")
                 )
             } catch {
+                if streamFailureMessage == nil, writerFailureMessage == nil {
+                    DiagnosticReporting.reportFailure(.recordingFinish, stage: .finalize, error: error)
+                }
                 if let unfinished = error as? UnfinishedRecordingError {
                     // The recording could not be finished, so its file is all that is left of
                     // it. It moves to the save folder, where cleanup does not remove it.
@@ -3953,6 +3962,7 @@ class CaptureManager: ObservableObject {
             do {
                 savedWebcamURL = try await recorder.stop()
             } catch {
+                DiagnosticReporting.reportFailure(.recordingFinish, stage: .camera, error: error)
                 if isStudioSegment {
                     segmentError = StudioEditorInputError(isAutomationSegment
                         ? "The camera recording could not be saved."
@@ -3991,6 +4001,7 @@ class CaptureManager: ObservableObject {
                         requiresCompleteLayers: isStudioSegment
                     )
                 } catch where isStudioSegment {
+                    DiagnosticReporting.reportFailure(.recordingFinish, stage: .studioProject, error: error)
                     // The caller needs the native take, never a flattened substitute. Preserve the
                     // separate recordings in place if a project or its event file could not be saved.
                     keepingStudioScreen = true
@@ -4006,6 +4017,7 @@ class CaptureManager: ObservableObject {
                     }
                     savedVideoURL = nil
                 } catch {
+                    DiagnosticReporting.reportFailure(.recordingFinish, stage: .studioProject, error: error)
                     // Rescue the two recordings independently before cleaning up the project.
                     shouldRecoverWebcam = true
                     let rescueURL = videoShouldSaveImmediately
@@ -4231,6 +4243,7 @@ class CaptureManager: ObservableObject {
                 }
             } catch {
                 if streamFailureMessage == nil {
+                    DiagnosticReporting.reportFailure(.recordingFinish, stage: .finalize, error: error)
                     alertsAfterRecordersStop.append(L10n.format("CaptureFeedbackGIFSaveFailed", error.localizedDescription))
                 } else if let captureError = error as? CaptureError, case .noFrames = captureError {
                     noPartialFramesWereCaptured = true

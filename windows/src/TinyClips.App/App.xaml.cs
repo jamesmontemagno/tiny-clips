@@ -15,7 +15,6 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Windows.AppNotifications;
 using Microsoft.Windows.AppNotifications.Builder;
-using Sentry;
 using TinyClips.App.Controls;
 using TinyClips.App.Controls.ClipsLibrary;
 using TinyClips.App.Infrastructure;
@@ -30,6 +29,7 @@ using TinyClips.App.Views.Studio;
 using TinyClips.Core.Automation;
 using TinyClips.Core.Capture;
 using TinyClips.Core.Editing;
+using TinyClips.Core.Reporting;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
 using TinyClips.Core.Services.ClipsLibrary;
@@ -216,9 +216,7 @@ public partial class App : Application
     public App()
     {
         DiagnosticReporting.Initialize();
-        var startupTransaction = DiagnosticReporting.IsEnabled
-            ? SentrySdk.StartTransaction("Tiny Clips Startup", "app.startup")
-            : null;
+        DiagnosticReporting.BeginStartup();
 
         Settings.AppLanguage.Current.Initialize();
 #if TINYCLIPS_NIGHTLY_BUILD
@@ -260,7 +258,6 @@ public partial class App : Application
             .BuildServiceProvider();
 
         ApplyTheme();
-        startupTransaction?.Finish();
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
@@ -540,9 +537,15 @@ public partial class App : Application
     {
         var dispatcher = _dispatcher;
         if (dispatcher is null ||
-            !dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () => _isInStartupPhase = false))
+            !dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            {
+                _isInStartupPhase = false;
+                // The tray icon is the app's only entry point, so launch is done once it is there.
+                DiagnosticReporting.FinishStartup(isUsable: _taskbarIcon is not null);
+            }))
         {
             _isInStartupPhase = false;
+            DiagnosticReporting.FinishStartup(isUsable: false);
         }
     }
 
@@ -2243,6 +2246,10 @@ public partial class App : Application
             // A start the caller refused is reported by that caller, not as a failure to save.
             if (!studioStartRejected)
             {
+                if (type is CaptureType.Video or CaptureType.Gif)
+                {
+                    DiagnosticFailure.Report(DiagnosticOperation.RecordingStart, DiagnosticStage.Start, ex);
+                }
                 if (ex is FreezeCaptureException)
                 {
                     ShowMessageNotification(ex.Message);
@@ -4456,6 +4463,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             Debug.WriteLine($"Failed to stop active recording: {ex}");
+            DiagnosticFailure.Report(DiagnosticOperation.RecordingFinish, DiagnosticStage.Finalize, ex);
             if (stoppedType == CaptureType.Gif && _recording.Phase == RecordingPhase.Finalizing)
             {
                 _recording.Apply(RecordingTrigger.Abandon);

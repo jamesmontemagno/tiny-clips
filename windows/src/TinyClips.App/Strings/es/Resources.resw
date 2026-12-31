@@ -3638,7 +3638,7 @@ No se graba</value>
     <value>Los proyectos se guardan con la aplicación. Desinstalar Tiny Clips o restablecerlo en Configuración de Windows elimina todos los proyectos, incluidos los borradores. Para conservar uno, guárdalo como carpeta con Guardar proyecto en el editor.</value>
   </data>
   <data name="ExtraPrefSendDiagnostics.Description" xml:space="preserve">
-    <value>Sentry recibe tipos de error, trazas de pila, versiones de la app y del sistema operativo y una muestra de los tiempos de inicio. Los informes no incluyen direcciones IP, identificadores de cuenta o dispositivo, mensajes de error ni contenido capturado. Sentry ve la IP de la conexión para recibir los informes, pero está configurado para no guardarla en los eventos.</value>
+    <value>Sentry recibe tipos y códigos de error, trazas de pila, el paso de una grabación o de una exportación de Studio que falló, versiones de la app y del sistema operativo y una muestra del tiempo hasta que Tiny Clips está listo para usarse. Los informes no incluyen direcciones IP, identificadores de cuenta o dispositivo, mensajes de error ni contenido capturado. Sentry ve la IP de la conexión para recibir los informes, pero está configurado para no guardarla en los eventos.</value>
   </data>
   <data name="ExtraPrefSendDiagnostics.Header" xml:space="preserve">
     <value>Enviar informes de diagnóstico</value>

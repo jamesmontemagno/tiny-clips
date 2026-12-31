@@ -3638,7 +3638,7 @@ CLI / MCP</value>
     <value>プロジェクトはアプリ内に保存されます。Tiny Clips をアンインストールするか Windows の設定でリセットすると、下書きも含めすべて削除されます。残すには事前にエディターの「プロジェクトの保存」でフォルダーとして保存してください。</value>
   </data>
   <data name="ExtraPrefSendDiagnostics.Description" xml:space="preserve">
-    <value>Sentry には、エラーの種類、スタックトレース、アプリと OS のバージョン、および一部の起動時間が送信されます。レポートには IP アドレス、アカウント ID やデバイス ID、エラーメッセージ、キャプチャ内容は含まれません。Sentry はレポートの受信時に接続元の IP アドレスを認識しますが、イベントには保存しないよう設定されています。</value>
+    <value>Sentry には、エラーの種類とコード、スタックトレース、録画または Studio の書き出しで失敗した段階、アプリと OS のバージョン、および Tiny Clips が使用可能になるまでの時間の一部が送信されます。レポートには IP アドレス、アカウント ID やデバイス ID、エラーメッセージ、キャプチャ内容は含まれません。Sentry はレポートの受信時に接続元の IP アドレスを認識しますが、イベントには保存しないよう設定されています。</value>
   </data>
   <data name="ExtraPrefSendDiagnostics.Header" xml:space="preserve">
     <value>診断レポートを送信</value>

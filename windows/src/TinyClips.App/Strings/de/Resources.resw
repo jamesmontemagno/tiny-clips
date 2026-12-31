@@ -3638,7 +3638,7 @@ Nicht aufgenommen</value>
     <value>Projekte sind in der App gespeichert. Wenn du Tiny Clips deinstallierst oder in den Windows-Einstellungen zurücksetzt, werden alle Projekte samt Entwürfen gelöscht. Speichere ein Projekt vorher im Editor mit „Projekt speichern“ als Ordner, um es zu behalten.</value>
   </data>
   <data name="ExtraPrefSendDiagnostics.Description" xml:space="preserve">
-    <value>Sentry erhält Fehlertypen, Stapelablaufverfolgungen, App- und Betriebssystemversionen sowie Stichproben der Startzeiten. Die Berichte enthalten keine IP-Adressen, Konto- oder Geräte-IDs, Fehlermeldungen oder Aufnahmeinhalte. Sentry sieht die IP-Adresse der Verbindung beim Empfang der Berichte, ist aber so konfiguriert, dass sie nicht in Ereignissen gespeichert wird.</value>
+    <value>Sentry erhält Fehlertypen und -codes, Stapelablaufverfolgungen, den fehlgeschlagenen Schritt einer Aufnahme oder eines Studio-Exports, App- und Betriebssystemversionen sowie Stichproben der Zeit, bis Tiny Clips einsatzbereit ist. Die Berichte enthalten keine IP-Adressen, Konto- oder Geräte-IDs, Fehlermeldungen oder Aufnahmeinhalte. Sentry sieht die IP-Adresse der Verbindung beim Empfang der Berichte, ist aber so konfiguriert, dass sie nicht in Ereignissen gespeichert wird.</value>
   </data>
   <data name="ExtraPrefSendDiagnostics.Header" xml:space="preserve">
     <value>Diagnoseberichte senden</value>

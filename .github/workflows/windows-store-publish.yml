@@ -118,21 +118,10 @@ jobs:
       - name: Build Store upload package
         shell: pwsh
         env:
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          TinyClipsSentryDsn: ${{ secrets.SENTRY_DSN_WINDOWS }}
         run: |
           $packageDir = Join-Path (Resolve-Path ".") "artifacts/store/"
           New-Item -ItemType Directory -Force -Path $packageDir | Out-Null
-
-          $sentrySymbolProperties = @()
-          if (-not [string]::IsNullOrWhiteSpace($env:SENTRY_AUTH_TOKEN)) {
-            $sentrySymbolProperties = @(
-              "-p:SentryUploadSymbols=true",
-              "-p:SentryOrg=refractored-llc",
-              "-p:SentryProject=tiny-clips-windows"
-            )
-          } else {
-            Write-Warning "SENTRY_AUTH_TOKEN is not configured; Windows PDBs will not be uploaded to Sentry."
-          }
 
           $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
           $vsInstallRoot = & $vswhere -latest -products '*' `
@@ -164,7 +153,6 @@ jobs:
             -p:AppxBundlePlatforms="x64|ARM64" `
             -p:UapAppxPackageBuildMode=StoreUpload `
             -p:AppxPackageSigningEnabled=false `
-            @sentrySymbolProperties `
             -p:DebugSymbols=true `
             -p:DebugType=portable `
             -p:AppxSymbolPackageEnabled=true `
@@ -176,8 +164,17 @@ jobs:
             throw "The Store build did not produce an .msixupload package."
           }
 
-          .\windows\packaging\Assert-StoreUpload.ps1 -UploadPath $upload.FullName
+          .\windows\packaging\Assert-StoreUpload.ps1 -UploadPath $upload.FullName `
+            -SymbolsPath (Join-Path $env:RUNNER_TEMP 'tinyclips-sentry-symbols')
           Copy-Item $upload.FullName "artifacts/store/TinyClips-$env:PACKAGE_VERSION.msixupload" -Force
+
+      - name: Upload Sentry PDBs
+        shell: pwsh
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          ./windows/packaging/Upload-SentrySymbols.ps1 -Project $env:APP_PROJECT `
+            -SymbolsPath (Join-Path $env:RUNNER_TEMP 'tinyclips-sentry-symbols')
 
       - name: Upload Store package
         uses: actions/upload-artifact@v7

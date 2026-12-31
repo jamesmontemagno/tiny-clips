@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import Darwin
 import ImageIO
 import Sentry
@@ -24,8 +25,10 @@ enum DiagnosticReporting {
         guard isEnabled(), !SentrySDK.isEnabled else { return }
         let session = URLSession(configuration: .ephemeral)
         transportSession = session
+        let buildDSN = Bundle.main.object(forInfoDictionaryKey: "TinyClipsSentryDSN") as? String
         SentrySDK.start { options in
             options.dsn = ProcessInfo.processInfo.environment["SENTRY_DSN"]
+                ?? buildDSN.flatMap { $0.isEmpty ? nil : $0 }
                 ?? "https://c15b401eac9d6c42508245ba11ec5b5d@o4512545015726080.ingest.us.sentry.io/4512696997969920"
             options.cacheDirectoryPath = cache.path
             options.urlSession = session
@@ -49,7 +52,7 @@ enum DiagnosticReporting {
             options.beforeSend = { event in
                 guard isEnabled() else { return nil }
                 if let transaction = event as? Sentry.Transaction {
-                    guard transaction.transaction == "Tiny Clips Startup", transaction.spans.isEmpty else { return nil }
+                    guard transaction.transaction == startupTransactionName, transaction.spans.isEmpty else { return nil }
                 } else if event.exceptions?.isEmpty != false {
                     return nil
                 }
@@ -65,12 +68,131 @@ enum DiagnosticReporting {
         }
     }
 
+    static let startupTransactionName = "Tiny Clips Startup"
+    @MainActor private static var startupTransaction: Span?
+
+    /// Times launch until the menu bar item can be used. Only the first call starts a measurement.
+    @MainActor
+    static func beginStartup() {
+        guard SentrySDK.isEnabled, startupTransaction == nil else { return }
+        startupTransaction = SentrySDK.startTransaction(name: startupTransactionName, operation: "app.startup")
+    }
+
+    @MainActor
+    static func finishStartup() {
+        startupTransaction?.finish()
+        startupTransaction = nil
+    }
+
+    enum FailureOperation: String, CaseIterable {
+        case recordingStart = "recording_start"
+        case recordingFinish = "recording_finish"
+        case studioExport = "studio_export"
+    }
+
+    enum FailureStage: String, CaseIterable {
+        case start
+        case stream
+        case writer
+        case finalize
+        case camera
+        case studioProject = "studio_project"
+        case render
+        case audioRender = "audio_render"
+    }
+
+    private static let failureThrottle = NSLock()
+    nonisolated(unsafe) private static var lastFailureReports: [String: Date] = [:]
+    private static let failureRepeatInterval: TimeInterval = 10 * 60
+
+    /// Reports a failure the user saw, with fixed fields only: never its message, a path or media.
+    /// Cancellations and permission denials are expected and are not reported.
+    static func reportFailure(_ operation: FailureOperation, stage: FailureStage, error: Error) {
+        guard isEnabled(), SentrySDK.isEnabled else { return }
+        let error = (error as? UnfinishedRecordingError)?.underlyingError ?? error
+        guard !isExpectedFailure(error) else { return }
+        let nsError = error as NSError
+        let domain = reportableDomain(nsError.domain)
+        guard shouldReportFailure(
+            key: "\(operation.rawValue)|\(stage.rawValue)|\(domain)|\(nsError.code)", at: Date()
+        ) else { return }
+        SentrySDK.capture(error: error) { scope in
+            scope.setTag(value: operation.rawValue, key: "operation")
+            scope.setTag(value: stage.rawValue, key: "stage")
+            scope.setTag(value: domain, key: "error_domain")
+            scope.setTag(value: String(nsError.code), key: "error_code")
+        }
+    }
+
+    static func isExpectedFailure(_ error: Error) -> Bool {
+        if error is CancellationError || error is AutomationError || error is StudioEditorInputError || error is GifTakeError {
+            return true
+        }
+        if let captureError = error as? CaptureError {
+            switch captureError {
+            case .permissionDenied, .webcamPermissionDenied, .noFrames: return true
+            default: return false
+            }
+        }
+        let nsError = error as NSError
+        switch (nsError.domain, nsError.code) {
+        case (NSCocoaErrorDomain, NSUserCancelledError),
+             (NSCocoaErrorDomain, NSFileReadNoPermissionError),
+             (NSCocoaErrorDomain, NSFileWriteNoPermissionError),
+             (NSURLErrorDomain, NSURLErrorCancelled),
+             (NSPOSIXErrorDomain, Int(EACCES)),
+             (NSPOSIXErrorDomain, Int(EPERM)),
+             // ScreenCaptureKit: the user declined screen recording, or stopped it from the system UI.
+             ("com.apple.ScreenCaptureKit.SCStreamErrorDomain", -3801),
+             ("com.apple.ScreenCaptureKit.SCStreamErrorDomain", -3817),
+             // AVFoundation: the app isn't authorized to use the camera or microphone.
+             (AVFoundationErrorDomain, AVError.Code.applicationIsNotAuthorizedToUseDevice.rawValue):
+            return true
+        default:
+            return false
+        }
+    }
+
+    static func reportableDomain(_ domain: String) -> String {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-"))
+        guard !domain.isEmpty, domain.count <= 100, domain.unicodeScalars.allSatisfy(allowed.contains) else {
+            return "other"
+        }
+        return domain
+    }
+
+    static func shouldReportFailure(key: String, at now: Date) -> Bool {
+        failureThrottle.lock()
+        defer { failureThrottle.unlock() }
+        if let last = lastFailureReports[key], now.timeIntervalSince(last) < failureRepeatInterval {
+            return false
+        }
+        lastFailureReports[key] = now
+        return true
+    }
+
+    /// The only tags a report may carry: the fixed failure fields set by `reportFailure`.
+    static func allowedTags(_ tags: [String: String]?) -> [String: String]? {
+        guard let tags else { return nil }
+        let allowed = tags.filter { key, value in
+            switch key {
+            case "operation": return FailureOperation(rawValue: value) != nil
+            case "stage": return FailureStage(rawValue: value) != nil
+            case "error_domain": return reportableDomain(value) == value
+            case "error_code": return Int(value) != nil
+            default: return false
+            }
+        }
+        return allowed.isEmpty ? nil : allowed
+    }
+
     @MainActor
     static func setEnabled(_ enabled: Bool) {
         UserDefaults.standard.set(enabled, forKey: preferenceKey)
         if enabled {
             start()
         } else {
+            startupTransaction = nil
             transportSession?.invalidateAndCancel()
             transportSession = nil
             if SentrySDK.isEnabled {
@@ -95,7 +217,7 @@ enum DiagnosticReporting {
         event.error = nil
         event.logger = nil
         event.extra = nil
-        event.tags = nil
+        event.tags = allowedTags(event.tags)
         event.breadcrumbs = nil
         event.modules = nil
         event.context = event.context?["os"].map { os in
@@ -339,15 +461,10 @@ struct TinyClipsApp: App {
         }
 
         DiagnosticReporting.start()
-        let startupTransaction = SentrySDK.isEnabled ? SentrySDK.startTransaction(
-            name: "Tiny Clips Startup",
-            operation: "app.startup",
-            bindToScope: true
-        ) : nil
+        DiagnosticReporting.beginStartup()
         let captureManager = CaptureManager()
         AutomationController.shared.activate(captureManager: captureManager)
         _captureManager = StateObject(wrappedValue: captureManager)
-        startupTransaction?.finish()
     }
 
     var body: some Scene {
@@ -360,6 +477,8 @@ struct TinyClipsApp: App {
                 .background(
                     SingleInstanceActivationHandler(coordinator: singleInstanceCoordinator)
                 )
+                // The menu bar item is on screen, so Tiny Clips can be used.
+                .onAppear { DiagnosticReporting.finishStartup() }
         }
 
         Window(L10n.text("LibraryTitle"), id: "clips-manager") {
