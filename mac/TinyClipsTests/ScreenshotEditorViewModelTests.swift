@@ -1593,6 +1593,54 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testShiftSpotlightStaysOnTheImageWhenDrawnAndResizedNearAnEdge() throws {
+        let (editor, cleanup) = try makeEditor(width: 200, height: 200)
+        defer { cleanup() }
+        let pixels = editor.imagePixelSize
+        editor.selectedTool = .spotlight
+        let start = CGPoint(x: 0.2, y: 0.8), end = CGPoint(x: 0.9, y: 0.9)
+        editor.handleDrag(start: start, current: end, isAspectLocked: true, displaySize: pixels)
+        editor.handleDragEnd(start: start, end: end, isAspectLocked: true, displaySize: pixels)
+        let index = try XCTUnwrap(editor.annotations.firstIndex { $0.tool == .spotlight })
+        let drawn = editor.annotations[index].rect
+        XCTAssertLessThanOrEqual(drawn.maxY, 1 + 1e-8)
+        XCTAssertLessThanOrEqual(drawn.maxX, 1 + 1e-8)
+        XCTAssertEqual(drawn.width * pixels.width, drawn.height * pixels.height, accuracy: 1e-6)
+        XCTAssertEqual(drawn.minX, 0.2, accuracy: 1e-8)
+        XCTAssertEqual(drawn.minY, 0.8, accuracy: 1e-8)
+
+        // Pulling the bottom-left corner far out keeps the square inside the image too.
+        editor.selectedAnnotationIndex = index
+        let corner = CGPoint(x: drawn.minX, y: drawn.maxY)
+        let target = CGPoint(x: -0.5, y: 0.95)
+        editor.handleDrag(start: corner, current: target, isAspectLocked: true, displaySize: pixels)
+        editor.handleDragEnd(start: corner, end: target, isAspectLocked: true, displaySize: pixels)
+        let resized = editor.annotations[index].rect
+        XCTAssertGreaterThanOrEqual(resized.minX, -1e-8)
+        XCTAssertLessThanOrEqual(resized.maxY, 1 + 1e-8)
+        XCTAssertEqual(resized.maxX, drawn.maxX, accuracy: 1e-8)
+        XCTAssertEqual(resized.minY, drawn.minY, accuracy: 1e-8)
+        XCTAssertEqual(resized.width * pixels.width, resized.height * pixels.height, accuracy: 1e-6)
+    }
+
+    @MainActor
+    func testEllipseSpotlightIsOnlyHitInsideItsOpening() throws {
+        let (editor, cleanup) = try makeEditor(width: 200, height: 200)
+        defer { cleanup() }
+        editor.selectedTool = .spotlight
+        let start = CGPoint(x: 0.2, y: 0.2), end = CGPoint(x: 0.6, y: 0.6)
+        editor.handleDrag(start: start, current: end)
+        editor.handleDragEnd(start: start, end: end)
+        let index = try XCTUnwrap(editor.annotations.firstIndex { $0.tool == .spotlight })
+        let corner = CGPoint(x: 0.22, y: 0.22)
+        XCTAssertEqual(editor.annotationIndex(at: corner), index)
+
+        editor.annotations[index].spotlight.shape = .ellipse
+        XCTAssertNil(editor.annotationIndex(at: corner))
+        XCTAssertEqual(editor.annotationIndex(at: CGPoint(x: 0.4, y: 0.4)), index)
+    }
+
+    @MainActor
     func testLensKeyboardActionsPlaceAndCycleWithoutSelectingOtherAnnotations() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }

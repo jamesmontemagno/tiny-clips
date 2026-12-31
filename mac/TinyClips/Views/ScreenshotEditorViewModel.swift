@@ -796,6 +796,11 @@ class ScreenshotEditorViewModel: ObservableObject {
             }
             return RotatableAnnotationGeometry.contains(pixelPoint, rect: rect, rotation: ann.rotation, in: size, padding: padding)
         }
+        if ann.tool == .spotlight {
+            // Only the opening responds; an ellipse's tinted bounding-box corners do not.
+            return SpotlightGeometry.openingContains(point, opening: rect.standardized.insetBy(dx: -0.01, dy: -0.01),
+                                                     shape: ann.spotlight.shape)
+        }
         return rect.insetBy(dx: -0.01, dy: -0.01).contains(point)
     }
 
@@ -3027,7 +3032,8 @@ class ScreenshotEditorViewModel: ObservableObject {
         let leftHandle = handle == .topLeft || handle == .bottomLeft
         let topHandle = handle == .topLeft || handle == .topRight
         let corner = keepsSidesEqual && annotation.tool.keepsSidesEqualWithShift
-            ? evenSidedCorner(from: opposite, to: point, fallback: (leftHandle ? -1 : 1, topHandle ? -1 : 1))
+            ? evenSidedCorner(from: opposite, to: point, fallback: (leftHandle ? -1 : 1, topHandle ? -1 : 1),
+                              within: annotation.tool == .spotlight ? reachArea(for: .spotlight) : nil)
             : point
         var resizedBounds = CGRect(
             x: min(corner.x, opposite.x),
@@ -3639,10 +3645,14 @@ class ScreenshotEditorViewModel: ObservableObject {
         )
     }
 
-    private func clampedToReach(_ point: CGPoint, for tool: EditTool) -> CGPoint {
-        let area = appliedCropPixelRect != nil
+    private func reachArea(for tool: EditTool) -> CGRect {
+        appliedCropPixelRect != nil
             ? visibleNormalizedRect
             : tool.canOverflowImage ? annotationReach : CGRect(x: 0, y: 0, width: 1, height: 1)
+    }
+
+    private func clampedToReach(_ point: CGPoint, for tool: EditTool) -> CGPoint {
+        let area = reachArea(for: tool)
         return CGPoint(x: min(area.maxX, max(area.minX, point.x)), y: min(area.maxY, max(area.minY, point.y)))
     }
 
@@ -3765,7 +3775,8 @@ class ScreenshotEditorViewModel: ObservableObject {
         }
 
         if isAspectLocked && selectedTool.keepsSidesEqualWithShift {
-            let constrainedEnd = evenSidedCorner(from: start, to: end)
+            let constrainedEnd = evenSidedCorner(from: start, to: end,
+                                                 within: selectedTool == .spotlight ? reachArea(for: .spotlight) : nil)
             return CGRect(
                 x: min(start.x, constrainedEnd.x),
                 y: min(start.y, constrainedEnd.y),
@@ -3785,14 +3796,21 @@ class ScreenshotEditorViewModel: ObservableObject {
     /// The corner a drag from `anchor` to `point` reaches when Shift keeps a shape's sides equal in
     /// image pixels: as far from `anchor` on both axes as the farther of the two, toward the
     /// pointer. On an axis the pointer is level with `anchor`, it goes the `fallback` way.
-    private func evenSidedCorner(from anchor: CGPoint, to point: CGPoint, fallback: (x: CGFloat, y: CGFloat) = (1, 1)) -> CGPoint {
+    /// With `area`, the side shrinks so the corner stays inside it on both axes.
+    private func evenSidedCorner(from anchor: CGPoint, to point: CGPoint, fallback: (x: CGFloat, y: CGFloat) = (1, 1),
+                                 within area: CGRect? = nil) -> CGPoint {
         let dx = point.x - anchor.x
         let dy = point.y - anchor.y
         let pixelWidth = max(1.0, imagePixelSize.width)
         let pixelHeight = max(1.0, imagePixelSize.height)
-        let side = max(abs(dx * pixelWidth), abs(dy * pixelHeight))
+        var side = max(abs(dx * pixelWidth), abs(dy * pixelHeight))
         let signX: CGFloat = dx > 0 ? 1 : dx < 0 ? -1 : fallback.x
         let signY: CGFloat = dy > 0 ? 1 : dy < 0 ? -1 : fallback.y
+        if let area {
+            let roomX = (signX > 0 ? area.maxX - anchor.x : anchor.x - area.minX) * pixelWidth
+            let roomY = (signY > 0 ? area.maxY - anchor.y : anchor.y - area.minY) * pixelHeight
+            side = min(side, max(0, roomX), max(0, roomY))
+        }
         return CGPoint(x: anchor.x + signX * side / pixelWidth, y: anchor.y + signY * side / pixelHeight)
     }
 
@@ -4621,6 +4639,8 @@ class ScreenshotEditorViewModel: ObservableObject {
             transform: nil
         )
         let sourceCGImage = original.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        // `CGImage` crop coordinates and the editor selection are both top-left based.
+        let croppedSourceCGImage = sourceCGImage?.cropping(to: cropPixelRect)
 
         // The spotlight tints everything outside its opening: the whole canvas, or only the card.
         let spotlight = annotations.first { $0.tool == .spotlight && !isAnnotation($0, outside: cropPixelRect) }
@@ -4637,9 +4657,22 @@ class ScreenshotEditorViewModel: ObservableObject {
             context.saveGState()
             context.addPath(area)
             context.clip()
+            // Without the background, only the screenshot's own pixels are tinted, so transparent
+            // window corners or PNG areas keep showing the backdrop untouched.
+            let masksByImageAlpha = !spotlightDimsCanvas
+            if masksByImageAlpha { context.beginTransparencyLayer(auxiliaryInfo: nil) }
             context.addPath(SpotlightGeometry.dimmedPath(area: area, opening: opening, shape: spotlight.spotlight.shape))
             context.setFillColor(spotlight.spotlight.tintColor.cgColor)
             context.fillPath(using: .evenOdd)
+            if masksByImageAlpha {
+                context.setBlendMode(.destinationIn)
+                if let croppedSourceCGImage {
+                    context.draw(croppedSourceCGImage, in: imageRect)
+                } else {
+                    context.clear(imageRect)
+                }
+                context.endTransparencyLayer()
+            }
             context.restoreGState()
         }
 
@@ -4662,11 +4695,8 @@ class ScreenshotEditorViewModel: ObservableObject {
         context.clip()
 
         // Draw the original image (cropped)
-        if let cgImage = sourceCGImage {
-            // `CGImage` crop coordinates and the editor selection are both top-left based.
-            if let croppedCG = cgImage.cropping(to: cropPixelRect) {
-                context.draw(croppedCG, in: imageRect)
-            }
+        if let croppedCG = croppedSourceCGImage {
+            context.draw(croppedCG, in: imageRect)
         }
         if spotlight != nil, !spotlightDimsCanvas { drawSpotlight(over: imageClipPath) }
 

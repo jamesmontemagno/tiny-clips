@@ -11488,6 +11488,9 @@ Ajuste a velocidade até ficar confortável para ler.</value>
   <data name="ShotPrefToolRedact.Content" xml:space="preserve">
     <value>Ocultar dados</value>
   </data>
+  <data name="ShotPrefToolSpotlight.Content" xml:space="preserve">
+    <value>Holofote</value>
+  </data>
   <data name="ShotPrefToolText.Content" xml:space="preserve">
     <value>Texto</value>
   </data>

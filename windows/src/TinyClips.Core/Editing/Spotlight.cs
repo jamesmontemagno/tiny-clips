@@ -122,6 +122,47 @@ public static class SpotlightGeometry
         return items.Where(a => tool(a) == EditTool.Spotlight).Concat(items.Where(a => tool(a) != EditTool.Spotlight));
     }
 
+    /// <summary>
+    /// Whether a spotlight draws at all: its opening must keep some area inside the
+    /// <paramref name="imageWidth"/> × <paramref name="imageHeight"/> image (or applied crop).
+    /// An empty opening, or one a crop removed, tints nothing.
+    /// </summary>
+    public static bool IsVisible(Rect bounds, double imageWidth, double imageHeight)
+    {
+        var visible = ClampToImage(bounds, imageWidth, imageHeight);
+        return visible.Width > 0 && visible.Height > 0;
+    }
+
+    /// <summary>
+    /// A premultiplied BGRA layer of <paramref name="tint"/> that keeps each source pixel's alpha, so a
+    /// tint that leaves the background alone never paints over a transparent screenshot pixel. Null
+    /// when every source pixel is opaque and a plain fill is equivalent.
+    /// </summary>
+    public static byte[]? AlphaMaskedTint(ReadOnlySpan<byte> premultipliedBgra, Color tint)
+    {
+        var opaque = true;
+        for (var i = 3; i < premultipliedBgra.Length; i += 4)
+        {
+            if (premultipliedBgra[i] != 255)
+            {
+                opaque = false;
+                break;
+            }
+        }
+        if (opaque) return null;
+
+        var layer = new byte[premultipliedBgra.Length - premultipliedBgra.Length % 4];
+        for (var i = 0; i + 3 < layer.Length; i += 4)
+        {
+            var a = premultipliedBgra[i + 3];
+            layer[i] = (byte)((tint.B * a + 127) / 255);
+            layer[i + 1] = (byte)((tint.G * a + 127) / 255);
+            layer[i + 2] = (byte)((tint.R * a + 127) / 255);
+            layer[i + 3] = a;
+        }
+        return layer;
+    }
+
     /// <summary>Clamps an opening to the image; empty when it lies entirely outside.</summary>
     public static Rect ClampToImage(Rect bounds, double imageWidth, double imageHeight)
     {

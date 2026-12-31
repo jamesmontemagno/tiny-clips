@@ -11488,6 +11488,9 @@ Réglez la vitesse pour lire confortablement.</value>
   <data name="ShotPrefToolRedact.Content" xml:space="preserve">
     <value>Masquer</value>
   </data>
+  <data name="ShotPrefToolSpotlight.Content" xml:space="preserve">
+    <value>Projecteur</value>
+  </data>
   <data name="ShotPrefToolText.Content" xml:space="preserve">
     <value>Texte</value>
   </data>

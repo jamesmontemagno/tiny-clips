@@ -7,7 +7,10 @@ namespace TinyClips.Core.Studio.Rendering;
 /// <summary>A spotlight: everything but its opening tinted, over the screen and the camera and under every other annotation (section 6.10).</summary>
 public sealed partial class StudioSceneRenderer
 {
-    /// <summary>The foreground a spotlight that leaves the background alone tints: the screen card and the camera as they are drawn.</summary>
+    /// <summary>
+    /// The foreground a spotlight that leaves the background alone tints: the screen card and the
+    /// camera as they are drawn, less the camera's decorative border.
+    /// </summary>
     private readonly record struct SpotlightMask(
         bool HasScreen,
         StudioFrameRect ScreenRect,
@@ -15,7 +18,8 @@ public sealed partial class StudioSceneRenderer
         bool HasCamera,
         StudioFrameRect CameraRect,
         double CameraRadius,
-        StudioCameraShape CameraShape);
+        StudioCameraShape CameraShape,
+        double CameraBorderWidth);
 
     private void DrawSpotlight(in StudioResolvedAnnotation spotlight, int width, int height, in SpotlightMask mask)
     {
@@ -46,7 +50,7 @@ public sealed partial class StudioSceneRenderer
                 _context.PushLayer(new LayerParameters1
                 {
                     ContentBounds = canvas,
-                    GeometricMask = foreground.Group,
+                    GeometricMask = foreground.Mask,
                     MaskAntialiasMode = AntialiasMode.PerPrimitive,
                     MaskTransform = Matrix3x2.Identity,
                     Opacity = 1,
@@ -114,16 +118,83 @@ public sealed partial class StudioSceneRenderer
             }
         }
 
-        return new SpotlightForeground(parts, _factory.CreateGeometryGroup(FillMode.Winding, parts.ToArray()));
+        var group = _factory.CreateGeometryGroup(FillMode.Winding, parts.ToArray());
+        if (!mask.HasCamera || !(mask.CameraBorderWidth > 0))
+        {
+            return new SpotlightForeground(parts, group, null);
+        }
+
+        // The border is drawn over the camera; keep it as bright as it is drawn, as on the Mac.
+        try
+        {
+            using var outline = CreateCameraBorderOutline(mask, out var stroke);
+            using var ring = _factory.CreatePathGeometry();
+            using (var sink = ring.Open())
+            {
+                outline.Widen(stroke, sink);
+                sink.Close();
+            }
+
+            var carved = _factory.CreatePathGeometry();
+            try
+            {
+                using (var sink = carved.Open())
+                {
+                    group.CombineWithGeometry(ring, CombineMode.Exclude, sink);
+                    sink.Close();
+                }
+            }
+            catch
+            {
+                carved.Dispose();
+                throw;
+            }
+
+            return new SpotlightForeground(parts, group, carved);
+        }
+        catch
+        {
+            group.Dispose();
+            foreach (var part in parts) part.Dispose();
+            throw;
+        }
     }
 
-    private sealed class SpotlightForeground(List<ID2D1Geometry> parts, ID2D1GeometryGroup group) : IDisposable
+    /// <summary>The centerline <see cref="DrawCameraBorder"/> strokes, in canvas pixels.</summary>
+    private ID2D1Geometry CreateCameraBorderOutline(in SpotlightMask mask, out float stroke)
     {
-        public ID2D1GeometryGroup Group { get; } = group;
+        stroke = (float)Math.Max(1, mask.CameraBorderWidth);
+        var inset = stroke / 2;
+        var rect = mask.CameraRect;
+        var w = Math.Max(0, (float)rect.Width - stroke);
+        var h = Math.Max(0, (float)rect.Height - stroke);
+        var at = Matrix3x2.CreateTranslation((float)rect.X + inset, (float)rect.Y + inset);
+        switch (mask.CameraShape)
+        {
+            case StudioCameraShape.Circle:
+                using (var ellipse = _factory.CreateEllipseGeometry(new Ellipse(new Vector2(w / 2, h / 2), w / 2, h / 2)))
+                    return _factory.CreateTransformedGeometry(ellipse, at);
+            case StudioCameraShape.Squircle:
+                // The cached squircle is shared; the transformed geometry only refers to it.
+                return _factory.CreateTransformedGeometry(GetSquircle(w, h), at);
+            case StudioCameraShape.RoundedRectangle when mask.CameraRadius - inset > 0:
+                var r = (float)Math.Min(mask.CameraRadius - inset, Math.Min(w, h) / 2);
+                using (var rounded = _factory.CreateRoundedRectangleGeometry(new RoundedRectangle(new RawRectF(0, 0, w, h), r, r)))
+                    return _factory.CreateTransformedGeometry(rounded, at);
+            default:
+                using (var square = _factory.CreateRectangleGeometry(new RawRectF(0, 0, w, h)))
+                    return _factory.CreateTransformedGeometry(square, at);
+        }
+    }
+
+    private sealed class SpotlightForeground(List<ID2D1Geometry> parts, ID2D1GeometryGroup group, ID2D1PathGeometry? carved) : IDisposable
+    {
+        public ID2D1Geometry Mask => (ID2D1Geometry?)carved ?? group;
 
         public void Dispose()
         {
-            Group.Dispose();
+            carved?.Dispose();
+            group.Dispose();
             foreach (var part in parts) part.Dispose();
         }
     }

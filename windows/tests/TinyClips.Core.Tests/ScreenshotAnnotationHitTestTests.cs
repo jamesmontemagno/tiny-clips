@@ -139,6 +139,12 @@ public sealed class ScreenshotAnnotationHitTestTests
         spotlight.Spotlight = spotlight.Spotlight with { Shape = SpotlightShape.Ellipse, Opacity = 0.2 };
         spotlight.RestoreSnapshot(snapshot);
         Assert.Equal(SpotlightStyle.Default, spotlight.Spotlight);
+
+        // An elliptical opening's bounding-box corners are tinted, so they don't pick it.
+        spotlight.Spotlight = spotlight.Spotlight with { Shape = SpotlightShape.Ellipse };
+        Assert.Null(ScreenshotAnnotationHitTest.FindBody(EditTool.Spotlight, items, null, new Point(53, 53)));
+        Assert.Null(ScreenshotAnnotationHitTest.FindBody(EditTool.Select, items, null, new Point(53, 53)));
+        Assert.Same(spotlight, ScreenshotAnnotationHitTest.FindBody(EditTool.Spotlight, items, null, new Point(100, 80)));
     }
 
     [Fact]

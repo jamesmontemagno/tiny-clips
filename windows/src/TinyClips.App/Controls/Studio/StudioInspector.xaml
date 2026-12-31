@@ -2220,6 +2220,27 @@
                                     AutomationProperties.AutomationId="StudioAnnotationSpotlightBackgroundToggle"
                                     x:Uid="StudioSpotlightIncludeBackgroundToggle"
                                     IsOn="{x:Bind ViewModel.AnnotationSpotlightIncludeBackground, Mode=TwoWay}" />
+                                <!--  The opening's size for the keyboard and Narrator; the preview's corners do the same.  -->
+                                <local:StudioSliderRow
+                                    x:Uid="InspectorAnnotationWidthSlider"
+                                    GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                    GestureStarted="{x:Bind ViewModel.BeginGesture}"
+                                    Maximum="1"
+                                    Minimum="0.01"
+                                    SliderAutomationId="StudioAnnotationSpotlightWidthSlider"
+                                    Step="0.01"
+                                    ValueText="{x:Bind ViewModel.AnnotationWidthText, Mode=OneWay}"
+                                    Value="{x:Bind ViewModel.AnnotationWidth, Mode=TwoWay}" />
+                                <local:StudioSliderRow
+                                    x:Uid="InspectorAnnotationHeightSlider"
+                                    GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                    GestureStarted="{x:Bind ViewModel.BeginGesture}"
+                                    Maximum="1"
+                                    Minimum="0.01"
+                                    SliderAutomationId="StudioAnnotationSpotlightHeightSlider"
+                                    Step="0.01"
+                                    ValueText="{x:Bind ViewModel.AnnotationHeightText, Mode=OneWay}"
+                                    Value="{x:Bind ViewModel.AnnotationHeight, Mode=TwoWay}" />
                             </StackPanel>
 
                             <StackPanel Spacing="12" Visibility="{x:Bind ViewModel.HasAnnotationStyle, Mode=OneWay}">

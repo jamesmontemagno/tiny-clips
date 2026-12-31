@@ -132,6 +132,26 @@ public sealed class ScreenshotFixtureTests
     }
 
     [Fact]
+    public void SpotlightTintsNothingWhenItsOpeningIsEmptyOrCroppedAway()
+    {
+        Assert.True(SpotlightGeometry.IsVisible(new Windows.Foundation.Rect(-20, -20, 40, 40), 100, 80));
+        Assert.False(SpotlightGeometry.IsVisible(new Windows.Foundation.Rect(-60, 10, 40, 40), 100, 80));
+        Assert.False(SpotlightGeometry.IsVisible(new Windows.Foundation.Rect(100, 10, 40, 40), 100, 80));
+        Assert.False(SpotlightGeometry.IsVisible(new Windows.Foundation.Rect(10, 10, 0, 40), 100, 80));
+    }
+
+    [Fact]
+    public void SpotlightTintWithoutTheBackgroundKeepsTheScreenshotsAlpha()
+    {
+        var tint = Windows.UI.Color.FromArgb(255, 200, 100, 50);
+        Assert.Null(SpotlightGeometry.AlphaMaskedTint([1, 2, 3, 255, 4, 5, 6, 255], tint));
+
+        // BGRA: an opaque pixel, a transparent one and a half-transparent one.
+        var layer = SpotlightGeometry.AlphaMaskedTint([1, 2, 3, 255, 0, 0, 0, 0, 10, 10, 10, 128], tint);
+        Assert.Equal(new byte[] { 50, 100, 200, 255, 0, 0, 0, 0, 25, 50, 100, 128 }, layer);
+    }
+
+    [Fact]
     public void SharedPointerFixturesMatchWindowsImplementation()
     {
         var cases = Cases("pointer", "pointer.json").ToArray();

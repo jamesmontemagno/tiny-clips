@@ -2883,7 +2883,7 @@ internal sealed partial class EditorController : IDisposable
                 ds.DrawImage(source);
                 if (spotlight is not null)
                 {
-                    DrawSpotlight(ds, spotlight, new Rect(0, 0, outW, outH), new Rect(0, 0, imgW, imgH), 0);
+                    DrawSpotlight(ds, spotlight, new Rect(0, 0, outW, outH), new Rect(0, 0, imgW, imgH), 0, source);
                 }
                 foreach (var ann in annotations)
                 {
@@ -2918,7 +2918,7 @@ internal sealed partial class EditorController : IDisposable
                 if (spotlight is not null)
                 {
                     DrawSpotlight(ds, spotlight, new Rect(0, 0, outW, outH),
-                        new Rect(frame.ImageBounds.X, frame.ImageBounds.Y, imgW, imgH), corner);
+                        new Rect(frame.ImageBounds.X, frame.ImageBounds.Y, imgW, imgH), corner, source);
                 }
 
                 foreach (var ann in annotations)
@@ -3334,14 +3334,16 @@ internal sealed partial class EditorController : IDisposable
 
     /// <summary>
     /// Tints <paramref name="canvas"/> (with the background) or the rounded image card (without it)
-    /// outside the opening, using an even-odd fill so the opening stays untouched.
+    /// minus the opening. Without the background the tint also follows <paramref name="image"/>'s
+    /// alpha, so transparent screenshot pixels stay transparent.
     /// </summary>
-    private static void DrawSpotlight(CanvasDrawingSession ds, AnnotationSnapshot ann, Rect canvas, Rect imageRect, float corner)
+    private static void DrawSpotlight(CanvasDrawingSession ds, AnnotationSnapshot ann, Rect canvas, Rect imageRect,
+        float corner, CanvasBitmap image)
     {
         var style = ann.Spotlight.Sanitized();
-        if (style.Opacity <= 0) return;
-        var opening = SpotlightGeometry.OpeningInOutput(
-            SpotlightGeometry.ClampToImage(ann.Bounds, imageRect.Width, imageRect.Height), imageRect, 1);
+        if (style.Opacity <= 0 || !SpotlightGeometry.IsVisible(ann.Bounds, imageRect.Width, imageRect.Height)) return;
+        // The whole opening, not its clamped bounds: a cropped circle stays part of that circle.
+        var opening = SpotlightGeometry.OpeningInOutput(ann.Bounds, imageRect, 1);
         var device = ds.Device;
         using var outer = style.IncludeBackground
             ? CanvasGeometry.CreateRectangle(device, canvas)
@@ -3351,9 +3353,23 @@ internal sealed partial class EditorController : IDisposable
                 (float)(opening.X + opening.Width / 2), (float)(opening.Y + opening.Height / 2),
                 (float)(opening.Width / 2), (float)(opening.Height / 2))
             : CanvasGeometry.CreateRectangle(device, opening);
-        using var dim = CanvasGeometry.CreateGroup(device, [outer, hole], CanvasFilledRegionDetermination.Alternate);
+        using var dim = outer.CombineWith(hole, Matrix3x2.Identity, CanvasGeometryCombine.Exclude);
         var tint = Color.FromArgb((byte)Math.Round(style.Opacity * 255), style.Color.R, style.Color.G, style.Color.B);
-        ds.FillGeometry(dim, tint);
+        if (style.IncludeBackground)
+        {
+            ds.FillGeometry(dim, tint);
+            return;
+        }
+
+        using var alpha = new CanvasImageBrush(device, image)
+        {
+            SourceRectangle = new Rect(0, 0, imageRect.Width, imageRect.Height),
+            Transform = Matrix3x2.CreateTranslation((float)imageRect.X, (float)imageRect.Y),
+        };
+        using (ds.CreateLayer(alpha))
+        {
+            ds.FillGeometry(dim, tint);
+        }
     }
 
     private static void DrawAnnotation(CanvasDrawingSession ds, CanvasBitmap source, AnnotationSnapshot ann,

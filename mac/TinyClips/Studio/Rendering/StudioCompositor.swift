@@ -359,6 +359,8 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         // Where a spotlight that leaves the background alone tints: the screen card and the
         // camera as they are drawn, with their own corners and shapes.
         var spotlightRegions: [StudioSpotlightRegion] = []
+        // The camera's border, which stays above a spotlight that tints only the media.
+        var spotlightExclusion: CIImage?
 
         // A layer is drawn when the frame has it: the layout is not asked, because while a scene
         // is being entered the frame can have a layer its layout does not (section 6.9). A layer
@@ -495,15 +497,17 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
                 isSeeThrough: showsPeopleOnly
             )
             if camera.borderWidth > 0, !showsPeopleOnly {
-                layer = drawBorder(
+                let border = drawBorder(
                     in: cameraRect,
                     radius: camera.cornerRadius,
                     shape: camera.shape,
                     width: camera.borderWidth,
                     color: snapshot.project.camera.borderColor,
-                    over: layer,
+                    over: clearImage(extent: outputExtent),
                     renderSize: renderSize
                 )
+                spotlightExclusion = border
+                layer = border.composited(over: layer)
             }
             output = whole ? layer : faded(layer, opacity: camera.opacity).composited(over: output)
         }
@@ -520,7 +524,8 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         // picture as it was without the tint.
         let lensSource = output
         if let spotlight = annotations.first(where: { $0.kind == StudioAnnotationKind.spotlight }) {
-            output = drawSpotlight(spotlight, regions: spotlightRegions, over: output, renderSize: renderSize)
+            output = drawSpotlight(spotlight, regions: spotlightRegions, excluding: spotlightExclusion,
+                                   over: output, renderSize: renderSize)
         }
         if annotations.contains(where: { $0.kind == StudioAnnotationKind.magnify && $0.opacity > 0 }) {
             usesLens = true
@@ -929,10 +934,12 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
 
     /// Section 6.10: a spotlight tints everything outside its opening, at its tint opacity times
     /// its fade. Leaving the background alone, it tints only `regions`, the screen card and the
-    /// camera as drawn, once where they overlap.
+    /// camera as drawn, once where they overlap. Pixels covered by `excluded`, the camera's
+    /// border, are left out so the border stays above the tint.
     func drawSpotlight(
         _ spotlight: StudioResolvedAnnotation,
         regions: [StudioSpotlightRegion],
+        excluding excluded: CIImage? = nil,
         over image: CIImage,
         renderSize: CGSize
     ) -> CIImage {
@@ -948,6 +955,11 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
                 let mask = translatedMask(for: region.rect, radius: region.radius, shape: region.shape, renderSize: renderSize)
                     ?? CIImage(color: .white).cropped(to: StudioRenderGeometry.ciRect(forTopLeftRect: region.rect, renderSize: renderSize))
                 coverage = mask.composited(over: coverage)
+            }
+            if let excluded {
+                coverage = coverage.applyingFilter("CISourceOutCompositing", parameters: [
+                    kCIInputBackgroundImageKey: excluded.cropped(to: canvas),
+                ])
             }
             tint = tint.applyingFilter("CIBlendWithAlphaMask", parameters: [
                 kCIInputBackgroundImageKey: clearImage(extent: canvas),

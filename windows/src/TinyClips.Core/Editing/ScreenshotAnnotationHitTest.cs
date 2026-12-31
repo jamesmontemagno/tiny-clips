@@ -42,7 +42,7 @@ public static class ScreenshotAnnotationHitTest
         var b = InteractionBounds(ann);
         var point = new PointD(pixel.X, pixel.Y);
         // Only the spotlight's opening responds; the tinted area never intercepts a click.
-        if (ann.Tool == EditTool.Spotlight) return b.Contains(pixel);
+        if (ann.Tool == EditTool.Spotlight) return SpotlightGeometry.InOpening(pixel, b, ann.Spotlight.Sanitized().Shape);
         if (ann.Tool == EditTool.Magnify)
             return RotatableAnnotationGeometry.Distance(point, new(b.X + b.Width / 2, b.Y + b.Height / 2)) <= b.Width / 2;
         if (ann.Tool == EditTool.Callout && ann.Points.Count == 1)

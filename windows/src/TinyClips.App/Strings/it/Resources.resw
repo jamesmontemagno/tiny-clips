@@ -11488,6 +11488,9 @@ Regola la velocità per leggere comodamente.</value>
   <data name="ShotPrefToolRedact.Content" xml:space="preserve">
     <value>Oscura</value>
   </data>
+  <data name="ShotPrefToolSpotlight.Content" xml:space="preserve">
+    <value>Riflettore</value>
+  </data>
   <data name="ShotPrefToolText.Content" xml:space="preserve">
     <value>Testo</value>
   </data>

@@ -762,16 +762,24 @@ public sealed partial class EditorCanvas : UserControl
     }
 
     private RectangleClip? _spotlightClip;
+    private SoftwareBitmap? _spotlightMaskBitmap;
+    private Color _spotlightMaskColor;
+    private bool _spotlightMaskOpaque;
+    private SoftwareBitmapSource? _spotlightMaskSource;
+    private int _spotlightMaskRequest;
 
     /// <summary>
     /// Draws the spotlight's tint with an even-odd fill: the whole frame, or only the rounded image
-    /// card when the spotlight leaves the background alone, minus the opening. Hidden while
-    /// reframing, since the original outside the crop is showing.
+    /// card when the spotlight leaves the background alone, minus the opening. Composition clips keep
+    /// an opening that reaches past the frame or card from tinting outside it. Hidden while
+    /// reframing, since the original outside the crop is showing, and when the opening has no area
+    /// in the image (still being drawn, or cropped away).
     /// </summary>
     private void UpdateSpotlightShade()
     {
         var ann = _controller.ActiveAnnotation is { Tool: EditTool.Spotlight } active ? active : _controller.ExistingSpotlight;
-        if (ann is null || _controller.Bitmap is not { } bitmap || _controller.IsReframing || _controller.Tool == EditTool.Crop)
+        if (ann is null || _controller.Bitmap is not { } bitmap || _controller.IsReframing || _controller.Tool == EditTool.Crop
+            || !SpotlightGeometry.IsVisible(ann.Bounds, bitmap.PixelWidth, bitmap.PixelHeight))
         {
             SpotlightShade.Visibility = Visibility.Collapsed;
             SpotlightShade.Data = null;
@@ -781,8 +789,8 @@ public sealed partial class EditorCanvas : UserControl
         var style = ann.Spotlight.Sanitized();
         var (scale, offX, offY) = HostLayout();
         var card = new Rect(offX, offY, bitmap.PixelWidth * scale, bitmap.PixelHeight * scale);
-        var opening = SpotlightGeometry.OpeningInOutput(
-            SpotlightGeometry.ClampToImage(ann.Bounds, bitmap.PixelWidth, bitmap.PixelHeight), card, scale);
+        // The whole opening, not its clamped bounds: a cropped circle stays part of that circle.
+        var opening = SpotlightGeometry.OpeningInOutput(ann.Bounds, card, scale);
         Rect outer;
         if (style.IncludeBackground)
         {
@@ -809,30 +817,103 @@ public sealed partial class EditorCanvas : UserControl
                 : new RectangleGeometry { Rect = opening });
         }
         SpotlightShade.Data = group;
-        SpotlightShade.Fill = new SolidColorBrush(Color.FromArgb(255, style.Color.R, style.Color.G, style.Color.B))
-        {
-            Opacity = style.Opacity,
-        };
+        SpotlightShade.Fill = style.IncludeBackground ? SolidShade(style) : MaskedShade(style, bitmap, card, outer, opening);
 
         var shadeVisual = ElementCompositionPreview.GetElementVisual(SpotlightShade);
-        if (style.IncludeBackground)
-        {
-            shadeVisual.Clip = null;
-        }
-        else
-        {
-            // Without the background the tint follows the image card's rounded corners.
-            var radius = (float)Math.Max(0, Math.Min(_controller.CanvasCornerRadius * scale, Math.Min(card.Width, card.Height) / 2));
-            _spotlightClip ??= shadeVisual.Compositor.CreateRectangleClip();
-            _spotlightClip.Left = (float)card.Left;
-            _spotlightClip.Top = (float)card.Top;
-            _spotlightClip.Right = (float)card.Right;
-            _spotlightClip.Bottom = (float)card.Bottom;
-            _spotlightClip.TopLeftRadius = _spotlightClip.TopRightRadius =
-                _spotlightClip.BottomRightRadius = _spotlightClip.BottomLeftRadius = new Vector2(radius);
-            shadeVisual.Clip = _spotlightClip;
-        }
+        var clipBounds = style.IncludeBackground ? outer : card;
+        // Without the background the tint follows the image card's rounded corners.
+        var radius = style.IncludeBackground
+            ? 0f
+            : (float)Math.Max(0, Math.Min(_controller.CanvasCornerRadius * scale, Math.Min(card.Width, card.Height) / 2));
+        _spotlightClip ??= shadeVisual.Compositor.CreateRectangleClip();
+        _spotlightClip.Left = (float)clipBounds.Left;
+        _spotlightClip.Top = (float)clipBounds.Top;
+        _spotlightClip.Right = (float)clipBounds.Right;
+        _spotlightClip.Bottom = (float)clipBounds.Bottom;
+        _spotlightClip.TopLeftRadius = _spotlightClip.TopRightRadius =
+            _spotlightClip.BottomRightRadius = _spotlightClip.BottomLeftRadius = new Vector2(radius);
+        shadeVisual.Clip = _spotlightClip;
         SpotlightShade.Visibility = Visibility.Visible;
+    }
+
+    private static SolidColorBrush SolidShade(SpotlightStyle style) =>
+        new(Color.FromArgb(255, style.Color.R, style.Color.G, style.Color.B)) { Opacity = style.Opacity };
+
+    /// <summary>
+    /// The tint, kept to the screenshot's alpha so transparent pixels stay transparent. An opaque
+    /// screenshot (or one whose mask is still being built) uses a plain fill.
+    /// </summary>
+    private Brush MaskedShade(SpotlightStyle style, SoftwareBitmap bitmap, Rect card, Rect outer, Rect opening)
+    {
+        if (!ReferenceEquals(_spotlightMaskBitmap, bitmap) || _spotlightMaskColor != style.Color)
+        {
+            BuildSpotlightMask(bitmap, style.Color);
+        }
+        if (_spotlightMaskOpaque || _spotlightMaskSource is null) return SolidShade(style);
+
+        // An image brush fills the path's bounds: the card, widened by any opening past it. Map the
+        // mask back onto the card so each tint pixel sits on its screenshot pixel.
+        var bounds = outer;
+        if (opening.Width > 0 && opening.Height > 0)
+        {
+            var left = Math.Min(outer.Left, opening.Left);
+            var top = Math.Min(outer.Top, opening.Top);
+            bounds = new Rect(left, top,
+                Math.Max(outer.Right, opening.Right) - left, Math.Max(outer.Bottom, opening.Bottom) - top);
+        }
+        var sx = card.Width / Math.Max(bounds.Width, double.Epsilon);
+        var sy = card.Height / Math.Max(bounds.Height, double.Epsilon);
+        return new ImageBrush
+        {
+            ImageSource = _spotlightMaskSource,
+            Stretch = Stretch.Fill,
+            Opacity = style.Opacity,
+            Transform = new MatrixTransform
+            {
+                Matrix = new Matrix(sx, 0, 0, sy, card.X - bounds.X * sx, card.Y - bounds.Y * sy),
+            },
+        };
+    }
+
+    private async void BuildSpotlightMask(SoftwareBitmap bitmap, Color color)
+    {
+        var request = ++_spotlightMaskRequest;
+        _spotlightMaskBitmap = bitmap;
+        _spotlightMaskColor = color;
+        _spotlightMaskOpaque = false;
+        var previous = _spotlightMaskSource;
+        _spotlightMaskSource = null;
+        previous?.Dispose();
+        try
+        {
+            var width = bitmap.PixelWidth;
+            var height = bitmap.PixelHeight;
+            var pixels = new byte[checked(width * height * 4)];
+            bitmap.CopyToBuffer(pixels.AsBuffer());
+            var layer = await Task.Run(() => SpotlightGeometry.AlphaMaskedTint(pixels, color));
+            if (request != _spotlightMaskRequest) return;
+            if (layer is null)
+            {
+                _spotlightMaskOpaque = true;
+                return;
+            }
+
+            using var mask = SoftwareBitmap.CreateCopyFromBuffer(layer.AsBuffer(), BitmapPixelFormat.Bgra8,
+                width, height, BitmapAlphaMode.Premultiplied);
+            var source = new SoftwareBitmapSource();
+            await source.SetBitmapAsync(mask);
+            if (request != _spotlightMaskRequest)
+            {
+                source.Dispose();
+                return;
+            }
+            _spotlightMaskSource = source;
+            UpdateSpotlightShade();
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException or ArgumentException)
+        {
+            // The screenshot changed or closed while the mask was built; the plain fill stays.
+        }
     }
 
     private IReadOnlyList<Rect> _sensitiveTextBounds = Array.Empty<Rect>();

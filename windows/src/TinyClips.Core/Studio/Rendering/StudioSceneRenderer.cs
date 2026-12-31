@@ -368,7 +368,8 @@ public sealed partial class StudioSceneRenderer : IDisposable
 
                     var spotlightMask = new SpotlightMask(
                         screenBrush is not null, screenRect, screen.CornerRadius,
-                        cameraBrush is not null, cameraRect, camera.CornerRadius, camera.Shape);
+                        cameraBrush is not null, cameraRect, camera.CornerRadius, camera.Shape,
+                        cameraFramed ? camera.BorderWidth : 0);
                     DrawSpotlight(_annotations[spotlight], width, height, spotlightMask);
                 }
 

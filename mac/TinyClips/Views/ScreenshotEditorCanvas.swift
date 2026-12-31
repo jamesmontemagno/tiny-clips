@@ -285,8 +285,16 @@ struct ScreenshotEditorCanvasView: View {
                         }
 
                     if let spotlight, !spotlightDimsCanvas {
+                        // Like the export, only the screenshot's own (non-transparent) pixels are tinted.
                         spotlightLayer(spotlight, area: Path(CGRect(origin: .zero, size: frameImageSize)),
                                        imageSize: imageSize, origin: localOrigin)
+                            .frame(width: frameImageSize.width, height: frameImageSize.height)
+                            .mask(alignment: .topLeading) {
+                                Image(nsImage: image)
+                                    .resizable()
+                                    .frame(width: imageSize.width, height: imageSize.height)
+                                    .offset(x: localOrigin.x, y: localOrigin.y)
+                            }
                     }
 
                     if !viewModel.effectiveExpandsCanvasForAnnotations && !spotlightDimsCanvas {
