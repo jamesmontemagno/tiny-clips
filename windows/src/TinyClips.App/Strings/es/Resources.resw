@@ -3157,6 +3157,9 @@ No se graba</value>
   <data name="ExtraPrefDeleteWarning" xml:space="preserve">
     <value>Se eliminarán «{0}» y sus grabaciones. No se puede deshacer.</value>
   </data>
+  <data name="ExtraPrefDiagnosticsError.Message" xml:space="preserve">
+    <value>No se pudo guardar la preferencia de informes de diagnóstico. Inténtalo de nuevo.</value>
+  </data>
   <data name="ExtraPrefDirectDetail.Text" xml:space="preserve">
     <value>Las instalaciones MSIX estables reciben actualizaciones firmadas automáticamente en segundo plano y al reiniciar Tiny Clips. También puedes actualizar con winget.</value>
   </data>
@@ -3642,6 +3645,12 @@ No se graba</value>
   </data>
   <data name="ExtraPrefStorageWarning.Text" xml:space="preserve">
     <value>Los proyectos se guardan con la aplicación. Desinstalar Tiny Clips o restablecerlo en Configuración de Windows elimina todos los proyectos, incluidos los borradores. Para conservar uno, guárdalo como carpeta con Guardar proyecto en el editor.</value>
+  </data>
+  <data name="ExtraPrefSendDiagnostics.Description" xml:space="preserve">
+    <value>Sentry recibe tipos y códigos de error, trazas de pila, el paso de una grabación o de una exportación de Studio que falló, versiones de la app y del sistema operativo y una muestra del tiempo hasta que Tiny Clips está listo para usarse. Los informes no incluyen direcciones IP, identificadores de cuenta o dispositivo, mensajes de error ni contenido capturado. Sentry ve la IP de la conexión para recibir los informes, pero está configurado para no guardarla en los eventos.</value>
+  </data>
+  <data name="ExtraPrefSendDiagnostics.Header" xml:space="preserve">
+    <value>Enviar informes de diagnóstico</value>
   </data>
   <data name="ExtraPrefStoreUpdates.Description" xml:space="preserve">
     <value>Las actualizaciones se instalan automáticamente a través de Microsoft Store.</value>

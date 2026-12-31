@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using TinyClips.Core.Models;
+using TinyClips.Core.Reporting;
 using TinyClips.Core.Services;
 using TinyClips.Core.Studio.Preview;
 using TinyClips.Core.Studio.Rendering;
@@ -2375,6 +2376,7 @@ public sealed partial class StudioEditorSession
         }
         catch (Exception ex)
         {
+            DiagnosticFailure.Report(DiagnosticOperation.StudioExport, DiagnosticStage.AudioRender, ex);
             failure = ex.Message;
         }
 
@@ -2458,6 +2460,7 @@ public sealed partial class StudioEditorSession
         }
         catch (Exception ex)
         {
+            DiagnosticFailure.Report(DiagnosticOperation.StudioExport, DiagnosticStage.Render, ex);
             // An exporter that cannot write says which file, and that is the one under the
             // name nobody has seen. The message is about the video.
             failure = stagedPath is null || outputPath is null
@@ -2527,6 +2530,7 @@ public sealed partial class StudioEditorSession
             }
             catch (Exception ex)
             {
+                DiagnosticFailure.Report(DiagnosticOperation.StudioExport, DiagnosticStage.Finalize, ex);
                 failure = ex.Message;
 
                 // Still there when it could not be given a name. A video that has its name

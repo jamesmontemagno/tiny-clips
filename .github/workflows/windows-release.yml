@@ -83,6 +83,8 @@ jobs:
 
       - name: Build and package MSIX
         shell: pwsh
+        env:
+          TinyClipsSentryDsn: ${{ secrets.SENTRY_DSN_WINDOWS }}
         run: |
           New-Item -ItemType Directory -Force -Path artifacts/windows | Out-Null
           "### Direct package sizes" >> $env:GITHUB_STEP_SUMMARY
@@ -131,6 +133,8 @@ jobs:
               -p:AppxBundle=Never `
               -p:UapAppxPackageBuildMode=SideloadOnly `
               -p:AppxPackageSigningEnabled=false `
+              -p:DebugSymbols=true `
+              -p:DebugType=portable `
               -v:minimal
             if ($LASTEXITCODE -ne 0) { throw "MSIX build failed for $($p.Platform)." }
 
@@ -142,6 +146,16 @@ jobs:
             & windows/packaging/Assert-DirectPackage.ps1 `
               -MsixPath $produced.FullName `
               -Architecture $p.Asset
+
+            $targetDir = dotnet msbuild $env:APP_PROJECT -nologo -getProperty:TargetDir `
+              -p:Configuration=Release -p:Platform=$($p.Platform) -p:RuntimeIdentifier=$($p.Rid) `
+              -p:TinyClipsDirectReleaseBuild=true
+            if ($LASTEXITCODE -ne 0 -or -not $targetDir) { throw "Could not locate build outputs for $($p.Platform)." }
+            $symbolDir = Join-Path $env:RUNNER_TEMP "tinyclips-sentry-symbols/$($p.Asset)"
+            New-Item -ItemType Directory -Force -Path $symbolDir | Out-Null
+            foreach ($name in @('TinyClips.App.pdb', 'TinyClips.Core.pdb')) {
+              Copy-Item -LiteralPath (Join-Path $targetDir $name) -Destination $symbolDir -ErrorAction Stop
+            }
 
             [xml]$appInstallerDocument = Get-Content $appInstallerPath -Raw
             $appInstallerNamespaces = [Xml.XmlNamespaceManager]::new($appInstallerDocument.NameTable)
@@ -173,6 +187,14 @@ jobs:
             $sizeMiB = [Math]::Round((Get-Item $releasePackage).Length / 1MB, 2)
             "| $($p.Asset) | $sizeMiB MiB |" >> $env:GITHUB_STEP_SUMMARY
           }
+
+      - name: Upload Sentry PDBs
+        shell: pwsh
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          ./windows/packaging/Upload-SentrySymbols.ps1 -Project $env:APP_PROJECT `
+            -SymbolsPath (Join-Path $env:RUNNER_TEMP 'tinyclips-sentry-symbols')
 
       - name: Azure login
         uses: azure/login@v3

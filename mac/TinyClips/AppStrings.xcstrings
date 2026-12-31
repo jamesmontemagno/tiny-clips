@@ -43307,6 +43307,124 @@
         }
       }
     },
+    "ExtraPrefDiagnostics": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacidad"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confidentialité"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datenschutz"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacidade"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プライバシー"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐私"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "개인 정보 보호"
+          }
+        }
+      }
+    },
+    "ExtraPrefDiagnosticsDetail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sentry receives error types and codes, stack traces, which step of a recording or Studio export failed, app and OS versions, and sampled time until Tiny Clips is ready to use. Reports omit IP addresses, account or device IDs, error messages, and capture content. Sentry sees the connection IP to receive reports but is configured not to store it in events."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sentry recibe tipos y códigos de error, trazas de pila, el paso de una grabación o de una exportación de Studio que falló, versiones de la app y del sistema operativo y una muestra del tiempo hasta que Tiny Clips está listo para usarse. Los informes no incluyen direcciones IP, identificadores de cuenta o dispositivo, mensajes de error ni contenido capturado. Sentry ve la IP de la conexión para recibir los informes, pero está configurado para no guardarla en los eventos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sentry reçoit les types et codes d’erreur, les traces de pile, l’étape d’un enregistrement ou d’une exportation Studio qui a échoué, les versions de l’application et du système, et un échantillon du temps nécessaire pour que Tiny Clips soit prêt à l’emploi. Les rapports excluent les adresses IP, les identifiants de compte ou d’appareil, les messages d’erreur et le contenu capturé. Sentry voit l’adresse IP de la connexion pour recevoir les rapports, mais est configuré pour ne pas la conserver dans les événements."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sentry erhält Fehlertypen und -codes, Stapelablaufverfolgungen, den fehlgeschlagenen Schritt einer Aufnahme oder eines Studio-Exports, App- und Betriebssystemversionen sowie Stichproben der Zeit, bis Tiny Clips einsatzbereit ist. Die Berichte enthalten keine IP-Adressen, Konto- oder Geräte-IDs, Fehlermeldungen oder Aufnahmeinhalte. Sentry sieht die IP-Adresse der Verbindung beim Empfang der Berichte, ist aber so konfiguriert, dass sie nicht in Ereignissen gespeichert wird."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Sentry recebe tipos e códigos de erro, rastreamentos de pilha, a etapa de uma gravação ou exportação do Studio que falhou, versões do aplicativo e do sistema operacional e uma amostra do tempo até o Tiny Clips ficar pronto para uso. Os relatórios não incluem endereços IP, IDs de conta ou dispositivo, mensagens de erro nem conteúdo capturado. O Sentry vê o IP da conexão para receber os relatórios, mas está configurado para não armazená-lo nos eventos."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sentry riceve tipi e codici di errore, tracce dello stack, il passaggio di una registrazione o di un’esportazione di Studio non riuscito, versioni dell’app e del sistema operativo e un campione del tempo necessario perché Tiny Clips sia pronto all’uso. I rapporti non includono indirizzi IP, ID di account o dispositivo, messaggi di errore o contenuti acquisiti. Sentry vede l’IP della connessione per ricevere i rapporti, ma è configurato per non conservarlo negli eventi."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sentry には、エラーの種類とコード、スタックトレース、録画または Studio の書き出しで失敗した段階、アプリと OS のバージョン、および Tiny Clips が使用可能になるまでの時間の一部が送信されます。レポートには IP アドレス、アカウント ID やデバイス ID、エラーメッセージ、キャプチャ内容は含まれません。Sentry はレポートの受信時に接続元の IP アドレスを認識しますが、イベントには保存しないよう設定されています。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sentry 会收到错误类型和代码、堆栈跟踪、录制或 Studio 导出失败的步骤、应用和操作系统版本，以及抽样的 Tiny Clips 可供使用前的耗时。报告不包含 IP 地址、账户或设备 ID、错误消息或捕获内容。Sentry 在接收报告时可以看到连接的 IP 地址，但已配置为不在事件中存储该地址。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sentry에는 오류 유형 및 코드, 스택 추적, 녹화 또는 Studio 내보내기에서 실패한 단계, 앱 및 운영 체제 버전, Tiny Clips를 사용할 준비가 될 때까지 걸린 일부 시간이 전송됩니다. 보고서에는 IP 주소, 계정 또는 기기 ID, 오류 메시지, 캡처 콘텐츠가 포함되지 않습니다. Sentry는 보고서를 수신할 때 연결 IP 주소를 확인하지만 이벤트에 저장하지 않도록 설정되어 있습니다."
+          }
+        }
+      }
+    },
     "ExtraPrefDownload": {
       "extractionState": "manual",
       "localizations": {
@@ -51799,6 +51917,65 @@
           "stringUnit": {
             "state": "translated",
             "value": "직접 삭제할 때까지"
+          }
+        }
+      }
+    },
+    "ExtraPrefSendDiagnostics": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send diagnostic reports"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar informes de diagnóstico"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer des rapports de diagnostic"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnoseberichte senden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar relatórios de diagnóstico"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invia rapporti di diagnostica"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "診断レポートを送信"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送诊断报告"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "진단 보고서 보내기"
           }
         }
       }

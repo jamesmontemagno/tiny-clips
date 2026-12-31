@@ -101,6 +101,7 @@ jobs:
       - name: Build and Archive
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN_MAC }}
         run: |
           xcodebuild archive \
             -project mac/${{ env.SCHEME }}.xcodeproj \
@@ -113,6 +114,11 @@ jobs:
             MARKETING_VERSION=${{ env.MARKETING_VERSION }} \
             CURRENT_PROJECT_VERSION=${{ env.BUILD_NUMBER }} \
             OTHER_CODE_SIGN_FLAGS="--timestamp --options=runtime"
+
+      - name: Upload Sentry dSYMs
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: bash mac/ci_scripts/upload-sentry-dsyms.sh "$RUNNER_TEMP/${PRODUCT_NAME}.xcarchive"
 
       - name: List Available Signing Identities
         run: |

@@ -4,6 +4,7 @@ using System.Threading.Channels;
 using TinyClips.Core.Automation;
 using TinyClips.Core.Editing;
 using TinyClips.Core.Models;
+using TinyClips.Core.Reporting;
 using TinyClips.Core.Services;
 using TinyClips.Core.Studio;
 using Windows.Graphics.Imaging;
@@ -846,6 +847,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
 
         if (audio ? writes.AudioWriteFailed() : writes.VideoWriteFailed())
         {
+            DiagnosticFailure.Report(DiagnosticOperation.RecordingFinish, DiagnosticStage.Writer, ex);
             // Stop joins the frame pump and audio mux. Never run it on either writer's thread.
             _ = Task.Run(() => StopAutomaticallyAsync(writes));
         }
@@ -2323,6 +2325,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
             _perf?.BeginFinalization();
             CaptureFlowTrace.Mark("video stop: capture and audio stopped");
             var finalized = true;
+            Exception? finalizeFailure = null;
 
             try
             {
@@ -2347,6 +2350,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
             catch (Exception ex)
             {
                 finalized = false;
+                finalizeFailure = ex;
                 WebcamDiagnostics.Log($"Video finalization failed: 0x{(uint)ex.HResult:X8} {ex.GetType().Name}: {ex.Message}");
             }
 
@@ -2372,6 +2376,10 @@ public sealed class VideoRecordingService : IVideoRecordingService
             string? studioProjectId = null;
             if (!shouldDiscard && (!finalized || _encoderWrites.Failed || (wasStudioRecording && !HasNonEmptyOutputFile(path))))
             {
+                if (finalizeFailure is not null && !_encoderWrites.Failed)
+                {
+                    DiagnosticFailure.Report(DiagnosticOperation.RecordingFinish, DiagnosticStage.Finalize, finalizeFailure);
+                }
                 var kept = UnfinishedRecording.Keep(path, _storage);
                 failure = new VideoRecordingFailure(_encoderWrites.Failed, kept, IsInActiveStudioProject(kept), null);
                 path = null;
@@ -2610,6 +2618,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
         }
         catch (Exception ex)
         {
+            DiagnosticFailure.Report(DiagnosticOperation.RecordingFinish, DiagnosticStage.StudioProject, ex);
             WebcamDiagnostics.Log($"Studio project could not be saved; keeping the screen track as a regular recording (0x{(uint)ex.HResult:X8} {ex.GetType().Name}: {ex.Message}).");
             fallbackPath = TryKeepStudioTrackAsRecording(paths.ScreenPath);
             if (fallbackPath is null && UnfinishedRecording.MayHaveData(paths.ScreenPath))

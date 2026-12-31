@@ -5,6 +5,20 @@ import CoreMedia
 
 // MARK: - Studio Recording Coordinator
 
+enum StudioRecordingCompletionError: LocalizedError {
+    case audioTrackMismatch
+    case pointerEvents(Error)
+
+    var errorDescription: String? {
+        switch self {
+        case .audioTrackMismatch:
+            return "The sound tracks could not be matched to the microphone and system audio inputs."
+        case .pointerEvents(let error):
+            return "The pointer could not be saved, so this recording has no pointer: \(error.localizedDescription)"
+        }
+    }
+}
+
 /// Owns the project folder and pointer samples for one Studio recording. `CaptureManager` points the
 /// recorders at `screenURL` and `cameraURL`, then calls `completeRecording` once both are finalized.
 @MainActor
@@ -253,7 +267,7 @@ final class StudioRecordingCoordinator {
             trackCountInFile: screenInfo.audioTrackCount
         )
         if requiresCompleteLayers, screenInfo.audioTrackCount > 0, audioTracks == nil {
-            throw StudioEditorInputError("The sound tracks could not be matched to the microphone and system audio inputs.")
+            throw StudioRecordingCompletionError.audioTrackMismatch
         }
         var request = StudioCaptureEvents.makeProjectCreationRequest(
             name: Self.recordingName(),
@@ -282,7 +296,7 @@ final class StudioRecordingCoordinator {
             }
         } catch where drawsPointer && !requiresCompleteLayers {
             NSLog("TinyClips Studio could not save the pointer for project \(paths.id): \(error.localizedDescription)")
-            throw StudioEditorInputError("The pointer could not be saved, so this recording has no pointer: \(error.localizedDescription)")
+            throw StudioRecordingCompletionError.pointerEvents(error)
         } catch where !requiresCompleteLayers {
             // Standalone recordings with the pointer in their video can still open without events.
             NSLog("TinyClips Studio could not save events for project \(paths.id): \(error.localizedDescription)")

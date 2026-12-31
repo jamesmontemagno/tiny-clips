@@ -166,6 +166,22 @@
                         Visibility="Collapsed" />
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
+
+            <controls:SettingsCard
+                x:Name="ExtraPrefSendDiagnostics"
+                x:Uid="ExtraPrefSendDiagnostics">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xEA18;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch
+                    x:Name="DiagnosticReportingToggle"
+                    AutomationProperties.AutomationId="DiagnosticReportingToggle" />
+            </controls:SettingsCard>
+            <InfoBar
+                x:Name="DiagnosticReportingError"
+                x:Uid="ExtraPrefDiagnosticsError"
+                IsClosable="False"
+                Severity="Error" />
         </StackPanel>
     </Border>
 </UserControl>

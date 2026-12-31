@@ -29,6 +29,7 @@ using TinyClips.App.Views.Studio;
 using TinyClips.Core.Automation;
 using TinyClips.Core.Capture;
 using TinyClips.Core.Editing;
+using TinyClips.Core.Reporting;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
 using TinyClips.Core.Services.ClipsLibrary;
@@ -214,6 +215,9 @@ public partial class App : Application
 
     public App()
     {
+        DiagnosticReporting.Initialize();
+        DiagnosticReporting.BeginStartup();
+
         Settings.AppLanguage.Current.Initialize();
 #if TINYCLIPS_NIGHTLY_BUILD
         CaptureSettings.DefaultFolderName = "TinyClips Nightly";
@@ -533,7 +537,10 @@ public partial class App : Application
     {
         var dispatcher = _dispatcher;
         if (dispatcher is null ||
-            !dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () => _isInStartupPhase = false))
+            !dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            {
+                _isInStartupPhase = false;
+            }))
         {
             _isInStartupPhase = false;
         }
@@ -782,6 +789,17 @@ public partial class App : Application
         var showPopup = new RelayCommand(ShowTrayPopup);
         _taskbarIcon.LeftClickCommand = showPopup;
         _taskbarIcon.RightClickCommand = showPopup;
+        // Created fires only after shell registration, including retries and TaskbarCreated recovery.
+        _taskbarIcon.TrayIcon.Created += (_, _) =>
+        {
+            _dispatcher?.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            {
+                if (!_isExiting && _taskbarIcon?.IsCreated == true)
+                {
+                    DiagnosticReporting.FinishStartup();
+                }
+            });
+        };
 
         UpdateRecordingState();
 
@@ -2236,6 +2254,10 @@ public partial class App : Application
             // A start the caller refused is reported by that caller, not as a failure to save.
             if (!studioStartRejected)
             {
+                if (type is CaptureType.Video or CaptureType.Gif)
+                {
+                    DiagnosticFailure.Report(DiagnosticOperation.RecordingStart, DiagnosticStage.Start, ex);
+                }
                 if (ex is FreezeCaptureException)
                 {
                     ShowMessageNotification(ex.Message);
@@ -4449,6 +4471,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             Debug.WriteLine($"Failed to stop active recording: {ex}");
+            DiagnosticFailure.Report(DiagnosticOperation.RecordingFinish, DiagnosticStage.Finalize, ex);
             if (stoppedType == CaptureType.Gif && _recording.Phase == RecordingPhase.Finalizing)
             {
                 _recording.Apply(RecordingTrigger.Abandon);

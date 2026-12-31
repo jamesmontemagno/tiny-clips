@@ -5152,6 +5152,7 @@ final class StudioViewModel: ObservableObject {
             } catch is CancellationError {
                 self?.exportDidNotFinish(message: nil)
             } catch {
+                DiagnosticReporting.reportFailure(.studioExport, stage: .render, error: error)
                 self?.exportDidNotFinish(message: error.studioDisplayMessage)
             }
         }
@@ -5330,6 +5331,7 @@ final class StudioViewModel: ObservableObject {
             } catch is CancellationError {
                 self?.exportDidNotFinish(message: nil)
             } catch {
+                DiagnosticReporting.reportFailure(.studioExport, stage: .audioRender, error: error)
                 self?.exportDidNotFinish(message: error.studioDisplayMessage)
             }
         }
@@ -5569,6 +5571,7 @@ final class StudioViewModel: ObservableObject {
             } catch is CancellationError {
                 self?.exportDidNotFinish(message: nil)
             } catch {
+                DiagnosticReporting.reportFailure(.studioExport, stage: .render, error: error)
                 self?.exportDidNotFinish(message: error.studioDisplayMessage)
             }
         }
@@ -7547,6 +7550,7 @@ extension StudioViewModel {
             } catch is CancellationError {
                 self?.exportDidNotFinish(message: nil)
             } catch {
+                DiagnosticReporting.reportFailure(.studioExport, stage: .render, error: error)
                 self?.exportDidNotFinish(message: error.studioDisplayMessage)
             }
         }

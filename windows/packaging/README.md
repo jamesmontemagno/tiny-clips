@@ -41,6 +41,12 @@ versioned winget manifest artifact, and creates the GitHub Release. The generate
 configuration is published only as standalone `.appinstaller` release assets; neither direct nor
 Store packages embed it.
 
+Direct and Microsoft Store release builds embed the public DSN from the
+`SENTRY_DSN_WINDOWS` Actions secret. Both workflows upload the app and core PDBs for x64
+and ARM64 to `tiny-clips-windows` with `SENTRY_AUTH_TOKEN` and wait for processing before
+distribution. The Store workflow uses symbols verified against the actual Store bundle.
+WinGet reuses the direct release MSIX files and needs no separate upload.
+
 #### Direct install auto-updates
 
 Each versioned Windows release publishes `TinyClips-x64.appinstaller` and
@@ -275,8 +281,8 @@ each build is higher than the last. The workflow publishes only when files that 
 Windows app changed since the last nightly (`scripts/nightly/detect_changes.py`); a manual run can
 set `force`. It then:
 
-1. Builds, validates (`Assert-DirectPackage.ps1`), signs, and runs WACK for x64 and ARM64, using the
-   same steps as the release workflow.
+1. Builds and validates (`Assert-DirectPackage.ps1`) the x64 and ARM64 packages, uploads their
+   App and Core portable PDBs to Sentry, then signs the packages and runs WACK.
 2. Creates the immutable `windows-nightly-<yyyyMMddHHmm>-<sha7>` release with the MSIX files and
    the commits since the last nightly. The newest 10 of these are kept.
 3. Promotes `TinyClips-Nightly-x64.appinstaller` and `TinyClips-Nightly-arm64.appinstaller` to the

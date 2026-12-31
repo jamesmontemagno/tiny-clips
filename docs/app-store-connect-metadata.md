@@ -107,13 +107,23 @@ Expected result: low age rating suitable for general productivity/developer util
 
 ## Privacy / App Privacy (Nutrition Labels)
 
-Fill based on current app behavior:
+Tiny Clips sends diagnostic reports to Sentry by default. Users can turn them off in
+**Settings → About → Privacy → Send diagnostic reports**. Reports include crash stack
+traces, error types and codes, recording and Studio export failure stages, app and OS
+versions, and sampled startup times. They do not include capture content, full file
+paths, account or device identifiers, stored IP addresses, or IP-derived location.
 
-- **Data Collection:** Typically `No` (if you do not collect personal data)
-- **Tracking:** `No`
-- **Diagnostics:** `No` unless you add analytics/crash reporting
+For Sentry reporting, use the [Apple App Privacy definitions](https://developer.apple.com/app-store/app-privacy-details/):
 
-If this changes, update App Privacy answers before submission.
+- **Data Collection:** `Yes`
+- **Diagnostics:** `Crash Data`, `Performance Data`, and `Other Diagnostic Data`
+- **Purpose:** `App Functionality` (diagnose crashes and improve reliability and performance)
+- **Linked to the user:** `No`
+- **Used for tracking:** `No`
+
+The current public policy says no crash reports are sent. Before submitting a build
+with Sentry, update it and verify that the App Privacy answers match the shipping
+build, including third-party collection.
 
 ## Entitlements & Capability Notes (MAS)
 

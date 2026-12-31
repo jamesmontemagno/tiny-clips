@@ -3157,6 +3157,9 @@ CLI / MCP</value>
   <data name="ExtraPrefDeleteWarning" xml:space="preserve">
     <value>将删除“{0}”及其录制内容。此操作无法撤销。</value>
   </data>
+  <data name="ExtraPrefDiagnosticsError.Message" xml:space="preserve">
+    <value>无法保存诊断报告设置。请重试。</value>
+  </data>
   <data name="ExtraPrefDirectDetail.Text" xml:space="preserve">
     <value>正式版 MSIX 安装会在后台及 Tiny Clips 重启时自动接收已签名的更新。也可使用 winget 更新。</value>
   </data>
@@ -3642,6 +3645,12 @@ CLI / MCP</value>
   </data>
   <data name="ExtraPrefStorageWarning.Text" xml:space="preserve">
     <value>项目随应用存储。卸载 Tiny Clips 或在 Windows 设置中重置它会删除所有项目，包括草稿。要保留项目，请先在编辑器中使用“保存项目”将其保存为文件夹。</value>
+  </data>
+  <data name="ExtraPrefSendDiagnostics.Description" xml:space="preserve">
+    <value>Sentry 会收到错误类型和代码、堆栈跟踪、录制或 Studio 导出失败的步骤、应用和操作系统版本，以及抽样的 Tiny Clips 可供使用前的耗时。报告不包含 IP 地址、账户或设备 ID、错误消息或捕获内容。Sentry 在接收报告时可以看到连接的 IP 地址，但已配置为不在事件中存储该地址。</value>
+  </data>
+  <data name="ExtraPrefSendDiagnostics.Header" xml:space="preserve">
+    <value>发送诊断报告</value>
   </data>
   <data name="ExtraPrefStoreUpdates.Description" xml:space="preserve">
     <value>更新会通过 Microsoft Store 自动安装。</value>

@@ -17,6 +17,16 @@ public sealed class SettingsSearchTests
         new SettingsSearchIndex(Sections.SelectMany(section =>
             SettingsXamlIndexer.Index(ReadMarkup($"{section.Key}SettingsSection"), section.Key, section.Title, AppText.FindProperty))));
 
+    [Fact]
+    public void Search_FindsDiagnosticReportingUnderAbout()
+    {
+        var result = RealIndex.Value.Search("send diagnostic reports")[0];
+
+        Assert.False(result.IsClosestMatch);
+        Assert.Equal("About", result.Entry.SectionKey);
+        Assert.Equal("ExtraPrefSendDiagnostics", result.Entry.TargetName);
+    }
+
     [Theory]
     [InlineData("Sprache", "sprache")]
     [InlineData("表示言語", "言語")]

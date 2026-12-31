@@ -117,6 +117,8 @@ jobs:
 
       - name: Build Store upload package
         shell: pwsh
+        env:
+          TinyClipsSentryDsn: ${{ secrets.SENTRY_DSN_WINDOWS }}
         run: |
           $packageDir = Join-Path (Resolve-Path ".") "artifacts/store/"
           New-Item -ItemType Directory -Force -Path $packageDir | Out-Null
@@ -162,8 +164,17 @@ jobs:
             throw "The Store build did not produce an .msixupload package."
           }
 
-          .\windows\packaging\Assert-StoreUpload.ps1 -UploadPath $upload.FullName
+          .\windows\packaging\Assert-StoreUpload.ps1 -UploadPath $upload.FullName `
+            -SymbolsPath (Join-Path $env:RUNNER_TEMP 'tinyclips-sentry-symbols')
           Copy-Item $upload.FullName "artifacts/store/TinyClips-$env:PACKAGE_VERSION.msixupload" -Force
+
+      - name: Upload Sentry PDBs
+        shell: pwsh
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          ./windows/packaging/Upload-SentrySymbols.ps1 -Project $env:APP_PROJECT `
+            -SymbolsPath (Join-Path $env:RUNNER_TEMP 'tinyclips-sentry-symbols')
 
       - name: Upload Store package
         uses: actions/upload-artifact@v7
