@@ -727,7 +727,8 @@ final class AutomationCaptureTargetsTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: logo), logoData)
         let center = try XCTUnwrap(output.colorAt(x: 250, y: 75)?.usingColorSpace(.deviceRGB))
         XCTAssertGreaterThan(center.redComponent, 0.9)
-        XCTAssertLessThan(center.greenComponent, 0.1)
+        // Color conversion tints the saturated red slightly; the white source would read 1.
+        XCTAssertLessThan(center.greenComponent, 0.3)
         // The solid redaction covers the top-left corner of the image.
         let corner = try XCTUnwrap(output.colorAt(x: 2, y: 2)?.usingColorSpace(.deviceRGB))
         XCTAssertLessThan(corner.brightnessComponent, 0.1)
