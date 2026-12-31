@@ -229,7 +229,7 @@ struct ScreenshotEditorScene: Scene {
             ScreenshotEditorSceneRoot(sessionID: sessionID)
                 .environmentObject(captureManager)
         }
-        .defaultSize(width: 1040, height: 720)
+        .defaultSize(width: 1040, height: 780)
         .commands {
             AppWindowCommands()
             ScreenshotEditorMenuCommands()

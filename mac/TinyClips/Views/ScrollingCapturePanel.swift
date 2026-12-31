@@ -27,6 +27,7 @@ final class ScrollingCapturePanel: CaptureBarPanel {
             defer: false
         )
         isReleasedWhenClosed = false
+        hidesOnDeactivate = false
         level = .floating
         isOpaque = false
         backgroundColor = .clear
@@ -50,7 +51,6 @@ final class ScrollingCapturePanel: CaptureBarPanel {
     func show(at position: FloatingPanelPosition? = nil) {
         place(at: position)
         makeKeyAndOrderFront(nil)
-        NSApp.activate()
         installMonitors()
     }
 

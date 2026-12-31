@@ -25,6 +25,7 @@ class CountdownWindow: NSPanel {
             defer: false
         )
         self.isReleasedWhenClosed = false
+        self.hidesOnDeactivate = false
         self.level = .floating
         self.isOpaque = false
         self.backgroundColor = .clear
@@ -50,7 +51,6 @@ class CountdownWindow: NSPanel {
         }
         alphaValue = 0
         makeKeyAndOrderFront(nil)
-        NSApp.activate()
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.18
             animator().alphaValue = 1

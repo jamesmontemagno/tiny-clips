@@ -221,11 +221,12 @@ private class WindowSelectorController {
             // displays uncovered, making their windows impossible to hover or click.
             let window = WindowOverlayWindow(
                 contentRect: NSRect(origin: .zero, size: screen.frame.size),
-                styleMask: .borderless,
+                styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false,
                 screen: screen
             )
+            window.hidesOnDeactivate = false
             window.level = .screenSaver
             window.isOpaque = false
             window.backgroundColor = .clear
@@ -256,7 +257,7 @@ private class WindowSelectorController {
                 self?.finish(with: nil)
             }
             window.contentView = view
-            window.makeKeyAndOrderFront(nil)
+            window.orderFrontRegardless()
             window.makeFirstResponder(view)
             overlayWindows.append((window: window, screen: screen))
         }
@@ -274,13 +275,13 @@ private class WindowSelectorController {
             }
         }
 
-        NSApp.activate()
         overlayWindows.first?.window.makeKey()
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             guard let self, !self.isFinished else { return }
-            NSApp.activate()
-            self.overlayWindows.first?.window.makeKeyAndOrderFront(nil)
+            if let window = self.overlayWindows.first?.window, !window.isKeyWindow {
+                window.makeKey()
+            }
             AccessibilityAnnouncementService.shared.announce(
                 self.scWindows.isEmpty
                     ? L10n.text("PickerNoWindows")
@@ -695,9 +696,8 @@ private class WindowSelectionView: NSView {
 
 // MARK: - Overlay Window
 
-private class WindowOverlayWindow: NSWindow {
+private class WindowOverlayWindow: NSPanel {
     override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { true }
 }
 
 // MARK: - Picker Cursor

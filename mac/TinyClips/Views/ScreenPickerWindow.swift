@@ -24,6 +24,7 @@ class ScreenPickerWindow: NSPanel {
         )
         self.onComplete = onComplete
         self.isReleasedWhenClosed = false
+        self.hidesOnDeactivate = false
         self.level = .floating
         self.isOpaque = false
         self.backgroundColor = .clear
@@ -73,7 +74,6 @@ class ScreenPickerWindow: NSPanel {
             setFrameOrigin(NSPoint(x: x, y: y))
         }
         makeKeyAndOrderFront(nil)
-        NSApp.activate()
 
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }

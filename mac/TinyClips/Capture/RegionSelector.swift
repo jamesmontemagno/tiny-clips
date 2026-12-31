@@ -1122,11 +1122,12 @@ private class RegionSelectorController {
         for screen in screens {
             let window = RegionOverlayWindow(
                 contentRect: NSRect(origin: .zero, size: screen.frame.size),
-                styleMask: .borderless,
+                styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false,
                 screen: screen
             )
+            window.hidesOnDeactivate = false
             window.level = .screenSaver
             window.isOpaque = false
             window.backgroundColor = .clear
@@ -1234,7 +1235,7 @@ private class RegionSelectorController {
                       !view.isDragging, !view.keyboardSelectionActive else { return }
                 self.stopSampler()
             }
-            window.makeKeyAndOrderFront(nil)
+            window.orderFrontRegardless()
             window.makeFirstResponder(view)
             windows.append(window)
         }
@@ -1302,7 +1303,6 @@ private class RegionSelectorController {
             }
         })
 
-        NSApp.activate()
         if frozenFrames != nil {
             let cursor = NSEvent.mouseLocation
             (windows.first(where: { $0.screen?.frame.contains(cursor) == true }) ?? windows.first)?.makeKey()
@@ -1319,12 +1319,14 @@ private class RegionSelectorController {
         }
         restoreMagnifierPreference()
 
-        // Secondary screens may need a delayed activation to properly receive focus
+        // Secondary screens may need a delayed key-window request.
         if targetScreen != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-                NSApp.activate()
-                self?.windows.first?.makeKeyAndOrderFront(nil)
-                self?.restoreMagnifierPreference()
+                guard let self, !self.didFinish else { return }
+                if let window = self.windows.first, !window.isKeyWindow {
+                    window.makeKey()
+                }
+                self.restoreMagnifierPreference()
             }
         }
     }
@@ -3124,8 +3126,7 @@ private class RegionSelectionView: NSView {
 
 /// Borderless windows return false for canBecomeKey by default,
 /// which prevents mouse event delivery on secondary screens.
-private class RegionOverlayWindow: NSWindow {
+private class RegionOverlayWindow: NSPanel {
     weak var selectionView: RegionSelectionView?
     override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { true }
 }
