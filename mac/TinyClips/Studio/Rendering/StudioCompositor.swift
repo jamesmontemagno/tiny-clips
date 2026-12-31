@@ -17,6 +17,14 @@ struct StudioOverlayVideoTrack: Sendable {
     let range: CMTimeRange
 }
 
+/// A screen card or a camera as drawn, in top-left canvas pixels, which a spotlight that leaves
+/// the background alone tints (section 6.10).
+struct StudioSpotlightRegion {
+    var rect: StudioRect
+    var radius: Double
+    var shape: StudioCameraShape
+}
+
 /// One independently styled source piece. Its clock does not restart when a join
 /// or a piece boundary in the other clip divides the AVFoundation instruction.
 struct StudioVideoLayer: Sendable {
@@ -348,6 +356,12 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             extent: outputExtent
         )
 
+        // Where a spotlight that leaves the background alone tints: the screen card and the
+        // camera as they are drawn, with their own corners and shapes.
+        var spotlightRegions: [StudioSpotlightRegion] = []
+        // The camera's border, which stays above a spotlight that tints only the media.
+        var spotlightExclusion: CIImage?
+
         // A layer is drawn when the frame has it: the layout is not asked, because while a scene
         // is being entered the frame can have a layer its layout does not (section 6.9). A layer
         // that is fading is put together by itself, on nothing, and then laid on the frame as
@@ -359,6 +373,7 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             var alignedScreen = screen
             alignedScreen.rect = pixelAligned(screen.rect)
             let screenShape: StudioCameraShape = screen.cornerRadius > 0 ? .roundedRectangle : .rectangle
+            spotlightRegions.append(StudioSpotlightRegion(rect: alignedScreen.rect, radius: screen.cornerRadius, shape: screenShape))
             let whole = screen.opacity >= 1
             var layer = whole ? output : clearImage(extent: outputExtent)
             layer = drawShadow(
@@ -434,6 +449,7 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
            let cameraTrackID = video.cameraTrackID,
            let cameraBuffer = request.sourceFrame(byTrackID: cameraTrackID) {
             let cameraRect = pixelAligned(camera.rect)
+            spotlightRegions.append(StudioSpotlightRegion(rect: cameraRect, radius: camera.cornerRadius, shape: camera.shape))
             let whole = camera.opacity >= 1
             var layer = whole ? output : clearImage(extent: outputExtent)
 
@@ -481,15 +497,17 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
                 isSeeThrough: showsPeopleOnly
             )
             if camera.borderWidth > 0, !showsPeopleOnly {
-                layer = drawBorder(
+                let border = drawBorder(
                     in: cameraRect,
                     radius: camera.cornerRadius,
                     shape: camera.shape,
                     width: camera.borderWidth,
                     color: snapshot.project.camera.borderColor,
-                    over: layer,
+                    over: clearImage(extent: outputExtent),
                     renderSize: renderSize
                 )
+                spotlightExclusion = border
+                layer = border.composited(over: layer)
             }
             output = whole ? layer : faded(layer, opacity: camera.opacity).composited(over: output)
         }
@@ -502,9 +520,16 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             canvasHeight: Double(renderSize.height),
             unfadedIndex: unfadedAnnotationIndex(in: snapshot.project, video: video, instruction: instruction)
         )
+        // Section 6.10: the spotlight tints the picture before the lenses, which still read the
+        // picture as it was without the tint.
+        let lensSource = output
+        if let spotlight = annotations.first(where: { $0.kind == StudioAnnotationKind.spotlight }) {
+            output = drawSpotlight(spotlight, regions: spotlightRegions, excluding: spotlightExclusion,
+                                   over: output, renderSize: renderSize)
+        }
         if annotations.contains(where: { $0.kind == StudioAnnotationKind.magnify && $0.opacity > 0 }) {
             usesLens = true
-            output = try drawLenses(annotations, over: output, renderSize: renderSize)
+            output = try drawLenses(annotations, over: output, source: lensSource, renderSize: renderSize)
         }
         var videoFrames: [Int: CIImage] = [:]
         for annotation in annotations where annotation.kind == StudioAnnotationKind.video {
@@ -887,9 +912,11 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
 
     /// All lenses read the same picture, before any annotations. Mask even partially covered
     /// texels at rotated edges before the processor interpolates them or separates RGB channels.
-    func drawLenses(_ annotations: [StudioResolvedAnnotation], over image: CIImage, renderSize: CGSize) throws -> CIImage {
+    /// `source` is the picture the lenses read when it is not `image`, as under a spotlight's tint.
+    func drawLenses(_ annotations: [StudioResolvedAnnotation], over image: CIImage, source picture: CIImage? = nil,
+                    renderSize: CGSize) throws -> CIImage {
         let canvas = CGRect(origin: .zero, size: renderSize)
-        var source = image
+        var source = picture ?? image
         for area in annotations where area.kind == StudioAnnotationKind.redact {
             let rect = StudioRenderGeometry.ciRect(forTopLeftRect: area.rect, renderSize: renderSize)
             source = CIImage(color: .black).cropped(to: rect.insetBy(dx: -2, dy: -2))
@@ -905,6 +932,50 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         return output
     }
 
+    /// Section 6.10: a spotlight tints everything outside its opening, at its tint opacity times
+    /// its fade. Leaving the background alone, it tints only `regions`, the screen card and the
+    /// camera as drawn, once where they overlap. Pixels covered by `excluded`, the camera's
+    /// border, are left out so the border stays above the tint.
+    func drawSpotlight(
+        _ spotlight: StudioResolvedAnnotation,
+        regions: [StudioSpotlightRegion],
+        excluding excluded: CIImage? = nil,
+        over image: CIImage,
+        renderSize: CGSize
+    ) -> CIImage {
+        let canvas = CGRect(origin: .zero, size: renderSize)
+        let strength = StudioCanvasMath.clamped(spotlight.spotlightOpacity, 0, 1) * StudioCanvasMath.clamped(spotlight.opacity, 0, 1)
+        guard strength > 0, spotlight.rect.width > 0, spotlight.rect.height > 0 else { return image }
+        let solid = CIImage(color: CIColor(cgColor: Self.annotationColor(spotlight.spotlightColor))).cropped(to: canvas)
+        var tint = faded(solid, opacity: strength)
+        if !spotlight.spotlightIncludeBackground {
+            guard !regions.isEmpty else { return image }
+            var coverage = clearImage(extent: canvas)
+            for region in regions {
+                let mask = translatedMask(for: region.rect, radius: region.radius, shape: region.shape, renderSize: renderSize)
+                    ?? CIImage(color: .white).cropped(to: StudioRenderGeometry.ciRect(forTopLeftRect: region.rect, renderSize: renderSize))
+                coverage = mask.composited(over: coverage)
+            }
+            if let excluded {
+                coverage = coverage.applyingFilter("CISourceOutCompositing", parameters: [
+                    kCIInputBackgroundImageKey: excluded.cropped(to: canvas),
+                ])
+            }
+            tint = tint.applyingFilter("CIBlendWithAlphaMask", parameters: [
+                kCIInputBackgroundImageKey: clearImage(extent: canvas),
+                kCIInputMaskImageKey: coverage,
+            ])
+        }
+        let openingShape: StudioCameraShape = spotlight.spotlightShape == .ellipse ? .circle : .rectangle
+        let opening = translatedMask(for: spotlight.rect, radius: 0, shape: openingShape, renderSize: renderSize)
+            ?? CIImage(color: .white).cropped(to: StudioRenderGeometry.ciRect(forTopLeftRect: spotlight.rect, renderSize: renderSize))
+        tint = clearImage(extent: canvas).applyingFilter("CIBlendWithAlphaMask", parameters: [
+            kCIInputBackgroundImageKey: tint,
+            kCIInputMaskImageKey: opening.composited(over: clearImage(extent: canvas)),
+        ])
+        return tint.cropped(to: canvas).composited(over: image)
+    }
+
     /// Section 6.10 of the project format: above the lenses and under the badge, last on top.
     func drawAnnotations(
         _ annotations: [StudioResolvedAnnotation],
@@ -915,7 +986,7 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         renderSize: CGSize
     ) -> CIImage {
         var output = image
-        for annotation in annotations where annotation.kind != StudioAnnotationKind.magnify {
+        for annotation in annotations where annotation.kind != StudioAnnotationKind.magnify && annotation.kind != StudioAnnotationKind.spotlight {
             // A blur or a pixelate redaction hides what is drawn under it so far.
             if annotation.kind == StudioAnnotationKind.redact, annotation.redactStyle != .solid {
                 output = redacted(output, annotation, renderSize: renderSize)

@@ -50,6 +50,7 @@ public sealed partial class StudioAnnotationBlock : StudioRangeBlock
             StudioAnnotationKinds.Redact => StudioGlyphs.AddRedaction,
             StudioAnnotationKinds.Emoji => StudioGlyphs.AddEmoji,
             StudioAnnotationKinds.Magnify => StudioGlyphs.AddMagnify,
+            StudioAnnotationKinds.Spotlight => StudioGlyphs.AddSpotlight,
             StudioAnnotationKinds.Image => "\uE91B",
             StudioAnnotationKinds.Video => StudioGlyphs.AddVideo,
             { } kind when StudioAnnotationKinds.IsShape(kind) => StudioGlyphs.AddShape,

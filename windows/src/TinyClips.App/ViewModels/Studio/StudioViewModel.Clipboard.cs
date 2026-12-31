@@ -142,6 +142,10 @@ public sealed partial class StudioViewModel
                     ? "Annotation pasted."
                     : "Annotation pasted. It is not drawn at this playhead; check its attachment and visibility.");
             }
+            else if (result.RefusedSpotlightOverlap)
+            {
+                SetAnnotationClipboardStatus(AppText.Get("StudioSpotlightOverlap"), isError: true);
+            }
             else
             {
                 SetAnnotationClipboardStatus("There is no room for an annotation here.", isError: true);

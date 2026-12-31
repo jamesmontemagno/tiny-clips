@@ -195,6 +195,7 @@
                         <ComboBoxItem x:Uid="ShotPrefToolEmoji" />
                         <ComboBoxItem x:Uid="ShotPrefToolPointer" />
                         <ComboBoxItem x:Uid="ShotPrefToolMagnify" />
+                        <ComboBoxItem x:Uid="ShotPrefToolSpotlight" />
                         <ComboBoxItem x:Uid="ShotPrefToolRedact" />
                     </ComboBox>
                 </controls:SettingsCard>

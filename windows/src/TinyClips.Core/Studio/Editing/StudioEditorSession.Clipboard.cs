@@ -92,7 +92,7 @@ public sealed partial class StudioEditorSession
         // Feedback must describe the committed editor, never just the mutation callback's result.
         if (!result.Changed)
         {
-            return new(false, null);
+            return new(false, null, result.RefusedSpotlightOverlap);
         }
         return result.Index is { } place && pastedId is not null
             && Model?.Project.Overlays.Annotations.ElementAtOrDefault(place)?.Id == pastedId

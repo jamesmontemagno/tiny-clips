@@ -2665,6 +2665,54 @@ No se graba</value>
   <data name="EditorMagnify" xml:space="preserve">
     <value>Ampliar</value>
   </data>
+  <data name="EditorSpotlight" xml:space="preserve">
+    <value>Foco</value>
+  </data>
+  <data name="EditorSpotlightRail.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Foco: oscurece todo fuera de un área</value>
+  </data>
+  <data name="EditorSpotlightHint" xml:space="preserve">
+    <value>Arrastra para elegir el área que se mantiene iluminada. Todo lo demás se oscurece. Mantén pulsada Mayús para obtener un cuadrado o un círculo.</value>
+  </data>
+  <data name="EditorSpotlightAdjust" xml:space="preserve">
+    <value>Arrastra la abertura para moverla o tira de un controlador de esquina para cambiar su tamaño. Las teclas de dirección la desplazan.</value>
+  </data>
+  <data name="EditorSpotlightOnlyOne" xml:space="preserve">
+    <value>Una captura solo puede tener un foco. Ajusta el foco seleccionado.</value>
+  </data>
+  <data name="EditorSpotlightDescription" xml:space="preserve">
+    <value>Abertura del foco en {0:0}, {1:0}. {2:0} por {3:0} píxeles.</value>
+  </data>
+  <data name="EditorSpotlightShapeText.Text" xml:space="preserve">
+    <value>Forma</value>
+  </data>
+  <data name="EditorSpotlightShapeName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Forma del foco</value>
+  </data>
+  <data name="EditorSpotlightRectangleContent.Content" xml:space="preserve">
+    <value>Rectángulo</value>
+  </data>
+  <data name="EditorSpotlightEllipseContent.Content" xml:space="preserve">
+    <value>Elipse</value>
+  </data>
+  <data name="EditorSpotlightTintText.Text" xml:space="preserve">
+    <value>Tinte</value>
+  </data>
+  <data name="EditorSpotlightTintName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Tinte del foco</value>
+  </data>
+  <data name="EditorSpotlightOpacityName.Header" xml:space="preserve">
+    <value>Opacidad</value>
+  </data>
+  <data name="EditorSpotlightOpacityName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Opacidad del foco</value>
+  </data>
+  <data name="EditorSpotlightIncludeBackgroundName.Header" xml:space="preserve">
+    <value>Incluir fondo</value>
+  </data>
+  <data name="EditorSpotlightIncludeBackgroundName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Incluir fondo</value>
+  </data>
   <data name="EditorManageButton.Content" xml:space="preserve">
     <value>Administrar estilos…</value>
   </data>
@@ -11440,6 +11488,9 @@ Ajusta la velocidad para leer con comodidad.</value>
   <data name="ShotPrefToolRedact.Content" xml:space="preserve">
     <value>Ocultar datos</value>
   </data>
+  <data name="ShotPrefToolSpotlight.Content" xml:space="preserve">
+    <value>Foco</value>
+  </data>
   <data name="ShotPrefToolText.Content" xml:space="preserve">
     <value>Texto</value>
   </data>
@@ -13422,6 +13473,54 @@ Ajusta la velocidad para leer con comodidad.</value>
   </data>
   <data name="StudioSpeechWithoutCaptions" xml:space="preserve">
     <value>Exportar sin subtítulos</value>
+  </data>
+  <data name="StudioSpotlight" xml:space="preserve">
+    <value>Foco</value>
+  </data>
+  <data name="StudioSpotlightAddButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Añadir foco</value>
+  </data>
+  <data name="StudioSpotlightAddButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Oscurece todo menos un área en el cabezal de reproducción</value>
+  </data>
+  <data name="StudioSpotlightIncludeBackgroundToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Incluir fondo</value>
+  </data>
+  <data name="StudioSpotlightIncludeBackgroundToggle.Header" xml:space="preserve">
+    <value>Incluir fondo</value>
+  </data>
+  <data name="StudioSpotlightIncludeBackgroundToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Oscurece también el fondo alrededor de la grabación. Desactívalo para oscurecer solo la pantalla y la cámara.</value>
+  </data>
+  <data name="StudioSpotlightLabel.Text" xml:space="preserve">
+    <value>Foco</value>
+  </data>
+  <data name="StudioSpotlightOpacitySlider.AccessibleName" xml:space="preserve">
+    <value>Opacidad del foco</value>
+  </data>
+  <data name="StudioSpotlightOpacitySlider.Title" xml:space="preserve">
+    <value>Opacidad</value>
+  </data>
+  <data name="StudioSpotlightOverlap" xml:space="preserve">
+    <value>Los focos no pueden superponerse en el tiempo. Mueve o acorta primero el otro foco.</value>
+  </data>
+  <data name="StudioSpotlightShapeChoice.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Forma del foco</value>
+  </data>
+  <data name="StudioSpotlightShapeEllipse.Content" xml:space="preserve">
+    <value>Elipse</value>
+  </data>
+  <data name="StudioSpotlightShapeLabel.Text" xml:space="preserve">
+    <value>Forma</value>
+  </data>
+  <data name="StudioSpotlightShapeRectangle.Content" xml:space="preserve">
+    <value>Rectángulo</value>
+  </data>
+  <data name="StudioSpotlightTintLabel.Text" xml:space="preserve">
+    <value>Tinte</value>
+  </data>
+  <data name="StudioSpotlightTintPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Color del tinte del foco</value>
   </data>
   <data name="StudioSquare.Text" xml:space="preserve">
     <value>Cuadrado</value>

@@ -195,7 +195,7 @@ public sealed class StudioInspectorPanelTests
             .ToDictionary(property => property.Name, property => (string)property.GetValue(null)!);
 
         // Named button glyphs follow the rail's glyphs.
-        Assert.Equal(36, named.Count);
+        Assert.Equal(37, named.Count);
         Assert.Equal(EveryPanel.Select(StudioInspectorPanels.GetGlyph), StudioGlyphs.All.Take(EveryPanel.Length));
         Assert.Equal(named.Values.Order(StringComparer.Ordinal), StudioGlyphs.All.Skip(EveryPanel.Length).Order(StringComparer.Ordinal));
 

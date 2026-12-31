@@ -1732,7 +1732,18 @@ final class AutomationCommandRouter {
 
     static func validateAnnotationLenses(in patch: [String: Any]) throws {
         guard let overlays = patch["overlays"] as? [String: Any], let items = overlays["annotations"] as? [Any] else { return }
+        var spotlights: [(start: Double, end: Double)] = []
         for case let item as [String: Any] in items {
+            try validateSpotlight(item)
+            if (item["kind"] as? String) == StudioAnnotationKind.spotlight {
+                let start = AutomationValue.double(item["start"]) ?? 0
+                let end = AutomationValue.double(item["end"]) ?? 0
+                // Section 6.10: two spotlights of a clip never show at the same time.
+                if spotlights.contains(where: { start < $0.end && $0.start < end }) {
+                    throw AutomationError(.invalidParams, "Spotlights cannot overlap in time; only one spotlight can show at once.")
+                }
+                spotlights.append((start, end))
+            }
             try validateAnnotationShape(item)
             guard item["zoom"] != nil || item["diameter"] != nil || item["glassOptics"] != nil else { continue }
             let kind = item["kind"] as? String ?? StudioAnnotationKind.arrow
@@ -1753,6 +1764,36 @@ final class AutomationCommandRouter {
             if let value = item["glassOptics"], AutomationValue.bool(value) == nil {
                 throw AutomationError(.invalidParams, "glassOptics must be true or false.")
             }
+        }
+    }
+
+    /// A spotlight's opening is a rectangle or an ellipse, its tint `#RRGGBB`, how strongly it tints
+    /// a number from 0 to 1, and whether it covers the background true or false. Only a spotlight uses them.
+    private static func validateSpotlight(_ item: [String: Any]) throws {
+        let keys = ["spotlightShape", "spotlightColor", "spotlightOpacity", "spotlightIncludeBackground"]
+        let given = keys.filter { item[$0] != nil }
+        guard !given.isEmpty else { return }
+        let kind = item["kind"] as? String ?? StudioAnnotationKind.arrow
+        if StudioAnnotationKind.isKnown(kind), kind != StudioAnnotationKind.spotlight {
+            throw AutomationError(.invalidParams, "\(given[0]) is only used by spotlight.")
+        }
+        if let value = item["spotlightShape"] {
+            guard let name = value as? String, StudioSpotlightShape(rawValue: name) != nil else {
+                throw AutomationError(.invalidParams, "spotlightShape must be rectangle or ellipse.")
+            }
+        }
+        if let value = item["spotlightColor"] {
+            guard let hex = value as? String, hex.utf8.count == 7, StudioAnnotationGeometry.customColor(hex) != nil else {
+                throw AutomationError(.invalidParams, "spotlightColor must be a #RRGGBB color.")
+            }
+        }
+        if let value = item["spotlightOpacity"] {
+            guard let opacity = AutomationValue.double(value), opacity.isFinite, (0...1).contains(opacity) else {
+                throw AutomationError(.invalidParams, "spotlightOpacity must be a number from 0 to 1.")
+            }
+        }
+        if let value = item["spotlightIncludeBackground"], AutomationValue.bool(value) == nil {
+            throw AutomationError(.invalidParams, "spotlightIncludeBackground must be true or false.")
         }
     }
 

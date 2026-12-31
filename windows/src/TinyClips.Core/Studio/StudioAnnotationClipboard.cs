@@ -19,11 +19,12 @@ public static class StudioAnnotationClipboard
         if (transfer.Annotation is not { } source || !Enum.IsDefined(source.Attach)
             || !Enum.IsDefined(source.Style) || !Enum.IsDefined(source.Size)
             || !Enum.IsDefined(source.RedactStyle) || !Enum.IsDefined(source.RedactLevel) || !Enum.IsDefined(source.PointerStyle)
-            || !Enum.IsDefined(source.CalloutShape))
+            || !Enum.IsDefined(source.CalloutShape) || !Enum.IsDefined(source.SpotlightShape))
         {
             throw Invalid("Unsupported annotation enum value.");
         }
-        var annotation = JsonSerializer.SerializeToElement(transfer.Annotation, StudioJsonContext.Default.StudioAnnotation);
+        // A spotlight's settings travel as they resolve, as a saved project has them.
+        var annotation = JsonSerializer.SerializeToElement(StudioProjectJson.NormalizeSpotlight(source), StudioJsonContext.Default.StudioAnnotation);
         ValidateAnnotation(annotation);
         if (!double.IsFinite(transfer.OutputDurationSeconds) || transfer.OutputDurationSeconds <= 0)
         {
@@ -114,6 +115,25 @@ public static class StudioAnnotationClipboard
             && (calloutShape.ValueKind != JsonValueKind.String || !(calloutShape.GetString() is "rectangle" or "oval" or "thought")))
         {
             throw Invalid("Unsupported annotation calloutShape.");
+        }
+        if (annotation.TryGetProperty("spotlightShape", out var spotlightShape)
+            && (spotlightShape.ValueKind != JsonValueKind.String || !(spotlightShape.GetString() is "rectangle" or "ellipse")))
+        {
+            throw Invalid("Unsupported annotation spotlightShape.");
+        }
+        if (annotation.TryGetProperty("spotlightColor", out var spotlightColor)
+            && (spotlightColor.ValueKind != JsonValueKind.String || StudioAnnotationGeometry.GetCustomColor(spotlightColor.GetString()) is null))
+        {
+            throw Invalid("Invalid annotation spotlightColor.");
+        }
+        if (annotation.TryGetProperty("spotlightOpacity", out _) && Number(annotation, "spotlightOpacity") is < 0 or > 1)
+        {
+            throw Invalid("Invalid annotation spotlightOpacity.");
+        }
+        if (annotation.TryGetProperty("spotlightIncludeBackground", out var includeBackground)
+            && includeBackground.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            throw Invalid("Invalid annotation spotlightIncludeBackground.");
         }
         if (Required(annotation, "shadow").ValueKind is not (JsonValueKind.True or JsonValueKind.False))
         {

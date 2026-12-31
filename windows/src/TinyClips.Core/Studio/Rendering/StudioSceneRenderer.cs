@@ -351,13 +351,35 @@ public sealed partial class StudioSceneRenderer : IDisposable
                     }
                 }
 
+                var spotlight = _annotations.FindIndex(annotation => annotation.IsSpotlight);
+                if (spotlight >= 0)
+                {
+                    if (hasLenses)
+                    {
+                        // Lenses magnify the picture as it was before the spotlight darkened it.
+                        _context.EndDraw().CheckError();
+                        began = false;
+                        _context.Target = null;
+                        PrepareLensSource(target, width, height);
+                        _context.Target = target;
+                        _context.BeginDraw();
+                        began = true;
+                    }
+
+                    var spotlightMask = new SpotlightMask(
+                        screenBrush is not null, screenRect, screen.CornerRadius,
+                        cameraBrush is not null, cameraRect, camera.CornerRadius, camera.Shape,
+                        cameraFramed ? camera.BorderWidth : 0);
+                    DrawSpotlight(_annotations[spotlight], width, height, spotlightMask);
+                }
+
                 if (hasLenses)
                 {
                     // Hand the composed picture to D3D only after all Direct2D layers are closed.
                     _context.EndDraw().CheckError();
                     began = false;
                     _context.Target = null;
-                    DrawLenses(target, request.Target, width, height);
+                    DrawLenses(target, request.Target, width, height, sourceReady: spotlight >= 0);
                     _context.Target = target;
                     _context.BeginDraw();
                     began = true;

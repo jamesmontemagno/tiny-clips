@@ -10,7 +10,7 @@ public static class ScreenshotAnnotationHitTest
         where T : ScreenshotAnnotation
     {
         if (tool is EditTool.Crop or EditTool.Background) return null;
-        if (tool is not (EditTool.Select or EditTool.Text or EditTool.Magnify or EditTool.Image))
+        if (tool is not (EditTool.Select or EditTool.Text or EditTool.Magnify or EditTool.Spotlight or EditTool.Image))
         {
             // A drawing tool can adjust its selection, never pick another item underneath.
             return selected is not null && Contains(selected, pixel, useLineOutline: true) ? selected : null;
@@ -23,24 +23,33 @@ public static class ScreenshotAnnotationHitTest
             if (mask is not null) return mask;
         }
         T? lens = null;
+        T? spotlight = null;
         for (var i = annotations.Count - 1; i >= 0; i--)
         {
             var annotation = annotations[i];
             if (tool == EditTool.Text && annotation.Tool is not (EditTool.Text or EditTool.Callout)) continue;
             if (tool == EditTool.Magnify && annotation.Tool != EditTool.Magnify) continue;
+            if (tool == EditTool.Spotlight && annotation.Tool != EditTool.Spotlight) continue;
             if (tool == EditTool.Image && annotation.Tool != EditTool.Image) continue;
             if (!Contains(annotation, pixel, useLineOutline: false)) continue;
+            // Spotlights are drawn below everything, lenses below all other annotations.
+            if (annotation.Tool == EditTool.Spotlight)
+            {
+                spotlight ??= annotation;
+                continue;
+            }
             if (annotation.Tool != EditTool.Magnify) return annotation;
-            // Lenses are drawn below all other annotations.
             lens ??= annotation;
         }
-        return lens;
+        return lens ?? spotlight;
     }
 
     private static bool Contains(ScreenshotAnnotation ann, Point pixel, bool useLineOutline)
     {
         var b = InteractionBounds(ann);
         var point = new PointD(pixel.X, pixel.Y);
+        // Only the spotlight's opening responds; the tinted area never intercepts a click.
+        if (ann.Tool == EditTool.Spotlight) return SpotlightGeometry.InOpening(pixel, b, ann.Spotlight.Sanitized().Shape);
         if (ann.Tool == EditTool.Magnify)
             return RotatableAnnotationGeometry.Distance(point, new(b.X + b.Width / 2, b.Y + b.Height / 2)) <= b.Width / 2;
         if (ann.Tool == EditTool.Callout && ann.Points.Count == 1)

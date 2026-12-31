@@ -256,6 +256,7 @@ enum EditTool: String, CaseIterable {
     case blur = "eye.slash"
     case pointer = "cursorarrow"
     case magnify = "magnifyingglass"
+    case spotlight = "flashlight.on.fill"
 
     // Callout remains an annotation and a persisted setting, but is a choice inside Text. Rectangle
     // and circle stay their own tools and settings, but are kinds chosen inside Shape.
@@ -295,6 +296,7 @@ enum EditTool: String, CaseIterable {
         case .blur: return L10n.text("EditorRedact")
         case .pointer: return L10n.text("EditorPointer")
         case .magnify: return L10n.text("EditorMagnify")
+        case .spotlight: return L10n.text("EditorSpotlight")
         }
     }
 
@@ -303,7 +305,7 @@ enum EditTool: String, CaseIterable {
     var canOverflowImage: Bool {
         switch self {
         case .rectangle, .circle, .shape, .arrow, .line, .pencil, .text, .callout, .number, .emoji, .image, .pointer, .magnify: return true
-        case .move, .background, .crop, .blur: return false
+        case .move, .background, .crop, .blur, .spotlight: return false
         }
     }
 
@@ -312,7 +314,7 @@ enum EditTool: String, CaseIterable {
     var supportsRotation: Bool {
         switch self {
         case .emoji, .image, .text, .callout, .rectangle, .circle, .shape, .pencil, .pointer: return true
-        case .move, .background, .crop, .arrow, .line, .number, .blur, .magnify: return false
+        case .move, .background, .crop, .arrow, .line, .number, .blur, .magnify, .spotlight: return false
         }
     }
 
@@ -337,6 +339,7 @@ enum EditTool: String, CaseIterable {
         case .blur: return "redact"
         case .pointer: return "pointer"
         case .magnify: return "magnify"
+        case .spotlight: return "spotlight"
         }
     }
 
@@ -363,14 +366,15 @@ enum EditTool: String, CaseIterable {
     var usesAlignment: Bool { self == .rectangle || self == .circle || self == .shape || self == .arrow || self == .line }
 
     /// Shapes whose sides Shift keeps equal, drawing or dragging a corner: a square, a circle, a
-    /// regular star. Redactions and the rest keep their free proportions.
-    var keepsSidesEqualWithShift: Bool { self == .rectangle || self == .circle || self == .shape }
+    /// regular star, or a spotlight's square or circular opening. Redactions and the rest keep their
+    /// free proportions.
+    var keepsSidesEqualWithShift: Bool { self == .rectangle || self == .circle || self == .shape || self == .spotlight }
 
     /// Arrows and lines are filled bodies (in the annotation's color, at its line width) that can
     /// carry a separate outline.
     var usesOutline: Bool { self == .arrow || self == .line }
 
-    var usesGradient: Bool { keepsSidesEqualWithShift || usesOutline }
+    var usesGradient: Bool { self == .rectangle || self == .circle || self == .shape || usesOutline }
 }
 
 /// The outlines drawn by the rectangle, circle, and shape tools. Raw values are shared with
@@ -1262,6 +1266,7 @@ struct ScreenshotAnnotation: Identifiable {
     var imagePixels: CGImage?
     var imageAppearance = ScreenshotImageAppearance()
     var lens = MagnifyLens()
+    var spotlight = SpotlightStyle()
     /// The Shape tool's outline; rectangles and circles keep their own tools.
     var shapeKind: ShapeKind = .star
     var shapeParameters = ShapeParameters()
@@ -1304,6 +1309,96 @@ struct ScreenshotAnnotation: Identifiable {
                 redactionBlurPreset = preset
             }
         }
+    }
+}
+
+enum SpotlightShape: String, CaseIterable, Identifiable {
+    case rectangle
+    case ellipse
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .rectangle: return L10n.text("EditorRectangle")
+        case .ellipse: return L10n.text("EditorEllipse")
+        }
+    }
+}
+
+/// A spotlight tints everything outside its opening. The opening is the annotation's `rect`.
+struct SpotlightStyle: Equatable {
+    static let defaultOpacity: CGFloat = 0.6
+
+    var shape: SpotlightShape = .rectangle
+    var tint: Color = .black
+    var opacity: CGFloat = SpotlightStyle.defaultOpacity
+    /// Tint the whole output canvas, padding and backdrop included, rather than only the image.
+    var includesBackground = true
+
+    var tintColor: NSColor {
+        (NSColor(tint).usingColorSpace(.sRGB) ?? .black).withAlphaComponent(min(max(opacity, 0), 1))
+    }
+}
+
+/// Spotlight geometry shared by the preview, the export, and the shared fixture tests.
+enum SpotlightGeometry {
+    static func openingContains(_ point: CGPoint, opening: CGRect, shape: SpotlightShape) -> Bool {
+        let rect = opening.standardized
+        guard rect.width > 0, rect.height > 0 else { return false }
+        switch shape {
+        case .rectangle:
+            return rect.contains(point)
+        case .ellipse:
+            let dx = (point.x - rect.midX) / (rect.width / 2)
+            let dy = (point.y - rect.midY) / (rect.height / 2)
+            return dx * dx + dy * dy <= 1
+        }
+    }
+
+    /// Whether a canvas point is tinted. `imageRect` is the visible screenshot inside the canvas;
+    /// without the background, only that area is tinted.
+    static func isDimmed(_ point: CGPoint, canvas: CGSize, imageRect: CGRect, opening: CGRect,
+                         shape: SpotlightShape, includesBackground: Bool) -> Bool {
+        guard !openingContains(point, opening: opening, shape: shape) else { return false }
+        let area = includesBackground ? CGRect(origin: .zero, size: canvas) : imageRect
+        return area.contains(point)
+    }
+
+    /// Source-over of `tint` at `opacity` on `source`, each 8-bit channel rounded half up.
+    /// Colors are `#RRGGBB`; returns nil for anything else.
+    static func blend(source: String, tint: String, opacity: Double) -> String? {
+        guard let below = channels(source), let above = channels(tint) else { return nil }
+        let alpha = opacity.isFinite ? min(max(opacity, 0), 1) : Double(SpotlightStyle.defaultOpacity)
+        var mixed: [Int] = []
+        for (lower, upper) in zip(below, above) {
+            let value: Double = Double(lower) * (1 - alpha) + Double(upper) * alpha
+            let rounded: Double = (value + 0.5 + 1e-9).rounded(.down)
+            mixed.append(min(255, Int(rounded)))
+        }
+        return String(format: "#%02X%02X%02X", mixed[0], mixed[1], mixed[2])
+    }
+
+    static func channels(_ hex: String) -> [Int]? {
+        guard hex.hasPrefix("#") else { return nil }
+        let digits = hex.dropFirst()
+        guard digits.count == 6, digits.allSatisfy(\.isHexDigit), let value = Int(digits, radix: 16) else { return nil }
+        return [(value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF]
+    }
+
+    /// The area plus the opening; filled with the even-odd rule while clipped to `area`, it tints
+    /// the area outside the opening.
+    static func dimmedPath(area: CGPath, opening: CGRect, shape: SpotlightShape) -> CGPath {
+        let path = CGMutablePath()
+        path.addPath(area)
+        let rect = opening.standardized
+        if rect.width > 0, rect.height > 0 {
+            switch shape {
+            case .rectangle: path.addRect(rect)
+            case .ellipse: path.addEllipse(in: rect)
+            }
+        }
+        return path
     }
 }
 
@@ -1523,11 +1618,13 @@ extension Array where Element == ScreenshotAnnotation {
         return layers
     }
 
-    /// Lenses sit below other markup. Stronger redactions occupy later redaction slots,
-    /// with opaque redactions on top. Preview, export, and hit-testing share this order.
+    /// The spotlight dims under everything, then lenses sit below other markup. Stronger redactions
+    /// occupy later redaction slots, with opaque redactions on top. Preview, export, and hit-testing
+    /// share this order.
     var drawOrderIndices: [Int] {
-        var order = indices.filter { self[$0].tool == .magnify }
-        order += indices.filter { self[$0].tool != .magnify && !self[$0].isOpaqueRedaction }
+        var order = indices.filter { self[$0].tool == .spotlight }
+        order += indices.filter { self[$0].tool == .magnify }
+        order += indices.filter { self[$0].tool != .magnify && self[$0].tool != .spotlight && !self[$0].isOpaqueRedaction }
         let redactionSlots = order.indices.filter { self[order[$0]].tool == .blur }
         let redactions = redactionSlots.map { order[$0] }.sorted {
             let lhs = self[$0].redactionBlurPreset.drawingPriority

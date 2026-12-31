@@ -628,6 +628,8 @@ public sealed partial class EditorInspector : UserControl
         ShowImageControls(tool);
         MagnifySection.Visibility = tool == EditTool.Magnify ? Visibility.Visible : Visibility.Collapsed;
         if (tool == EditTool.Magnify) SyncLensControls();
+        SpotlightSection.Visibility = tool == EditTool.Spotlight ? Visibility.Visible : Visibility.Collapsed;
+        if (tool == EditTool.Spotlight) SyncSpotlightControls();
         PointerPlaceAtCenterButton.Visibility = _controller.IsStyleDraft ? Visibility.Collapsed : Visibility.Visible;
         BackgroundSection.Visibility = showsBackground ? Visibility.Visible : Visibility.Collapsed;
         RotationSection.Visibility = Visibility.Collapsed;
@@ -718,6 +720,8 @@ public sealed partial class EditorInspector : UserControl
         ShowImageControls(ann.Tool);
         MagnifySection.Visibility = ann.Tool == EditTool.Magnify ? Visibility.Visible : Visibility.Collapsed;
         if (ann.Tool == EditTool.Magnify) SyncLensControls();
+        SpotlightSection.Visibility = ann.Tool == EditTool.Spotlight ? Visibility.Visible : Visibility.Collapsed;
+        if (ann.Tool == EditTool.Spotlight) SyncSpotlightControls();
         PointerPlaceAtCenterButton.Visibility = _controller.Tool == EditTool.Pointer ? Visibility.Visible : Visibility.Collapsed;
         if (isPointer)
         {
@@ -853,6 +857,39 @@ public sealed partial class EditorInspector : UserControl
     {
         if (!_inspectorInitializing)
             _controller.UpdateLens(_controller.LensForInspector with { GlassOptics = LensOpticsSwitch.IsOn });
+    }
+
+    private void SyncSpotlightControls()
+    {
+        var wasInitializing = _inspectorInitializing;
+        _inspectorInitializing = true;
+        var spotlight = _controller.SpotlightForInspector;
+        SpotlightShapeChoice.SelectedIndex = (int)spotlight.Shape;
+        SpotlightTintPicker.Color = spotlight.Color;
+        SpotlightOpacitySlider.Value = Math.Round(spotlight.Opacity * 100);
+        SpotlightBackgroundSwitch.IsOn = spotlight.IncludeBackground;
+        _inspectorInitializing = wasInitializing;
+    }
+
+    private void OnSpotlightShapeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (IsLoadingChoice(SpotlightShapeChoice)) return;
+        _controller.SetSpotlightShape(SpotlightShapeChoice.SelectedIndex == 1 ? SpotlightShape.Ellipse : SpotlightShape.Rectangle);
+    }
+
+    private void OnSpotlightTintChanged(object? sender, Color color)
+    {
+        if (!_inspectorInitializing) _controller.SetSpotlightColor(color);
+    }
+
+    private void OnSpotlightOpacityChanged(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (!_inspectorInitializing) _controller.SetSpotlightOpacity(e.NewValue / 100);
+    }
+
+    private void OnSpotlightBackgroundToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_inspectorInitializing) _controller.SetSpotlightIncludeBackground(SpotlightBackgroundSwitch.IsOn);
     }
 
     private void SyncPointerControls()

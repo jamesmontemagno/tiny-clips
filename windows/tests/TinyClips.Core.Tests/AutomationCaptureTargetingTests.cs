@@ -309,6 +309,37 @@ public sealed class AutomationCaptureTargetingTests
     }
 
     [Fact]
+    public void Annotations_MapSpotlightWithDefaultsAndOverrides()
+    {
+        var plain = Assert.Single(Parse("""[{"type":"spotlight","bounds":{"x":10,"y":20,"width":40,"height":30}}]"""));
+        Assert.Equal(EditTool.Spotlight, plain.Tool);
+        Assert.Equal(new Windows.Foundation.Rect(10, 20, 40, 30), plain.Bounds);
+        Assert.Equal(SpotlightStyle.Default, plain.Spotlight);
+
+        var styled = Assert.Single(Parse("""
+            [{"type":"spotlight","bounds":{"x":10,"y":20,"width":40,"height":30},"spotlightShape":"ellipse",
+              "spotlightColor":"#1a2B3c","spotlightOpacity":0.25,"spotlightIncludeBackground":false}]
+            """));
+        Assert.Equal(
+            new SpotlightStyle(SpotlightShape.Ellipse, Windows.UI.Color.FromArgb(255, 0x1A, 0x2B, 0x3C), 0.25, false),
+            styled.Spotlight);
+    }
+
+    [Theory]
+    [InlineData("""[{"type":"spotlight","bounds":{"x":0,"y":0,"width":10,"height":10}},{"type":"spotlight","bounds":{"x":20,"y":0,"width":10,"height":10}}]""")]
+    [InlineData("""[{"type":"spotlight","bounds":{"x":0,"y":0,"width":0,"height":10}}]""")]
+    [InlineData("""[{"type":"spotlight","bounds":{"x":0,"y":0,"width":10,"height":10},"spotlightShape":"star"}]""")]
+    [InlineData("""[{"type":"spotlight","bounds":{"x":0,"y":0,"width":10,"height":10},"spotlightColor":"black"}]""")]
+    [InlineData("""[{"type":"spotlight","bounds":{"x":0,"y":0,"width":10,"height":10},"spotlightColor":"#00000080"}]""")]
+    [InlineData("""[{"type":"spotlight","bounds":{"x":0,"y":0,"width":10,"height":10},"spotlightOpacity":1.5}]""")]
+    [InlineData("""[{"type":"spotlight","bounds":{"x":0,"y":0,"width":10,"height":10},"spotlightOpacity":null}]""")]
+    [InlineData("""[{"type":"spotlight","bounds":{"x":0,"y":0,"width":10,"height":10},"spotlightIncludeBackground":"yes"}]""")]
+    [InlineData("""[{"type":"spotlight","bounds":{"x":0,"y":0,"width":10,"height":10},"color":"#FFFFFF"}]""")]
+    [InlineData("""[{"type":"rectangle","bounds":{"x":0,"y":0,"width":10,"height":10},"spotlightOpacity":0.5}]""")]
+    public void Annotations_RejectInvalidSpotlight(string json) =>
+        AssertInvalid(() => AutomationAnnotationParser.ValidateStructure(JsonNode.Parse(json)));
+
+    [Fact]
     public void Annotations_MapPointerWithDefaultsAndOverrides()
     {
         var parsed = Parse("""

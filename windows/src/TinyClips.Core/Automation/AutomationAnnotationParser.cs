@@ -33,7 +33,11 @@ public static class AutomationAnnotationParser
         "fontSize", "redactionLevel", "redactionStyle", "emoji", "pointerStyle", "opacity", "shadow",
         "pointerWidth", "cornerRadius", "padding", "calloutShape", "zoom", "glassOptics",
         "starPoints", "starInnerRatio", "polygonSides", "style", "strokeGradient", "fillGradient",
+        "spotlightShape", "spotlightColor", "spotlightOpacity", "spotlightIncludeBackground",
     };
+
+    private static readonly string[] SpotlightKeys =
+        ["spotlightShape", "spotlightColor", "spotlightOpacity", "spotlightIncludeBackground"];
 
     private static readonly string[] RectKeys = ["x", "y", "width", "height"];
     private static readonly string[] PointKeys = ["x", "y"];
@@ -140,6 +144,11 @@ public static class AutomationAnnotationParser
             result.Add(ParseOne(array[i], $"annotations[{i}]", image, ref nextNumber));
         }
 
+        if (result.Count(a => a.Tool == EditTool.Spotlight) > 1)
+        {
+            throw Invalid("annotations can contain at most one spotlight.");
+        }
+
         return result;
     }
 
@@ -203,8 +212,9 @@ public static class AutomationAnnotationParser
             "redact" => EditTool.Redact,
             "pointer" => EditTool.Pointer,
             "magnify" => EditTool.Magnify,
+            "spotlight" => EditTool.Spotlight,
             "star" or "triangle" or "diamond" or "polygon" or "heart" or "checkmark" or "xmark" => EditTool.Shape,
-            _ => throw Invalid($"{path}.type must be one of rectangle, ellipse, star, triangle, diamond, polygon, heart, checkmark, xmark, arrow, line, pen, text, callout, number, emoji, image, redact, pointer, magnify."),
+            _ => throw Invalid($"{path}.type must be one of rectangle, ellipse, star, triangle, diamond, polygon, heart, checkmark, xmark, arrow, line, pen, text, callout, number, emoji, image, redact, pointer, magnify, spotlight."),
         };
         ShapeGeometry.TryParseSettingId(typeName, out var shapeKind);
         var isStar = tool == EditTool.Shape && shapeKind == ShapeKind.Star;
@@ -219,6 +229,8 @@ public static class AutomationAnnotationParser
             OptionalNumber(obj, "polygonSides", path, double.NegativeInfinity, double.PositiveInfinity));
         if (tool != EditTool.Magnify && (obj.ContainsKey("zoom") || obj.ContainsKey("glassOptics")))
             throw Invalid($"{path}.zoom and glassOptics are only used by magnify.");
+        if (tool != EditTool.Spotlight && SpotlightKeys.Any(obj.ContainsKey))
+            throw Invalid($"{path}.spotlightShape, spotlightColor, spotlightOpacity, and spotlightIncludeBackground are only used by spotlight.");
 
         var bounds = ParseBounds(obj["bounds"], $"{path}.bounds");
         var points = ParsePoints(obj["points"], $"{path}.points");
@@ -361,6 +373,35 @@ public static class AutomationAnnotationParser
                 RequireArea(bounds, path);
                 annotation.Redaction = level;
                 annotation.RedactStyle = style;
+                break;
+
+            case EditTool.Spotlight:
+                RequireArea(bounds, path);
+                foreach (var (key, value) in obj)
+                {
+                    if (key is not "type" and not "bounds" && !SpotlightKeys.Contains(key, StringComparer.Ordinal))
+                        throw Invalid($"{path}.{key} is not used by spotlight.");
+                    if (value is null) throw Invalid($"{path}.{key} cannot be null.");
+                }
+                var spotlightShape = SpotlightShape.Rectangle;
+                if (OptionalString(obj, "spotlightShape", path) is { } shapeName
+                    && !SpotlightStyle.TryParseShape(shapeName, out spotlightShape))
+                {
+                    throw Invalid($"{path}.spotlightShape must be rectangle or ellipse.");
+                }
+                var spotlightColor = SpotlightStyle.DefaultColor;
+                if (OptionalString(obj, "spotlightColor", path) is { } colorName
+                    && !SpotlightStyle.TryParseColor(colorName, out spotlightColor))
+                {
+                    throw Invalid($"{path}.spotlightColor must be #RRGGBB.");
+                }
+                annotation.Spotlight = new SpotlightStyle(
+                    spotlightShape,
+                    spotlightColor,
+                    OptionalNumber(obj, "spotlightOpacity", path, 0, 1) ?? SpotlightStyle.DefaultOpacity,
+                    OptionalBool(obj, "spotlightIncludeBackground", path) ?? true);
+                annotation.Color = spotlightColor;
+                annotation.Thickness = 0;
                 break;
 
             case EditTool.Line:

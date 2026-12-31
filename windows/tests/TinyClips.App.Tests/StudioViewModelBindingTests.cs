@@ -1752,7 +1752,7 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         var groups = _controls.Bindings.Where(binding => binding.Control == "StudioSegmented"
             || binding.Property is nameof(StudioViewModel.LayoutIndex) or nameof(StudioViewModel.CameraShapeIndex)
                 or nameof(StudioViewModel.BackgroundStyleIndex) or nameof(StudioViewModel.ClickStyleIndex)).ToArray();
-        Assert.Equal(16, groups.Length);
+        Assert.Equal(17, groups.Length);
 
         foreach (var group in groups)
         {
@@ -1927,6 +1927,11 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
                 nameof(StudioViewModel.AnnotationFillOpacity) => 4,
                 nameof(StudioViewModel.AnnotationPointerStyleIndex) => 5,
                 nameof(StudioViewModel.AnnotationArrowBend) => 7,
+                nameof(StudioViewModel.AnnotationSpotlightShapeIndex)
+                    or nameof(StudioViewModel.AnnotationSpotlightColor)
+                    or nameof(StudioViewModel.AnnotationSpotlightOpacity)
+                    or nameof(StudioViewModel.AnnotationSpotlightOpacityText)
+                    or nameof(StudioViewModel.AnnotationSpotlightIncludeBackground) => 8,
                 _ => 0,
             });
         }
@@ -1993,6 +1998,7 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
                 new StudioAnnotation { Id = "pointer", Kind = StudioAnnotationKinds.Pointer, Start = 2, End = 4, PointerStyle = StudioPointerStyle.Hand },
                 new StudioAnnotation { Id = "line", Kind = StudioAnnotationKinds.Line, Start = 2, End = 4 },
                 new StudioAnnotation { Id = "arrow", Kind = StudioAnnotationKinds.Arrow, Start = 2, End = 4 },
+                new StudioAnnotation { Id = "spotlight", Kind = StudioAnnotationKinds.Spotlight, Start = 0, End = 4 },
             ],
         },
     });

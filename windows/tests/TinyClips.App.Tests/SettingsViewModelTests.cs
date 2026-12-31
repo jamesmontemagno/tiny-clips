@@ -486,6 +486,12 @@ public sealed class SettingsViewModelTests
         Realize(reopenedCallout, SettingsSectionKind.Screenshot);
         Assert.Equal(9, reopenedCallout.ScreenshotEditorDefaultToolIndex);
         Assert.Equal(EditTool.Callout, fixture.Settings.ScreenshotEditorDefaultTool); // Display only; no migration write.
+
+        // An agent can store Spotlight; Settings shows it instead of falling back to Background.
+        fixture.Settings.ScreenshotEditorDefaultTool = EditTool.Spotlight;
+        var reopenedSpotlight = fixture.CreateViewModel();
+        Realize(reopenedSpotlight, SettingsSectionKind.Screenshot);
+        Assert.Equal(14, reopenedSpotlight.ScreenshotEditorDefaultToolIndex);
     }
 
     [Fact]
@@ -500,7 +506,7 @@ public sealed class SettingsViewModelTests
             "{x:Bind ViewModel.ScreenshotEditorDefaultToolIndex, Mode=TwoWay}",
             combo.Attr("SelectedIndex"));
         Assert.Equal(
-            new[] { "Move / select", "Background", "Crop", "Rectangle", "Ellipse", "Last shape used", "Arrow", "Line", "Pen", "Text", "Counter", "Emoji", "Pointer", "Magnify", "Redact" },
+            new[] { "Move / select", "Background", "Crop", "Rectangle", "Ellipse", "Last shape used", "Arrow", "Line", "Pen", "Text", "Counter", "Emoji", "Pointer", "Magnify", "Spotlight", "Redact" },
             combo.Elements().Select(item => item.Attr("Content")));
     }
 

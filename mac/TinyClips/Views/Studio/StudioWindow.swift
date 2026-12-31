@@ -593,6 +593,7 @@ enum StudioMenuCommands {
         menu.addItem(menuItem(L10n.text("ProjectUIAddRedaction"), action: "studioAddRedaction:"))
         menu.addItem(menuItem(L10n.text("ProjectUIAddEmoji"), action: "studioAddEmoji:"))
         menu.addItem(menuItem(L10n.text("ProjectUIAddLens"), action: "studioAddMagnify:"))
+        menu.addItem(menuItem(L10n.text("StudioSpotlightAdd"), action: "studioAddSpotlight:"))
         menu.addItem(menuItem(L10n.text("StudioLabelCopyAnnotation"), action: "studioCopyAnnotation:"))
         menu.addItem(menuItem(L10n.text("StudioLabelPasteAnnotation"), action: "studioPasteAnnotation:"))
         let duplicateItem = menuItem(L10n.text("ProjectUIDuplicateAnnotation"), action: "studioDuplicateAnnotation:")
@@ -826,6 +827,7 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
     @objc func studioAddRedaction(_ sender: Any?) { viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.redact) }
     @objc func studioAddEmoji(_ sender: Any?) { viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.emoji) }
     @objc func studioAddMagnify(_ sender: Any?) { viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.magnify) }
+    @objc func studioAddSpotlight(_ sender: Any?) { viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.spotlight) }
     @objc func studioDuplicateAnnotation(_ sender: Any?) { viewModel.duplicateSelectedAnnotation() }
     @objc func studioCopyAnnotation(_ sender: Any?) { viewModel.copySelectedAnnotation() }
     @objc func studioPasteAnnotation(_ sender: Any?) { viewModel.pasteAnnotation() }
@@ -959,7 +961,8 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
             #selector(studioAddEllipse(_:)),
             #selector(studioAddRedaction(_:)),
             #selector(studioAddEmoji(_:)),
-            #selector(studioAddMagnify(_:)):
+            #selector(studioAddMagnify(_:)),
+            #selector(studioAddSpotlight(_:)):
             return viewModel.canAddAnnotation
         case #selector(studioDuplicateAnnotation(_:)):
             // Not while text is being typed, which Command-D would otherwise leave for a copy.

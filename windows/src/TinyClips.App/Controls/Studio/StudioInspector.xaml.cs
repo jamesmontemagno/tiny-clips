@@ -1252,6 +1252,7 @@ public sealed partial class StudioInspector : UserControl
         StudioAnnotationKinds.Redact => AppText.Get("OverlayUIRedaction"),
         StudioAnnotationKinds.Emoji => AppText.Get("EditorEmoji"),
         StudioAnnotationKinds.Magnify => AppText.Get("EditorMagnify"),
+        StudioAnnotationKinds.Spotlight => AppText.Get("StudioSpotlight"),
         StudioAnnotationKinds.Image => AppText.Get("InspectorImageLabel.Text"),
         StudioAnnotationKinds.Video => AppText.Get("InspectorVideoLabel.Text"),
         _ => AppText.Get("MarkUIAnnotation"),
@@ -1497,6 +1498,8 @@ public sealed partial class StudioInspector : UserControl
     private void OnAnnotationTextColorChanged(object? sender, Color color) => ViewModel.SetAnnotationTextColor(color);
 
     private void OnAnnotationShapeFillColorChanged(object? sender, Color color) => ViewModel.SetAnnotationShapeFillColor(color);
+
+    private void OnAnnotationSpotlightColorChanged(object? sender, Color color) => ViewModel.SetAnnotationSpotlightColor(color);
 
     // Advanced stays as it was left, for as long as the app runs.
     private void OnAnnotationAdvancedExpanding(Expander sender, ExpanderExpandingEventArgs args) => s_isAnnotationAdvancedExpanded = true;

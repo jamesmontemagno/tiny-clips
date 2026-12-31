@@ -75,6 +75,11 @@
                             x:Name="PreviewImage"
                             Stretch="Fill" />
                     </Border>
+                    <!--  The spotlight tint, below every annotation, matching export.  -->
+                    <Path
+                        x:Name="SpotlightShade"
+                        IsHitTestVisible="False"
+                        Visibility="Collapsed" />
                 </Canvas>
                 <Canvas
                     x:Name="OverlayCanvas"

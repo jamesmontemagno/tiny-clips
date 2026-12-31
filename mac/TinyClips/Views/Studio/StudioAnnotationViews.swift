@@ -14,6 +14,7 @@ private enum AnnotationText {
         case StudioAnnotationKind.redact: return L10n.text("MarkUIRedaction")
         case StudioAnnotationKind.emoji: return L10n.text("StudioLabelEmoji")
         case StudioAnnotationKind.magnify: return L10n.text("EditorMagnify")
+        case StudioAnnotationKind.spotlight: return L10n.text("StudioSpotlight")
         case StudioAnnotationKind.image: return L10n.text("StudioLabelImage")
         case StudioAnnotationKind.video: return L10n.text("LibraryVideo")
         default: return L10n.text("MarkUIAnnotation")
@@ -423,6 +424,7 @@ struct StudioAnnotationLane: View {
         case StudioAnnotationKind.redact: return StudioSymbol.addRedaction
         case StudioAnnotationKind.emoji: return StudioSymbol.addEmoji
         case StudioAnnotationKind.magnify: return StudioSymbol.addMagnify
+        case StudioAnnotationKind.spotlight: return StudioSymbol.addSpotlight
         case StudioAnnotationKind.image: return "photo"
         case StudioAnnotationKind.video: return "film"
         default: return StudioAnnotationKind.shapeKind(kind)?.symbolName ?? StudioInspectorPanel.annotate.symbolName
@@ -617,6 +619,9 @@ struct StudioAnnotationInspectorSection: View {
             StudioAnnotationToolTile(title: L10n.text("EditorMagnify"), name: L10n.text("MarkUIAddLens"), help: L10n.text("MarkUILensHelp"), symbol: StudioSymbol.addMagnify) {
                 viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.magnify)
             }
+            StudioAnnotationToolTile(title: L10n.text("StudioSpotlight"), name: L10n.text("StudioSpotlightAdd"), help: L10n.text("StudioSpotlightHelp"), symbol: StudioSymbol.addSpotlight) {
+                viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.spotlight)
+            }
             StudioAnnotationToolTile(title: L10n.text("StudioLabelImage"), name: L10n.text("MarkUIAddImage"), help: L10n.text("MarkUIImageHelp"), symbol: "photo") {
                 viewModel.chooseAnnotationImage()
             }
@@ -713,7 +718,10 @@ struct StudioAnnotationInspectorSection: View {
         } label: {
             HStack(spacing: 8) {
                 Circle()
-                    .fill(annotation.kind == StudioAnnotationKind.magnify ? Color.clear : Self.color(colors.fill))
+                    .fill(annotation.kind == StudioAnnotationKind.magnify ? Color.clear
+                          : annotation.kind == StudioAnnotationKind.spotlight
+                          ? Self.color(StudioAnnotationGeometry.customColor(annotation.spotlightColor) ?? StudioAnnotation.defaultSpotlightColor)
+                          : Self.color(colors.fill))
                     .overlay(Circle().strokeBorder(Color.primary.opacity(0.25), lineWidth: 0.5))
                     .frame(width: 10, height: 10)
                 Image(systemName: StudioAnnotationLane.symbol(for: annotation.kind))
@@ -763,6 +771,9 @@ struct StudioAnnotationInspectorSection: View {
                 emojiAppearance(annotation)
             } else if annotation.kind == StudioAnnotationKind.magnify {
                 lensAppearance(annotation)
+            } else if annotation.kind == StudioAnnotationKind.spotlight {
+                spotlightAppearance(annotation)
+                areaSize(annotation)
             } else if annotation.kind == StudioAnnotationKind.pointer {
                 pointerAppearance(annotation)
             } else if annotation.kind == StudioAnnotationKind.line {
@@ -770,7 +781,7 @@ struct StudioAnnotationInspectorSection: View {
             } else if isKnown {
                 appearance(annotation)
             }
-            if isKnown, annotation.kind != StudioAnnotationKind.magnify {
+            if isKnown, annotation.kind != StudioAnnotationKind.magnify, annotation.kind != StudioAnnotationKind.spotlight {
                 if annotation.kind == StudioAnnotationKind.arrow {
                     slider(L10n.text("MarkUICurve"), annotation.resolvedArrowBend, -1...1, accessibilityTitle: L10n.text("MarkUIArrowCurve")) {
                         viewModel.setSelectedAnnotationArrowBend($0)
@@ -1084,6 +1095,44 @@ struct StudioAnnotationInspectorSection: View {
                                                  set: { viewModel.setSelectedAnnotationLens(glassOptics: $0) }))
                 .toggleStyle(.switch)
                 .help(L10n.text("StudioLabelBendLightAtTheRimTurnOff"))
+        }
+    }
+
+    /// A spotlight: the shape of its opening, the tint around it, how strongly it tints, and
+    /// whether the tint covers the background or only the screen and the camera.
+    private func spotlightAppearance(_ annotation: StudioAnnotation) -> some View {
+        let tint = StudioAnnotationGeometry.customColor(annotation.spotlightColor) ?? StudioAnnotation.defaultSpotlightColor
+        let opacity = annotation.spotlightOpacity.isFinite ? min(1, max(0, annotation.spotlightOpacity)) : StudioAnnotation.defaultSpotlightOpacity
+        return VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(L10n.text("StudioLabelShape")).accessibilityHidden(true)
+                Picker(L10n.text("StudioSpotlightShape"), selection: Binding(
+                    get: { annotation.spotlightShape },
+                    set: { viewModel.setSelectedSpotlightShape($0) }
+                )) {
+                    Text(L10n.text("EditorRectangle")).tag(StudioSpotlightShape.rectangle)
+                    Text(L10n.text("EditorEllipse")).tag(StudioSpotlightShape.ellipse)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .accessibilityLabel(L10n.text("StudioSpotlightShape"))
+            }
+            SwatchColorPicker(
+                label: L10n.text("StudioSpotlightTint"),
+                color: Binding(get: { Self.color(tint) }, set: { viewModel.setSelectedSpotlightColor($0) }),
+                supportsOpacity: false,
+                colorName: Self.styleName(tint),
+                onClosed: { viewModel.endAnnotationColorChoice() }
+            )
+            slider(L10n.text("StudioLabelOpacity"), opacity, 0...1, accessibilityTitle: L10n.text("StudioSpotlightOpacity")) {
+                viewModel.setSelectedSpotlightOpacity($0)
+            }
+            Toggle(L10n.text("StudioSpotlightIncludeBackground"), isOn: Binding(
+                get: { annotation.spotlightIncludeBackground },
+                set: { viewModel.setSelectedSpotlightIncludeBackground($0) }
+            ))
+            .toggleStyle(.switch)
+            .help(L10n.text("StudioSpotlightIncludeBackgroundHelp"))
         }
     }
 
@@ -1841,11 +1890,14 @@ struct StudioAnnotationPreviewLayer: View {
         corner(handle, part: .bottomRight, at: handle.rotated(StudioAnnotationPoint(x: rect.maxX, y: rect.maxY)))
         let top = handle.rotated(StudioAnnotationPoint(x: rect.x + rect.width / 2, y: rect.y))
         let rotate = handle.rotated(StudioAnnotationPoint(x: rect.x + rect.width / 2, y: rect.y - 28 * geometry.canvasPixelsPerViewPoint))
-        Path { path in
-            path.move(to: view(top))
-            path.addLine(to: view(rotate))
-        }.stroke(Color.accentColor, lineWidth: 1.5).allowsHitTesting(false)
-        dot(handle, part: .rotate, at: rotate)
+        // A spotlight is never turned, so it has no grip to turn it with.
+        if handle.kind != StudioAnnotationKind.spotlight {
+            Path { path in
+                path.move(to: view(top))
+                path.addLine(to: view(rotate))
+            }.stroke(Color.accentColor, lineWidth: 1.5).allowsHitTesting(false)
+            dot(handle, part: .rotate, at: rotate)
+        }
         if handle.kind != StudioAnnotationKind.text, handle.kind != StudioAnnotationKind.emoji, handle.kind != StudioAnnotationKind.pointer, handle.area == nil {
             dot(handle, part: .tip, at: handle.tip)
         }

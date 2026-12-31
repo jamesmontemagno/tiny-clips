@@ -215,7 +215,7 @@ private struct ScreenshotStyleWorkspace: View {
 
     private func toolPicker(wide: Bool) -> some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: wide ? 4 : 6), spacing: 4) {
-            ForEach(EditTool.toolbarTools.filter { $0 != .move && $0 != .crop }, id: \.self) { tool in
+            ForEach(EditTool.toolbarTools.filter { $0 != .move && $0 != .crop && $0 != .spotlight }, id: \.self) { tool in
                 let selected = inspector.selectedTool.toolbarTool == tool
                 Button {
                     if tool == .shape { inspector.selectShapeTool() }

@@ -534,7 +534,7 @@ final class CaptureSettingsTests: XCTestCase {
         // Windows and Agent Control use the same names.
         XCTAssertNil(EditTool(settingID: "image"))
         XCTAssertEqual(EditTool.persistedTools.map(\.settingID), [
-            "move", "background", "crop", "rectangle", "ellipse", "shape", "arrow", "line", "pen", "text", "callout", "number", "emoji", "redact", "pointer", "magnify"
+            "move", "background", "crop", "rectangle", "ellipse", "shape", "arrow", "line", "pen", "text", "callout", "number", "emoji", "redact", "pointer", "magnify", "spotlight"
         ])
         let settings = CaptureSettings(defaults: defaults, performMigrations: false)
         settings.screenshotEditorDefaultEditTool = .pencil

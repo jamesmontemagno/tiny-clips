@@ -2665,6 +2665,54 @@ Nicht aufgenommen</value>
   <data name="EditorMagnify" xml:space="preserve">
     <value>Lupe</value>
   </data>
+  <data name="EditorSpotlight" xml:space="preserve">
+    <value>Spotlight</value>
+  </data>
+  <data name="EditorSpotlightRail.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Spotlight – alles außerhalb eines Bereichs abdunkeln</value>
+  </data>
+  <data name="EditorSpotlightHint" xml:space="preserve">
+    <value>Ziehen Sie, um den Bereich auszuwählen, der hell bleibt. Alles andere wird abgedunkelt. Halten Sie die Umschalttaste gedrückt für ein Quadrat oder einen Kreis.</value>
+  </data>
+  <data name="EditorSpotlightAdjust" xml:space="preserve">
+    <value>Ziehen Sie die Öffnung, um sie zu verschieben, oder ziehen Sie an einem Eckpunkt, um die Größe zu ändern. Mit den Pfeiltasten verschieben Sie sie schrittweise.</value>
+  </data>
+  <data name="EditorSpotlightOnlyOne" xml:space="preserve">
+    <value>Ein Screenshot kann nur einen Spotlight haben. Passen Sie stattdessen den ausgewählten Spotlight an.</value>
+  </data>
+  <data name="EditorSpotlightDescription" xml:space="preserve">
+    <value>Spotlight-Öffnung bei {0:0}, {1:0}. {2:0} × {3:0} Pixel.</value>
+  </data>
+  <data name="EditorSpotlightShapeText.Text" xml:space="preserve">
+    <value>Form</value>
+  </data>
+  <data name="EditorSpotlightShapeName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Spotlight-Form</value>
+  </data>
+  <data name="EditorSpotlightRectangleContent.Content" xml:space="preserve">
+    <value>Rechteck</value>
+  </data>
+  <data name="EditorSpotlightEllipseContent.Content" xml:space="preserve">
+    <value>Ellipse</value>
+  </data>
+  <data name="EditorSpotlightTintText.Text" xml:space="preserve">
+    <value>Tönung</value>
+  </data>
+  <data name="EditorSpotlightTintName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Spotlight-Tönung</value>
+  </data>
+  <data name="EditorSpotlightOpacityName.Header" xml:space="preserve">
+    <value>Deckkraft</value>
+  </data>
+  <data name="EditorSpotlightOpacityName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Spotlight-Deckkraft</value>
+  </data>
+  <data name="EditorSpotlightIncludeBackgroundName.Header" xml:space="preserve">
+    <value>Hintergrund einbeziehen</value>
+  </data>
+  <data name="EditorSpotlightIncludeBackgroundName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Hintergrund einbeziehen</value>
+  </data>
   <data name="EditorManageButton.Content" xml:space="preserve">
     <value>Stile verwalten…</value>
   </data>
@@ -11440,6 +11488,9 @@ Stelle die Geschwindigkeit so ein, dass du bequem lesen kannst.</value>
   <data name="ShotPrefToolRedact.Content" xml:space="preserve">
     <value>Schwärzen</value>
   </data>
+  <data name="ShotPrefToolSpotlight.Content" xml:space="preserve">
+    <value>Spotlight</value>
+  </data>
   <data name="ShotPrefToolText.Content" xml:space="preserve">
     <value>Text</value>
   </data>
@@ -13422,6 +13473,54 @@ Stelle die Geschwindigkeit so ein, dass du bequem lesen kannst.</value>
   </data>
   <data name="StudioSpeechWithoutCaptions" xml:space="preserve">
     <value>Ohne Untertitel exportieren</value>
+  </data>
+  <data name="StudioSpotlight" xml:space="preserve">
+    <value>Spotlight</value>
+  </data>
+  <data name="StudioSpotlightAddButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Spotlight hinzufügen</value>
+  </data>
+  <data name="StudioSpotlightAddButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Alles außer einem Bereich am Abspielkopf abdunkeln</value>
+  </data>
+  <data name="StudioSpotlightIncludeBackgroundToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Hintergrund einbeziehen</value>
+  </data>
+  <data name="StudioSpotlightIncludeBackgroundToggle.Header" xml:space="preserve">
+    <value>Hintergrund einbeziehen</value>
+  </data>
+  <data name="StudioSpotlightIncludeBackgroundToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Auch den Hintergrund um die Aufnahme abdunkeln. Ausschalten, um nur Bildschirm und Kamera abzudunkeln.</value>
+  </data>
+  <data name="StudioSpotlightLabel.Text" xml:space="preserve">
+    <value>Spotlight</value>
+  </data>
+  <data name="StudioSpotlightOpacitySlider.AccessibleName" xml:space="preserve">
+    <value>Deckkraft des Spotlights</value>
+  </data>
+  <data name="StudioSpotlightOpacitySlider.Title" xml:space="preserve">
+    <value>Deckkraft</value>
+  </data>
+  <data name="StudioSpotlightOverlap" xml:space="preserve">
+    <value>Spotlights dürfen sich zeitlich nicht überschneiden. Verschiebe oder kürze zuerst das andere Spotlight.</value>
+  </data>
+  <data name="StudioSpotlightShapeChoice.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Form des Spotlights</value>
+  </data>
+  <data name="StudioSpotlightShapeEllipse.Content" xml:space="preserve">
+    <value>Ellipse</value>
+  </data>
+  <data name="StudioSpotlightShapeLabel.Text" xml:space="preserve">
+    <value>Form</value>
+  </data>
+  <data name="StudioSpotlightShapeRectangle.Content" xml:space="preserve">
+    <value>Rechteck</value>
+  </data>
+  <data name="StudioSpotlightTintLabel.Text" xml:space="preserve">
+    <value>Tönung</value>
+  </data>
+  <data name="StudioSpotlightTintPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Tönungsfarbe des Spotlights</value>
   </data>
   <data name="StudioSquare.Text" xml:space="preserve">
     <value>Quadratisch</value>

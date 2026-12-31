@@ -464,6 +464,42 @@ final class AutomationCaptureTargetsTests: XCTestCase {
         XCTAssertEqual(annotations[1].lens, MagnifyLens(zoom: 3.5, glassOptics: false))
     }
 
+    func testParsesOneSpotlightAndRejectsInvalidFields() throws {
+        let bounds = ["x": 100, "y": 20, "width": 80, "height": 80]
+        let annotations = try AutomationAnnotations.parse([
+            ["type": "rectangle", "bounds": bounds],
+            ["type": "spotlight", "bounds": bounds, "spotlightShape": "ellipse", "spotlightColor": "#336699",
+             "spotlightOpacity": 0.25, "spotlightIncludeBackground": false],
+        ] as [Any], imagePixelSize: imageSize)
+        XCTAssertEqual(annotations[1].tool, .spotlight)
+        XCTAssertEqual(annotations[1].rect, CGRect(x: 0.25, y: 0.1, width: 0.2, height: 0.4))
+        XCTAssertEqual(annotations[1].spotlight.shape, .ellipse)
+        XCTAssertEqual(annotations[1].spotlight.opacity, 0.25, accuracy: 0.0001)
+        XCTAssertFalse(annotations[1].spotlight.includesBackground)
+        let tint = annotations[1].spotlight.tintColor
+        XCTAssertEqual(tint.redComponent, 0x33 / 255, accuracy: 0.001)
+        XCTAssertEqual(tint.blueComponent, 0x99 / 255, accuracy: 0.001)
+        XCTAssertEqual(tint.alphaComponent, 0.25, accuracy: 0.001)
+
+        let defaults = try AutomationAnnotations.parse([["type": "spotlight", "bounds": bounds]] as [Any], imagePixelSize: imageSize)
+        XCTAssertEqual(defaults[0].spotlight, SpotlightStyle())
+
+        let invalid: [[[String: Any]]] = [
+            [["type": "spotlight", "bounds": bounds], ["type": "spotlight", "bounds": bounds]],
+            [["type": "spotlight", "bounds": bounds, "spotlightShape": "star"]],
+            [["type": "spotlight", "bounds": bounds, "spotlightColor": "#12345"]],
+            [["type": "spotlight", "bounds": bounds, "spotlightOpacity": 1.5]],
+            [["type": "spotlight", "bounds": bounds, "spotlightIncludeBackground": "yes"]],
+            [["type": "spotlight", "bounds": bounds, "color": "#FF0000"]],
+            [["type": "rectangle", "bounds": bounds, "spotlightOpacity": 0.5]],
+        ]
+        for (index, value) in invalid.enumerated() {
+            XCTAssertThrowsError(try AutomationAnnotations.parse(value, imagePixelSize: imageSize), "case \(index)") { error in
+                XCTAssertEqual((error as? AutomationError)?.code, .invalidParams, "case \(index)")
+            }
+        }
+    }
+
     func testParsesShapesWithClampedParameters() throws {
         let bounds: [String: Any] = ["x": 40, "y": 20, "width": 100, "height": 60]
         let annotations = try AutomationAnnotations.parse([

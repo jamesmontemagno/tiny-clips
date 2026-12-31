@@ -191,6 +191,14 @@ public enum StudioCalloutShape
     Thought,
 }
 
+/// <summary>The opening of a spotlight. Rectangle, the first, is the default and is not written.</summary>
+[JsonConverter(typeof(StudioSpotlightShapeJsonConverter))]
+public enum StudioSpotlightShape
+{
+    Rectangle,
+    Ellipse,
+}
+
 public sealed record StudioProject
 {
     public const int CurrentSchemaVersion = 1;
@@ -943,6 +951,43 @@ public sealed record StudioAnnotation
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public StudioCalloutShape CalloutShape { get; init; }
+
+    public const string DefaultSpotlightColor = "#000000";
+    public const double DefaultSpotlightOpacity = 0.6;
+
+    /// <summary>
+    /// For a spotlight: the shape of its opening. Rectangle is the default and is not written.
+    /// Anything but a known name reads as the rectangle.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public StudioSpotlightShape SpotlightShape { get; init; }
+
+    /// <summary>For a spotlight: <c>#RRGGBB</c> to tint with. Null, or anything else, is black.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(StudioLenientStringJsonConverter))]
+    public string? SpotlightColor { get; init; }
+
+    /// <summary>For a spotlight: how opaque the tint is, 0 to 1. Null, or anything but a finite number, is 0.6.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(StudioLenientNullableDoubleJsonConverter))]
+    public double? SpotlightOpacity { get; init; }
+
+    /// <summary>For a spotlight: whether the background is tinted too. Anything but JSON <c>false</c> reads as true.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(StudioLenientNullableBoolJsonConverter))]
+    public bool? SpotlightIncludeBackground { get; init; }
+
+    [JsonIgnore]
+    public StudioSpotlightShape ResolvedSpotlightShape => Enum.IsDefined(SpotlightShape) ? SpotlightShape : StudioSpotlightShape.Rectangle;
+
+    [JsonIgnore]
+    public string ResolvedSpotlightColor => StudioAnnotationGeometry.GetCustomColor(SpotlightColor) ?? DefaultSpotlightColor;
+
+    [JsonIgnore]
+    public double ResolvedSpotlightOpacity => SpotlightOpacity is { } value && double.IsFinite(value) ? Math.Clamp(value, 0, 1) : DefaultSpotlightOpacity;
+
+    [JsonIgnore]
+    public bool ResolvedSpotlightIncludeBackground => SpotlightIncludeBackground != false;
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];

@@ -121,6 +121,33 @@ public sealed class ScreenshotAnnotationHitTestTests
     }
 
     [Fact]
+    public void SpotlightIsHitOnlyInsideItsOpeningAndBelowOtherAnnotations()
+    {
+        var spotlight = new ScreenshotAnnotation { Tool = EditTool.Spotlight, Bounds = new Rect(50, 50, 100, 60) };
+        var lens = new ScreenshotAnnotation { Tool = EditTool.Magnify, Bounds = new Rect(80, 60, 40, 40) };
+        var text = new ScreenshotAnnotation { Tool = EditTool.Text, Bounds = new Rect(140, 100, 40, 20) };
+        ScreenshotAnnotation[] items = [lens, text, spotlight];
+
+        Assert.Same(spotlight, ScreenshotAnnotationHitTest.FindBody(EditTool.Select, items, null, new Point(60, 60)));
+        Assert.Null(ScreenshotAnnotationHitTest.FindBody(EditTool.Select, items, null, new Point(10, 10)));
+        Assert.Same(lens, ScreenshotAnnotationHitTest.FindBody(EditTool.Select, items, null, new Point(100, 80)));
+        Assert.Same(text, ScreenshotAnnotationHitTest.FindBody(EditTool.Select, items, null, new Point(145, 105)));
+        Assert.Same(spotlight, ScreenshotAnnotationHitTest.FindBody(EditTool.Spotlight, items, null, new Point(100, 80)));
+        Assert.Null(ScreenshotAnnotationHitTest.FindBody(EditTool.Spotlight, items, null, new Point(10, 10)));
+
+        var snapshot = spotlight.CaptureSnapshot();
+        spotlight.Spotlight = spotlight.Spotlight with { Shape = SpotlightShape.Ellipse, Opacity = 0.2 };
+        spotlight.RestoreSnapshot(snapshot);
+        Assert.Equal(SpotlightStyle.Default, spotlight.Spotlight);
+
+        // An elliptical opening's bounding-box corners are tinted, so they don't pick it.
+        spotlight.Spotlight = spotlight.Spotlight with { Shape = SpotlightShape.Ellipse };
+        Assert.Null(ScreenshotAnnotationHitTest.FindBody(EditTool.Spotlight, items, null, new Point(53, 53)));
+        Assert.Null(ScreenshotAnnotationHitTest.FindBody(EditTool.Select, items, null, new Point(53, 53)));
+        Assert.Same(spotlight, ScreenshotAnnotationHitTest.FindBody(EditTool.Spotlight, items, null, new Point(100, 80)));
+    }
+
+    [Fact]
     public void DiagonalLineLeavesRoomToDrawInsideItsBoundsButAwayFromItsShaft()
     {
         var line = new ScreenshotAnnotation

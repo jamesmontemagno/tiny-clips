@@ -544,6 +544,50 @@
                     </StackPanel>
                 </StackPanel>
 
+                <!--  Spotlight (one per screenshot)  -->
+                <StackPanel x:Name="SpotlightSection" Spacing="10" Visibility="Collapsed">
+                    <StackPanel Spacing="4">
+                        <TextBlock x:Uid="EditorSpotlightShapeText" />
+                        <studio:StudioSegmented
+                            x:Name="SpotlightShapeChoice"
+                            HorizontalAlignment="Stretch"
+                            studio:StudioSegmentedChoice.KeepsLatestChoice="True"
+                            AutomationProperties.AutomationId="EditorSpotlightShapeChoice"
+                            x:Uid="EditorSpotlightShapeName"
+                            SelectionChanged="OnSpotlightShapeChanged">
+                            <controls:SegmentedItem x:Uid="EditorSpotlightRectangleContent" />
+                            <controls:SegmentedItem x:Uid="EditorSpotlightEllipseContent" />
+                        </studio:StudioSegmented>
+                    </StackPanel>
+                    <StackPanel Spacing="6">
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            x:Uid="EditorSpotlightTintText" />
+                        <local:SwatchColorPicker
+                            x:Name="SpotlightTintPicker"
+                            AutomationProperties.AutomationId="EditorSpotlightTintButton"
+                            x:Uid="EditorSpotlightTintName"
+                            ColorChanged="OnSpotlightTintChanged" />
+                    </StackPanel>
+                    <Slider
+                        x:Name="SpotlightOpacitySlider"
+                        AutomationProperties.AutomationId="EditorSpotlightOpacitySlider"
+                        x:Uid="EditorSpotlightOpacityName"
+                        Maximum="100"
+                        Minimum="0"
+                        PointerCaptureLost="OnTextStyleSliderPointerCaptureLost"
+                        PointerPressed="OnTextStyleSliderPointerPressed"
+                        PointerReleased="OnTextStyleSliderPointerReleased"
+                        StepFrequency="1"
+                        ValueChanged="OnSpotlightOpacityChanged" />
+                    <ToggleSwitch
+                        x:Name="SpotlightBackgroundSwitch"
+                        AutomationProperties.AutomationId="EditorSpotlightIncludeBackground"
+                        x:Uid="EditorSpotlightIncludeBackgroundName"
+                        Toggled="OnSpotlightBackgroundToggled" />
+                </StackPanel>
+
                 <!--  Pointer (item order matches PointerStyle)  -->
                 <StackPanel x:Name="PointerSection" Spacing="8" Visibility="Collapsed">
                     <StackPanel Spacing="4">

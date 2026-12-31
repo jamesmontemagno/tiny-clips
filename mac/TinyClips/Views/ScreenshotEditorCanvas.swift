@@ -308,6 +308,8 @@ struct ScreenshotEditorCanvasView: View {
             viewModel.canvasCornerRadius,
             min(frameImageSize.width, frameImageSize.height) / 2
         )
+        let spotlight = viewModel.visibleSpotlight
+        let spotlightDimsCanvas = spotlight?.spotlight.includesBackground == true
 
         ZStack(alignment: .topLeading) {
             // Checkered background for transparency
@@ -363,7 +365,20 @@ struct ScreenshotEditorCanvasView: View {
                                 .offset(x: localOrigin.x, y: localOrigin.y)
                         }
 
-                    if !viewModel.effectiveExpandsCanvasForAnnotations {
+                    if let spotlight, !spotlightDimsCanvas {
+                        // Like the export, only the screenshot's own (non-transparent) pixels are tinted.
+                        spotlightLayer(spotlight, area: Path(CGRect(origin: .zero, size: frameImageSize)),
+                                       imageSize: imageSize, origin: localOrigin)
+                            .frame(width: frameImageSize.width, height: frameImageSize.height)
+                            .mask(alignment: .topLeading) {
+                                Image(nsImage: image)
+                                    .resizable()
+                                    .frame(width: imageSize.width, height: imageSize.height)
+                                    .offset(x: localOrigin.x, y: localOrigin.y)
+                            }
+                    }
+
+                    if !viewModel.effectiveExpandsCanvasForAnnotations && !spotlightDimsCanvas {
                         annotationLayers(imageSize: imageSize, origin: localOrigin, imageClip: nil)
                         sensitiveTextOverlays(imageSize: imageSize, origin: localOrigin)
                     }
@@ -372,6 +387,22 @@ struct ScreenshotEditorCanvasView: View {
                 .clipShape(RoundedRectangle(cornerRadius: imageCornerRadius))
                 .shadow(color: .black.opacity(0.25), radius: viewModel.canvasShadowRadius)
                 .position(x: frameImageOrigin.x + frameImageSize.width / 2, y: frameImageOrigin.y + frameImageSize.height / 2)
+
+                // A spotlight over the background tints the whole canvas; the card's annotations stay above it.
+                if let spotlight, spotlightDimsCanvas {
+                    spotlightLayer(spotlight, area: Path(CGRect(origin: frameOrigin, size: frameSize)),
+                                   imageSize: imageSize, origin: origin)
+                        .frame(width: containerSize.width, height: containerSize.height)
+
+                    if !viewModel.effectiveExpandsCanvasForAnnotations {
+                        ZStack(alignment: .topLeading) {
+                            annotationLayers(imageSize: imageSize, origin: origin, imageClip: nil)
+                            sensitiveTextOverlays(imageSize: imageSize, origin: origin)
+                        }
+                        .frame(width: containerSize.width, height: containerSize.height, alignment: .topLeading)
+                        .clipShape(Path(roundedRect: CGRect(origin: frameImageOrigin, size: frameImageSize), cornerRadius: imageCornerRadius))
+                    }
+                }
 
                 // Annotations may reach past the image into the canvas, which grows to fit them.
                 if viewModel.effectiveExpandsCanvasForAnnotations {
@@ -670,6 +701,20 @@ struct ScreenshotEditorCanvasView: View {
                 let rect = viewModel.scaledRect(annotation.rect, imageSize: imageSize, origin: origin)
                 target.fill(Path(rect), with: .color(.black))
             }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// Tints `area` outside the spotlight opening, the same way the export does.
+    private func spotlightLayer(_ spotlight: ScreenshotAnnotation, area: Path, imageSize: CGSize, origin: CGPoint) -> some View {
+        let opening = viewModel.scaledRect(spotlight.rect, imageSize: imageSize, origin: origin)
+        let style = spotlight.spotlight
+        return Canvas { context, _ in
+            var target = context
+            target.clip(to: area)
+            let dimmed = SpotlightGeometry.dimmedPath(area: area.cgPath, opening: opening, shape: style.shape)
+            target.fill(Path(dimmed), with: .color(Color(nsColor: style.tintColor)), style: FillStyle(eoFill: true))
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -1034,7 +1079,7 @@ struct ScreenshotEditorCanvasView: View {
                 }
             }
 
-        case .text, .crop, .move, .background:
+        case .text, .crop, .move, .background, .spotlight:
             break
         }
     }
