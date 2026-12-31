@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using TinyClips.Core.Capture;
 
 namespace TinyClips.Core.Reporting;
 
@@ -25,6 +26,7 @@ public enum DiagnosticStage
 /// </summary>
 public static partial class DiagnosticFailure
 {
+    private const int EAccessDenied = unchecked((int)0x80070005);
     private static readonly TimeSpan RepeatInterval = TimeSpan.FromMinutes(10);
     private static readonly Lock Gate = new();
     private static readonly Dictionary<string, DateTimeOffset> LastReports = [];
@@ -69,6 +71,8 @@ public static partial class DiagnosticFailure
     public static bool IsExpected(Exception exception) => exception switch
     {
         OperationCanceledException or UnauthorizedAccessException => true,
+        { HResult: EAccessDenied } => true,
+        RecordingDeviceStartException { InnerException: { } cause } => IsExpected(cause),
         AggregateException aggregate => aggregate.InnerExceptions.Count > 0 && aggregate.InnerExceptions.All(IsExpected),
         _ => ExpectedTypeNames.Contains(exception.GetType().Name),
     };

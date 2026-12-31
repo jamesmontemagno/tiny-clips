@@ -73,9 +73,10 @@ enum DiagnosticReporting {
 
     /// Times launch until the menu bar item can be used. Only the first call starts a measurement.
     @MainActor
-    static func beginStartup() {
+    static func beginStartup(at launchStartedAt: Date) {
         guard SentrySDK.isEnabled, startupTransaction == nil else { return }
         startupTransaction = SentrySDK.startTransaction(name: startupTransactionName, operation: "app.startup")
+        startupTransaction?.startTimestamp = launchStartedAt
     }
 
     @MainActor
@@ -108,20 +109,30 @@ enum DiagnosticReporting {
     /// Reports a failure the user saw, with fixed fields only: never its message, a path or media.
     /// Cancellations and permission denials are expected and are not reported.
     static func reportFailure(_ operation: FailureOperation, stage: FailureStage, error: Error) {
-        guard isEnabled(), SentrySDK.isEnabled else { return }
-        let error = (error as? UnfinishedRecordingError)?.underlyingError ?? error
-        guard !isExpectedFailure(error) else { return }
-        let nsError = error as NSError
+        guard isEnabled(), SentrySDK.isEnabled, let nsError = reportableFailure(error) else { return }
         let domain = reportableDomain(nsError.domain)
         guard shouldReportFailure(
             key: "\(operation.rawValue)|\(stage.rawValue)|\(domain)|\(nsError.code)", at: Date()
         ) else { return }
-        SentrySDK.capture(error: error) { scope in
+        SentrySDK.capture(error: nsError) { scope in
             scope.setTag(value: operation.rawValue, key: "operation")
             scope.setTag(value: stage.rawValue, key: "stage")
             scope.setTag(value: domain, key: "error_domain")
             scope.setTag(value: String(nsError.code), key: "error_code")
         }
+    }
+
+    static func reportableFailure(_ error: Error) -> NSError? {
+        let cause: Error
+        switch error {
+        case let unfinished as UnfinishedRecordingError:
+            cause = unfinished.underlyingError ?? error
+        case StudioRecordingCompletionError.pointerEvents(let underlyingError):
+            cause = underlyingError
+        default:
+            cause = error
+        }
+        return isExpectedFailure(cause) ? nil : cause as NSError
     }
 
     static func isExpectedFailure(_ error: Error) -> Bool {
@@ -153,12 +164,23 @@ enum DiagnosticReporting {
         }
     }
 
+    private static let allowedErrorDomains: Set<String> = [
+        NSCocoaErrorDomain, NSPOSIXErrorDomain, NSOSStatusErrorDomain, NSURLErrorDomain,
+        NSMachErrorDomain, AVFoundationErrorDomain, "com.apple.ScreenCaptureKit.SCStreamErrorDomain",
+        String(reflecting: CaptureError.self), String(reflecting: StudioProjectError.self),
+        String(reflecting: StudioRecordingCompletionError.self),
+        String(reflecting: StudioExporter.Error.self), String(reflecting: StudioCompositionBuilder.Error.self),
+    ]
+
+    private static let allowedCrashTypes: Set<String> = [
+        "NSException", "NSGenericException", "NSRangeException", "NSInvalidArgumentException",
+        "NSInternalInconsistencyException", "C++ Exception", "Mach Exception", "Signal Exception",
+        "EXC_BAD_ACCESS", "EXC_BAD_INSTRUCTION", "EXC_ARITHMETIC", "EXC_BREAKPOINT", "EXC_CRASH",
+        "SIGABRT", "SIGBUS", "SIGFPE", "SIGILL", "SIGSEGV", "SIGTRAP",
+    ]
+
     static func reportableDomain(_ domain: String) -> String {
-        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-"))
-        guard !domain.isEmpty, domain.count <= 100, domain.unicodeScalars.allSatisfy(allowed.contains) else {
-            return "other"
-        }
-        return domain
+        allowedErrorDomains.contains(domain) ? domain : "other"
     }
 
     static func shouldReportFailure(key: String, at now: Date) -> Bool {
@@ -238,6 +260,9 @@ enum DiagnosticReporting {
         }
 
         for exception in event.exceptions ?? [] {
+            if let type = exception.type {
+                exception.type = allowedCrashTypes.contains(type) ? type : reportableDomain(type)
+            }
             exception.value = nil
             exception.module = exception.module.map { ($0 as NSString).lastPathComponent }
             exception.mechanism?.desc = nil
@@ -427,6 +452,7 @@ struct AppWindowCommands: Commands {
 
 @main
 struct TinyClipsApp: App {
+    private let launchStartedAt = Date()
     @NSApplicationDelegateAdaptor(TinyClipsAppDelegate.self) private var appDelegate
     @StateObject private var captureManager: CaptureManager
     @ObservedObject private var sparkleController = SparkleController.shared
@@ -461,7 +487,7 @@ struct TinyClipsApp: App {
         }
 
         DiagnosticReporting.start()
-        DiagnosticReporting.beginStartup()
+        DiagnosticReporting.beginStartup(at: launchStartedAt)
         let captureManager = CaptureManager()
         AutomationController.shared.activate(captureManager: captureManager)
         _captureManager = StateObject(wrappedValue: captureManager)

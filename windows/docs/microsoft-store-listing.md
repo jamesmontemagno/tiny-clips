@@ -88,8 +88,12 @@ The Store listing screenshots are separate from the package tile assets.
 
 ### Privacy
 
-- Data collection: No. Tiny Clips stores capture preferences and optional local analytics on the
-  device. It does not use an account, advertising ID, or telemetry service.
+- Data collection: Tiny Clips sends diagnostic reports to Sentry by default. Users can turn them
+  off in **Settings → About → Send diagnostic reports**. Reports include crash stack traces,
+  error types and codes, recording and Studio export failure stages, app and OS versions, and
+  sampled startup times. They do not include capture content, full file paths, account or device
+  identifiers, stored IP addresses, or IP-derived location. Capture preferences and local usage
+  statistics stay on the device.
 - Tracking: No.
 - Screen, microphone, webcam, and system-audio content are captured only after the user starts a
   recording. Captures are saved locally; Tiny Clips does not upload them.
@@ -99,7 +103,10 @@ The Store listing screenshots are separate from the package tile assets.
 - Supporter plans are processed entirely by the Microsoft Store. Tiny Clips reads only which plan
   the signed-in Microsoft account holds, and never sees or stores payment details.
 
-Recheck these statements whenever analytics, account, cloud, or crash-reporting behavior changes.
+The current public policy says no crash reports are sent. Before submitting a build with Sentry,
+update it and verify that the Partner Center privacy information discloses diagnostic collection
+and the opt-out. See the
+[Microsoft Store privacy requirements](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies#105-personal-information).
 
 ### Capability justifications
 

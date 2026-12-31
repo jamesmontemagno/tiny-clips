@@ -29,14 +29,11 @@ internal static class DiagnosticReporting
         }
     }
 
-    public static void FinishStartup(bool isUsable)
+    public static void FinishStartup()
     {
         var transaction = _startupTransaction;
         _startupTransaction = null;
-        if (isUsable)
-        {
-            transaction?.Finish();
-        }
+        transaction?.Finish();
     }
 
     public static void Initialize()
@@ -109,7 +106,6 @@ internal static class DiagnosticReporting
             options.CreateHttpMessageHandler = () => handler;
             options.AutoSessionTracking = false;
             options.DisableFileWrite = true;
-            options.ShutdownTimeout = TimeSpan.Zero;
             options.SendClientReports = false;
             options.CaptureFailedRequests = false;
             options.DisableDiagnosticSourceIntegration();
@@ -221,6 +217,7 @@ internal static class DiagnosticReporting
         var contexts = new SentryContexts();
         contexts.OperatingSystem.Name = original.OperatingSystem.Name;
         contexts.OperatingSystem.Version = original.OperatingSystem.Version;
+        contexts.OperatingSystem.RawDescription = original.OperatingSystem.RawDescription;
         return contexts;
     }
 

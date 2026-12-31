@@ -28,6 +28,7 @@ own `CHANGELOG.md` at the repository root.
 
 ### Fixed
 - Windows startup timings retain the trace metadata Sentry requires while stripping private context.
+- Windows diagnostic reports wait briefly to send fatal crashes and preserve OS version metadata. Startup timing waits for the tray icon to register, and recording diagnostics exclude wrapped device permission denials.
 - After changing a selected emoji in the screenshot editor, the next sticker uses the emoji shown in the picker.
 - Studio no longer shows Style presets, Fill color, or the ineffective Size slider for image and video overlays. Use Width to resize them without stretching.
 - Agent Control setup commands wrap below their instructions so long commands no longer squeeze the text on the left.

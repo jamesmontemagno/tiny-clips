@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using TinyClips.Core.Capture;
 using TinyClips.Core.Reporting;
 
@@ -36,6 +37,18 @@ public sealed class DiagnosticFailureTests
         Assert.True(DiagnosticFailure.IsExpected(new GifCapacityException("full")));
         Assert.True(DiagnosticFailure.IsExpected(new AggregateException(new TaskCanceledException())));
         Assert.False(DiagnosticFailure.IsExpected(new IOException("disk")));
+    }
+
+    [Fact]
+    public void IsExpected_DistinguishesDevicePermissionDenialsFromUnexpectedFailures()
+    {
+        var accessDenied = new COMException("Permission denied", unchecked((int)0x80070005));
+
+        Assert.True(DiagnosticFailure.IsExpected(accessDenied));
+        Assert.True(DiagnosticFailure.IsExpected(new RecordingDeviceStartException("Camera", accessDenied)));
+        Assert.True(DiagnosticFailure.IsExpected(new RecordingDeviceStartException("Microphone", new UnauthorizedAccessException())));
+        Assert.False(DiagnosticFailure.IsExpected(new RecordingDeviceStartException("Camera", new COMException("Device failed"))));
+        Assert.False(DiagnosticFailure.IsExpected(new RecordingDeviceStartException("Microphone")));
     }
 
     [Fact]

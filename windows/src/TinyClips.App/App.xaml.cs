@@ -540,12 +540,9 @@ public partial class App : Application
             !dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () =>
             {
                 _isInStartupPhase = false;
-                // The tray icon is the app's only entry point, so launch is done once it is there.
-                DiagnosticReporting.FinishStartup(isUsable: _taskbarIcon is not null);
             }))
         {
             _isInStartupPhase = false;
-            DiagnosticReporting.FinishStartup(isUsable: false);
         }
     }
 
@@ -792,6 +789,17 @@ public partial class App : Application
         var showPopup = new RelayCommand(ShowTrayPopup);
         _taskbarIcon.LeftClickCommand = showPopup;
         _taskbarIcon.RightClickCommand = showPopup;
+        // Created fires only after shell registration, including retries and TaskbarCreated recovery.
+        _taskbarIcon.TrayIcon.Created += (_, _) =>
+        {
+            _dispatcher?.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            {
+                if (!_isExiting && _taskbarIcon?.IsCreated == true)
+                {
+                    DiagnosticReporting.FinishStartup();
+                }
+            });
+        };
 
         UpdateRecordingState();
 

@@ -1,4 +1,5 @@
 import AVFoundation
+import Sentry
 import XCTest
 @testable import TinyClips
 
@@ -52,6 +53,55 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertTrue(DiagnosticReporting.isExpectedFailure(
             NSError(domain: "com.apple.ScreenCaptureKit.SCStreamErrorDomain", code: -3817)))
         XCTAssertFalse(DiagnosticReporting.isExpectedFailure(NSError(domain: AVFoundationErrorDomain, code: -11800)))
+    }
+
+    func testStudioCompletionReportsStorageCauseButNotRejectedInput() throws {
+        XCTAssertNil(DiagnosticReporting.reportableFailure(StudioEditorInputError("Invalid selection")))
+        XCTAssertNotNil(DiagnosticReporting.reportableFailure(StudioRecordingCompletionError.audioTrackMismatch))
+
+        let cause = NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))
+        let report = try XCTUnwrap(DiagnosticReporting.reportableFailure(StudioRecordingCompletionError.pointerEvents(cause)))
+        XCTAssertEqual(report.domain, cause.domain)
+        XCTAssertEqual(report.code, cause.code)
+    }
+
+    @MainActor
+    func testSerializedSentryErrorScrubsPrivateDomainsFromNestedExceptions() throws {
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        defer {
+            SentrySDK.close()
+            XCTAssertNoThrow(try FileManager.default.removeItem(at: cache))
+        }
+
+        var payload: [String: Any]?
+        SentrySDK.start { options in
+            options.dsn = "http://public@127.0.0.1:1/1"
+            options.cacheDirectoryPath = cache.path
+            options.enableCrashHandler = false
+            options.enableAppHangTracking = false
+            options.enableSwizzling = false
+            options.enableAutoSessionTracking = false
+            options.sendClientReports = false
+            options.beforeSend = { event in
+                payload = DiagnosticReporting.scrub(event).serialize()
+                return nil
+            }
+        }
+
+        let leaf = NSError(domain: "/Users/diagnostic-canary/private.mov", code: 1)
+        let wrapped = NSError(domain: "diagnostic-canary.local", code: 2, userInfo: [NSUnderlyingErrorKey: leaf])
+        let root = NSError(domain: AVFoundationErrorDomain, code: -11800, userInfo: [NSUnderlyingErrorKey: wrapped])
+        SentrySDK.capture(error: root) { scope in
+            scope.setTag(value: wrapped.domain, key: "error_domain")
+        }
+
+        let serialized = try XCTUnwrap(payload)
+        let exceptions = try XCTUnwrap(serialized["exception"] as? [String: Any])
+        let values = try XCTUnwrap(exceptions["values"] as? [[String: Any]])
+        XCTAssertEqual(values.compactMap { $0["type"] as? String }, ["other", "other", AVFoundationErrorDomain])
+        let json = try JSONSerialization.data(withJSONObject: serialized)
+        XCTAssertFalse(String(decoding: json, as: UTF8.self).contains("diagnostic-canary"))
     }
 
     func testRepeatedFailuresAreThrottled() {
