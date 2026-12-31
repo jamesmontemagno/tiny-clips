@@ -2465,7 +2465,10 @@ final class StudioAnnotationDrawingTests: XCTestCase {
         for style in [StudioRedactStyle.blur, .pixelate, .solid] {
             mask.redactStyle = style
             // The lens enlarges the redaction as the frame shows it, whatever the order: never a black stand-in.
-            let redacted = pixels(compositor.drawAnnotations([mask], over: marker, renderSize: size), x: 420, y: 325)[0]
+            // Bilinear sampling can blend neighbouring pixelate cells, so allow the range of nearby redacted pixels.
+            let redactedPicture = compositor.drawAnnotations([mask], over: marker, renderSize: size)
+            let nearby = (324...326).flatMap { pixels(redactedPicture, x: 419, y: $0, width: 3) }
+            let redacted = nearby[4]
             if style != .solid {
                 XCTAssertGreaterThan(redacted.max() ?? 0, 60, "\(style) is not black")
             }
@@ -2473,8 +2476,11 @@ final class StudioAnnotationDrawingTests: XCTestCase {
                 let safe = try compositor.drawLenses(order, over: marker, renderSize: size)
                 let result = compositor.drawAnnotations(order, over: safe, renderSize: size)
                 let got = pixels(result, x: 440, y: 350)[0]
-                XCTAssertTrue(zip(got, redacted).allSatisfy { abs($0 - $1) <= 30 },
-                              "\(style): the lens shows \(got), not the redacted \(redacted)")
+                let inRange = got.indices.allSatisfy { channel in
+                    let values = nearby.map { $0[channel] }
+                    return got[channel] >= values.min()! - 30 && got[channel] <= values.max()! + 30
+                }
+                XCTAssertTrue(inRange, "\(style): the lens shows \(got), not the redacted pixels \(nearby)")
                 if style == .blur {
                     XCTAssertGreaterThan(zip(got, red).map { abs($0 - $1) }.max() ?? 0, 60, "the lens shows the hidden marker")
                 }
