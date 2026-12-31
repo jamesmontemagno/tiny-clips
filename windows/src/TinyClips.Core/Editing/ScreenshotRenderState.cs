@@ -24,6 +24,7 @@ public enum EditTool
     Magnify,
     Shape,
     Spotlight,
+    Image,
 }
 
 public enum RedactionLevel
@@ -225,7 +226,7 @@ public static class EditToolExtensions
     public static EditTool ToolbarTool(this EditTool tool) => tool == EditTool.Callout ? EditTool.Text : tool;
 
     public static bool SupportsRotation(this EditTool tool) =>
-        tool is EditTool.Emoji or EditTool.Text or EditTool.Callout or EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape or EditTool.Pen or EditTool.Pointer;
+        tool is EditTool.Emoji or EditTool.Text or EditTool.Callout or EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape or EditTool.Pen or EditTool.Pointer or EditTool.Image;
 
     public static bool StoresRotation(this EditTool tool) => tool.SupportsRotation() && tool != EditTool.Pen;
 
@@ -235,7 +236,7 @@ public static class EditToolExtensions
     /// </summary>
     public static bool CanOverflowImage(this EditTool tool) =>
         tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape or EditTool.Arrow or EditTool.Line or EditTool.Pen
-            or EditTool.Text or EditTool.Counter or EditTool.Emoji or EditTool.Pointer or EditTool.Callout or EditTool.Magnify;
+            or EditTool.Text or EditTool.Counter or EditTool.Emoji or EditTool.Pointer or EditTool.Callout or EditTool.Magnify or EditTool.Image;
 
     /// <summary>The tool's name in Agent Control settings, shared with the Mac app.</summary>
     public static string SettingId(this EditTool tool) => tool switch
@@ -245,14 +246,14 @@ public static class EditToolExtensions
         _ => tool.ToString().ToLowerInvariant(),
     };
 
-    /// <summary>Every tool's <see cref="SettingId"/>, in enum order; newer tools are appended rather than placed in toolbar order.</summary>
-    public static IReadOnlyList<string> SettingIds { get; } = [.. Enum.GetValues<EditTool>().Select(SettingId)];
+    // Image opens an input menu; it isn't a startup drawing tool.
+    public static IReadOnlyList<string> SettingIds { get; } = [.. Enum.GetValues<EditTool>().Where(t => t != EditTool.Image).Select(SettingId)];
 
     public static bool TryParseSettingId(string? id, out EditTool tool)
     {
         foreach (var candidate in Enum.GetValues<EditTool>())
         {
-            if (string.Equals(candidate.SettingId(), id, StringComparison.Ordinal))
+            if (candidate != EditTool.Image && string.Equals(candidate.SettingId(), id, StringComparison.Ordinal))
             {
                 tool = candidate;
                 return true;
@@ -301,6 +302,8 @@ public class ScreenshotAnnotation
     public Color OutlineColor { get; set; } = Color.FromArgb(255, 0, 0, 0);
     public double OutlineWidth { get; set; }
     public PointerAppearance Pointer { get; set; } = PointerAppearance.Default;
+    public ScreenshotBackgroundPixels? ImagePixels { get; set; }
+    public ScreenshotImageAppearance ImageAppearance { get; set; } = new();
     public MagnifyLens Lens { get; set; } = MagnifyLens.Default;
     public SpotlightStyle Spotlight { get; set; } = SpotlightStyle.Default;
     /// <summary>Width of the callout pointer base in source-image pixels.</summary>
@@ -346,6 +349,8 @@ public class ScreenshotAnnotation
         Shape = Shape,
         ShapeOptions = ShapeOptions,
         CornerRadius = CornerRadius,
+        ImagePixels = ImagePixels,
+        ImageAppearance = ImageAppearance,
     };
 
     public void RestoreSnapshot(AnnotationSnapshot snapshot)
@@ -387,6 +392,8 @@ public class ScreenshotAnnotation
         Shape = snapshot.Shape;
         ShapeOptions = snapshot.ShapeOptions;
         CornerRadius = snapshot.CornerRadius;
+        ImagePixels = snapshot.ImagePixels;
+        ImageAppearance = snapshot.ImageAppearance;
         PointerWidth = snapshot.PointerWidth;
         HasExplicitCalloutPointerWidth = snapshot.HasExplicitCalloutPointerWidth;
         CalloutMinimumHeight = snapshot.CalloutMinimumHeight;
@@ -443,6 +450,8 @@ public sealed record AnnotationSnapshot(
     public ShapeKind Shape { get; init; } = ShapeKind.Star;
     public ShapeOptions ShapeOptions { get; init; } = ShapeOptions.Default;
     public double CornerRadius { get; init; }
+    public ScreenshotBackgroundPixels? ImagePixels { get; init; }
+    public ScreenshotImageAppearance ImageAppearance { get; init; } = new();
     public bool IsRotated => Tool.StoresRotation() && Math.Abs(Rotation) > 0.001;
 }
 

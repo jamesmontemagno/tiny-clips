@@ -135,6 +135,72 @@ public sealed class AutomationCaptureTargetingTests
         AutomationAnnotationParser.Parse(JsonNode.Parse(json), width, height);
 
     [Fact]
+    public void ImageOverlaysShareOnlyAuthorizedPixelsAndRetainIndependentAppearance()
+    {
+        var folder = Directory.CreateTempSubdirectory("automation-images-");
+        try
+        {
+            using var bitmap = new SkiaSharp.SKBitmap(3, 2);
+            bitmap.Erase(SkiaSharp.SKColors.Red);
+            using var data = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+            var bytes = data.ToArray();
+            var path = Path.Combine(folder.FullName, "logo.png");
+            File.WriteAllBytes(path, bytes);
+            var items = JsonNode.Parse("""
+                [{"type":"image","bounds":{"x":5,"y":6,"width":20,"height":10},"rotationDegrees":-90,
+                  "opacity":0.6,"cornerRadius":5,"dropShadow":{"enabled":true,"offsetX":-8}},
+                 {"type":"image","bounds":{"x":0,"y":0,"width":15,"height":35}}]
+                """)!.AsArray();
+            foreach (var item in items) item!["imagePath"] = path;
+            IReadOnlyList<ScreenshotAnnotation> Read(string[] folders, string[] recent) =>
+                AutomationAnnotationParser.ParseWithImages(items, 200, 100, folders, recent, 4096, TestContext.Current.CancellationToken);
+
+            Assert.Equal(AutomationErrorCodes.NotFound, Assert.Throws<AutomationException>(() => Read([], [])).Code);
+            var marks = Read([folder.FullName], []);
+            Assert.Equal(EditTool.Image, marks[0].Tool);
+            Assert.Equal(-90, marks[0].Rotation);
+            Assert.Equal(5, marks[0].ImageAppearance.CornerRadius);
+            Assert.Equal(.6, marks[0].ImageAppearance.Opacity);
+            Assert.Equal(new ScreenshotImageShadow(Enabled: true, OffsetX: -8), marks[0].ImageAppearance.DropShadow);
+            Assert.Equal(new ScreenshotImageAppearance(), marks[1].ImageAppearance);
+            var pixels = Assert.IsType<ScreenshotBackgroundPixels>(marks[0].CaptureSnapshot().ImagePixels);
+            Assert.Equal((3, 2), (pixels.Width, pixels.Height));
+            Assert.Same(pixels, marks[1].ImagePixels);
+            Assert.NotNull(Read([], [path])[0].ImagePixels);
+            Assert.Equal(bytes, File.ReadAllBytes(path));
+            File.WriteAllBytes(path, bytes[..^12]);
+            AssertInvalid(() => Read([folder.FullName], []));
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"imagePath":" "}""")]
+    [InlineData("""{"rotationDegrees":181}""")]
+    [InlineData("""{"cornerRadius":101}""")]
+    [InlineData("""{"type":"pointer"}""")]
+    [InlineData("""{"shadow":true}""")]
+    [InlineData("""{"opacity":1.1}""")]
+    [InlineData("""{"dropShadow":{"enabled":1}}""")]
+    [InlineData("""{"dropShadow":{"offsetY":-101}}""")]
+    [InlineData("""{"dropShadow":{"opacity":null}}""")]
+    [InlineData("""{"dropShadow":{"color":"#FF0000"}}""")]
+    [InlineData("""{"bounds":{"x":1,"y":1,"width":0,"height":2}}""")]
+    [InlineData("""{"bounds":{"x":1,"y":1,"width":200,"height":2}}""")]
+    public void ImageOverlaysRejectInvalidGeometryAndMismatchedFields(string changes)
+    {
+        var item = Params("""{"type":"image","bounds":{"x":1,"y":1,"width":10,"height":10}}""");
+        var items = new JsonArray(item);
+        AssertInvalid(() => AutomationAnnotationParser.ValidateStructure(items));
+        item["imagePath"] = "logo.png";
+        foreach (var (key, value) in Params(changes)) item[key] = value?.DeepClone();
+        AssertInvalid(() => AutomationAnnotationParser.Parse(items, 200, 100));
+    }
+
+    [Fact]
     public void Annotations_MapEveryToolType()
     {
         var parsed = Parse("""

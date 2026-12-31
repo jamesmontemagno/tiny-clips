@@ -3,6 +3,7 @@ using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using TinyClips.Core.Editing;
+using TinyClips.Core.Studio;
 using Windows.Foundation;
 using Windows.UI;
 
@@ -40,6 +41,7 @@ public static class AutomationAnnotationParser
 
     private static readonly string[] RectKeys = ["x", "y", "width", "height"];
     private static readonly string[] PointKeys = ["x", "y"];
+    private static readonly string[] ImageKeys = ["type", "bounds", "imagePath", "rotationDegrees", "opacity", "cornerRadius", "dropShadow"];
 
     /// <summary>Checks shape only (types, enums, colors, counts) before the image is decoded.</summary>
     public static void ValidateStructure(JsonNode? annotations) => ParseCore(annotations, null);
@@ -53,6 +55,44 @@ public static class AutomationAnnotationParser
         }
 
         return ParseCore(annotations, (imageWidth, imageHeight));
+    }
+
+    /// <summary>Resolve image paths only after all marks fit. Each distinct overlay is decoded once per request.</summary>
+    public static IReadOnlyList<ScreenshotAnnotation> ParseWithImages(JsonArray items, int imageWidth, int imageHeight,
+        IEnumerable<string> folders, IEnumerable<string> recentPaths, int deviceLimit, CancellationToken token)
+    {
+        var annotations = Parse(items, imageWidth, imageHeight);
+        var cache = new Dictionary<string, ScreenshotBackgroundPixels>(StringComparer.OrdinalIgnoreCase);
+        var remaining = ScreenshotBackgroundDecoder.MaximumPixels;
+        for (var i = 0; i < annotations.Count; ++i)
+        {
+            if (annotations[i].Tool != EditTool.Image) continue;
+            token.ThrowIfCancellationRequested();
+            var path = items[i]!["imagePath"]!.GetValue<string>();
+            try
+            {
+                var resolved = AutomationStudioAnnotationMedia.ResolvePath(path, StudioOverlaySourceKind.Image, folders, recentPaths);
+                if (!cache.TryGetValue(resolved, out var pixels))
+                {
+                    // Hold a read-only handle through the size check and decode so the file cannot be replaced.
+                    using var file = File.OpenRead(resolved);
+                    if (file.Length is <= 0 or > StudioAnnotationImageImporter.MaximumFileBytes)
+                        throw Invalid($"annotations[{i}].imagePath must be a nonempty image up to 128 MiB.");
+                    ScreenshotBackgroundDecoder.RejectAnimatedPng(file, token, requireEnd: true);
+                    var (width, height) = ScreenshotBackgroundDecoder.ReadDimensions(resolved, token);
+                    remaining -= (long)width * height;
+                    if (remaining < 0) throw Invalid("Image annotations can use up to 32 megapixels in total.");
+                    pixels = ScreenshotBackgroundDecoder.Decode(resolved, token, deviceLimit);
+                    cache.Add(resolved, pixels);
+                }
+                annotations[i].ImagePixels = pixels;
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                throw Invalid($"annotations[{i}].imagePath must be a readable still PNG, JPEG or WebP supported by this device.");
+            }
+        }
+        return annotations;
     }
 
     public static bool TryParseColor(string? value, out Color color)
@@ -119,6 +159,37 @@ public static class AutomationAnnotationParser
             throw Invalid($"{path} must be an object.");
         }
 
+        var typeName = RequiredString(obj, "type", path);
+        if (typeName == "image")
+        {
+            foreach (var (key, value) in obj)
+            {
+                if (!ImageKeys.Contains(key, StringComparer.Ordinal)) throw Invalid($"{path}.{key} is not used by image.");
+                if (value is null) throw Invalid($"{path}.{key} cannot be null.");
+            }
+            if (string.IsNullOrWhiteSpace(RequiredString(obj, "imagePath", path)))
+                throw Invalid($"{path}.imagePath is required.");
+            var placement = ParseBounds(obj["bounds"], $"{path}.bounds");
+            if (placement.Width <= 0 || placement.Height <= 0)
+                throw Invalid($"{path}.bounds must have positive width and height.");
+            if (image is { } canvas) EnsureInside(placement, canvas, $"{path}.bounds");
+            try
+            {
+                return new ScreenshotAnnotation
+                {
+                    Tool = EditTool.Image,
+                    Bounds = placement,
+                    Thickness = 0,
+                    Rotation = OptionalNumber(obj, "rotationDegrees", path, -180, 180) ?? 0,
+                    ImageAppearance = ScreenshotStylePalette.ReadImageAppearance(obj, path),
+                };
+            }
+            catch (ScreenshotStylePaletteException ex)
+            {
+                throw Invalid(ex.Message);
+            }
+        }
+
         foreach (var (key, _) in obj)
         {
             if (!AllowedKeys.Contains(key))
@@ -127,7 +198,6 @@ public static class AutomationAnnotationParser
             }
         }
 
-        var typeName = RequiredString(obj, "type", path);
         var tool = typeName switch
         {
             "rectangle" => EditTool.Rectangle,
@@ -144,7 +214,7 @@ public static class AutomationAnnotationParser
             "magnify" => EditTool.Magnify,
             "spotlight" => EditTool.Spotlight,
             "star" or "triangle" or "diamond" or "polygon" or "heart" or "checkmark" or "xmark" => EditTool.Shape,
-            _ => throw Invalid($"{path}.type must be one of rectangle, ellipse, star, triangle, diamond, polygon, heart, checkmark, xmark, arrow, line, pen, text, callout, number, emoji, redact, pointer, magnify, spotlight."),
+            _ => throw Invalid($"{path}.type must be one of rectangle, ellipse, star, triangle, diamond, polygon, heart, checkmark, xmark, arrow, line, pen, text, callout, number, emoji, image, redact, pointer, magnify, spotlight."),
         };
         ShapeGeometry.TryParseSettingId(typeName, out var shapeKind);
         var isStar = tool == EditTool.Shape && shapeKind == ShapeKind.Star;
@@ -222,7 +292,7 @@ public static class AutomationAnnotationParser
         var shadow = OptionalBool(obj, "shadow", path);
         if (tool != EditTool.Pointer && (obj["pointerStyle"] is not null || opacity is not null || shadow is not null))
         {
-            throw Invalid($"{path}.pointerStyle, opacity, and shadow are only used by pointer.");
+            throw Invalid($"{path}.pointerStyle and shadow are only used by pointer. Opacity is only used by pointer and image.");
         }
 
         if (tool == EditTool.Pointer)

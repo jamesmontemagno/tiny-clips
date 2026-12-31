@@ -28,7 +28,9 @@ jobs:
       - run: python3 -m unittest discover -s scripts -p test_localization.py
       - name: Validate native resources and check new interface text
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          # Compare with the first parent of the checked-out PR merge commit. The event's
+          # base.sha can be older than the base branch tip and missing from this shallow clone.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
           RELEASE: ${{ inputs.release }}
         run: |
           if [[ "$RELEASE" == true ]]; then

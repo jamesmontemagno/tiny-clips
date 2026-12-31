@@ -308,6 +308,34 @@ final class WindowPresenterTests: XCTestCase {
         XCTAssertTrue(harness.events.isEmpty)
     }
 
+    func testAddingImageReleasesBusyStateAndDiscardsLatePixelsAfterClose() async throws {
+        let harness = Harness()
+        let window = harness.makeWindow()
+        let lifecycle = ScreenshotEditorLifecycle(deleteSourceAfterSave: false)
+        lifecycle.window = window
+        let editor = ScreenshotEditorViewModel(style: ScreenshotStyleDraft.starter)
+        editor.originalImage = try XCTUnwrap(ScreenshotStyleSample.window)
+        lifecycle.attach(editor)
+        let pixels = try XCTUnwrap(ScreenshotStyleSample.image)
+        try await lifecycle.addImage {
+            XCTAssertEqual(lifecycle.blockReason, .busy)
+            XCTAssertFalse(lifecycle.canCopyImage)
+            return nil
+        }
+        XCTAssertFalse(lifecycle.isReplacingImage)
+        XCTAssertFalse(editor.canUndo)
+        try await lifecycle.addImage { pixels }
+        XCTAssertEqual(editor.annotations.count, 1)
+        XCTAssertTrue(editor.annotations.first?.imagePixels === pixels)
+        XCTAssertNil(editor.replacementID)
+        try await lifecycle.addImage {
+            lifecycle.finish()
+            return pixels
+        }
+        XCTAssertFalse(editor.isReplacingImage)
+        XCTAssertEqual(editor.annotations.count, 1)
+    }
+
     func testReopeningTheSameScreenshotReusesPendingAndAttachedSessions() throws {
         let harness = Harness()
         let window = harness.makeWindow()

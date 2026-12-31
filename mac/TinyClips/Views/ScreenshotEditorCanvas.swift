@@ -183,6 +183,87 @@ private struct LensKeyboardTarget: View {
     }
 }
 
+private struct ImageKeyboardTarget: View {
+    @ObservedObject var viewModel: ScreenshotEditorViewModel
+    let annotation: ScreenshotAnnotation?
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        Color.clear
+            .overlay {
+                if isFocused {
+                    Rectangle().strokeBorder(Color.accentColor, lineWidth: 2)
+                }
+            }
+            .focusable()
+            .focused($isFocused)
+            .focusEffectDisabled()
+            .onChange(of: annotation?.id, initial: true) { _, id in
+                if id != nil { isFocused = true }
+            }
+            .onKeyPress(keys: [.return], phases: [.down]) { press in
+                guard press.modifiers.isDisjoint(with: [.command, .control, .option]) else { return .ignored }
+                return viewModel.cycleSelection(of: .image, backwards: press.modifiers.contains(.shift)) ? .handled : .ignored
+            }
+            .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], phases: [.down, .repeat]) { press in
+                handleArrow(press)
+            }
+            .accessibilityElement()
+            .accessibilityLabel(selectionLabel)
+            .accessibilityValue(geometryDescription)
+            .accessibilityHint(L10n.text("ShotImageKeyboardHint"))
+            .accessibilityActions {
+                Button(L10n.text("ShotImageNext")) { viewModel.cycleSelection(of: .image) }
+                Button(L10n.text("ShotImagePrevious")) { viewModel.cycleSelection(of: .image, backwards: true) }
+                if annotation != nil {
+                    Button(L10n.text("EditorMoveLeft")) { viewModel.adjustSelectedImage(x: -1) }
+                    Button(L10n.text("EditorMoveRight")) { viewModel.adjustSelectedImage(x: 1) }
+                    Button(L10n.text("EditorMoveUp")) { viewModel.adjustSelectedImage(y: -1) }
+                    Button(L10n.text("EditorMoveDown")) { viewModel.adjustSelectedImage(y: 1) }
+                    Button(L10n.text("EditorWider")) { viewModel.adjustSelectedImage(width: 1) }
+                    Button(L10n.text("EditorNarrower")) { viewModel.adjustSelectedImage(width: -1) }
+                    Button(L10n.text("EditorTaller")) { viewModel.adjustSelectedImage(height: 1) }
+                    Button(L10n.text("EditorShorter")) { viewModel.adjustSelectedImage(height: -1) }
+                    Button(L10n.text("EditorClearSelection")) { viewModel.clearAnnotationSelection() }
+                }
+            }
+    }
+
+    private func handleArrow(_ press: KeyPress) -> KeyPress.Result {
+        guard annotation != nil, press.modifiers.isDisjoint(with: [.command, .control]) else { return .ignored }
+        let step: CGFloat = press.modifiers.contains(.shift) ? 10 : 1
+        let delta: CGSize
+        switch press.key {
+        case .leftArrow: delta = CGSize(width: -step, height: 0)
+        case .rightArrow: delta = CGSize(width: step, height: 0)
+        case .upArrow: delta = CGSize(width: 0, height: -step)
+        case .downArrow: delta = CGSize(width: 0, height: step)
+        default: return .ignored
+        }
+        if press.modifiers.contains(.option) {
+            viewModel.adjustSelectedImage(width: delta.width, height: delta.height)
+        } else {
+            viewModel.adjustSelectedImage(x: delta.width, y: delta.height)
+        }
+        return .handled
+    }
+
+    private var selectionLabel: String {
+        let images = viewModel.visibleAnnotationIndices(for: .image)
+        guard let index = viewModel.editableSelectionIndex, let position = images.firstIndex(of: index) else {
+            return L10n.text("ShotImageTool")
+        }
+        return L10n.format("ShotImagePosition", position + 1, images.count)
+    }
+
+    private var geometryDescription: String {
+        guard let annotation, let frame = viewModel.visiblePixelRect else { return L10n.text("EditorNoSelection") }
+        let rect = viewModel.scaledRect(annotation.rect, imageSize: viewModel.imagePixelSize, origin: .zero)
+        return L10n.format("EditorCropDescription", Int(rect.width.rounded()), Int(rect.height.rounded()),
+                           Int((rect.minX - frame.minX).rounded()), Int((rect.minY - frame.minY).rounded()))
+    }
+}
+
 // MARK: - Canvas View
 
 struct ScreenshotEditorCanvasView: View {
@@ -403,6 +484,16 @@ struct ScreenshotEditorCanvasView: View {
                         ?? CGRect(origin: frameImageOrigin, size: frameImageSize)
                     LensKeyboardTarget(viewModel: viewModel, annotation: lens)
                         .frame(width: rect.width, height: rect.height)
+                        .position(x: rect.midX, y: rect.midY)
+                }
+
+                let selectedImage = selected.flatMap { $0.tool == .image ? $0 : nil }
+                if selectedImage != nil || viewModel.canSelectImageFromCanvas {
+                    let rect = selectedImage.map { viewModel.scaledRect($0.rect, imageSize: imageSize, origin: origin) }
+                        ?? CGRect(origin: frameImageOrigin, size: frameImageSize)
+                    ImageKeyboardTarget(viewModel: viewModel, annotation: selectedImage)
+                        .frame(width: max(1, rect.width), height: max(1, rect.height))
+                        .rotationEffect(.radians(Double(selectedImage?.rotation ?? 0)))
                         .position(x: rect.midX, y: rect.midY)
                 }
 
@@ -691,6 +782,9 @@ struct ScreenshotEditorCanvasView: View {
     }
 
     private var canvasAccessibilityHint: String {
+        if viewModel.inspectorTool == .image {
+            return viewModel.editableSelectionIndex == nil ? L10n.text("ShotImageAdd") : L10n.text("ShotImageKeyboardHint")
+        }
         switch viewModel.selectedTool {
         case .magnify:
             return L10n.text("EditorCanvasLensHint")
@@ -941,6 +1035,26 @@ struct ScreenshotEditorCanvasView: View {
             let glyph = Text(annotation.text)
                 .font(.system(size: EmojiAnnotationMath.glyphFontSize(forSide: scaledRect.height)))
             rotated.draw(glyph, at: .zero, anchor: .center)
+
+        case .image:
+            guard let pixels = annotation.imagePixels else { return }
+            let style = annotation.imageAppearance
+            let shadow = style.dropShadow
+            var group = context
+            group.opacity = Double(style.opacity)
+            group.drawLayer { shadowLayer in
+                if shadow.isVisible {
+                    shadowLayer.addFilter(.shadow(color: .black.opacity(Double(shadow.opacity)), radius: shadow.blur * pixelScale,
+                                                  x: shadow.offsetX * pixelScale, y: shadow.offsetY * pixelScale))
+                }
+                shadowLayer.drawLayer { layer in
+                    let (rotated, rect) = rotatedDrawing(layer, annotation: annotation, scaledRect: scaledRect)
+                    var body = rotated
+                    let radius = style.radius(in: rect, scale: pixelScale)
+                    if radius > 0 { body.clip(to: Path(roundedRect: rect, cornerRadius: radius)) }
+                    body.draw(Image(decorative: pixels, scale: 1).interpolation(.high), in: rect)
+                }
+            }
 
         case .pointer:
             let (rotated, rect) = rotatedDrawing(context, annotation: annotation, scaledRect: scaledRect)

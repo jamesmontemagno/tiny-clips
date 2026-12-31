@@ -163,6 +163,7 @@ public sealed partial class ScreenshotEditorWindow : Window
                 }
             };
             Toolbar.Attach(_controller);
+            Toolbar.ImageRequested += OnImageRequested;
             Inspector.Attach(_controller);
             LooksPicker.Attach(_controller);
             LooksPicker.ManageStylesRequested += (_, id) =>

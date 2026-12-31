@@ -1789,6 +1789,7 @@ public partial class App : Application
     /// </param>
     /// <param name="replacementSink">Private, single-shot editor request; never route to screenshot outputs.</param>
     /// <param name="replacementToken">Canceled when the requesting editor goes away.</param>
+    /// <param name="editorTitle">Picker title for an editor-only image request.</param>
     private async Task BeginCaptureAsync(
         CaptureType type,
         CapturePickerMode? forcedMode = null,
@@ -1801,7 +1802,8 @@ public partial class App : Application
         Action? studioTakeEnded = null,
         StudioSegmentRecordingRequest? studioSegment = null,
         Action<CapturedFrame>? replacementSink = null,
-        CancellationToken replacementToken = default)
+        CancellationToken replacementToken = default,
+        string? editorTitle = null)
     {
         var studioTake = type == CaptureType.Video
             && videoCommand == VideoRecordingCommand.StudioRecording
@@ -1888,7 +1890,7 @@ public partial class App : Application
                             cdEnabled,
                             cdDuration,
                             settings.VideoRecordingTimeLimitMinutes,
-                            replacementSink is not null, captureFlowCts.Token)
+                            editorTitle, captureFlowCts.Token)
                         : new CapturePickerResult(
                             forcedMode ?? CapturePickerMode.Region,
                             cdEnabled,
@@ -2324,12 +2326,12 @@ public partial class App : Application
         bool isReplaceable,
         bool countdownEnabled,
         int countdownDuration,
-        double videoTimeLimitMinutes, bool isReplacement, CancellationToken token)
+        double videoTimeLimitMinutes, string? editorTitle, CancellationToken token)
     {
         _replaceablePickerIntent = isReplaceable ? intent : null;
         try
         {
-            return await CapturePickerWindow.RunAsync(intent, countdownEnabled, countdownDuration, videoTimeLimitMinutes, isReplacement, token);
+            return await CapturePickerWindow.RunAsync(intent, countdownEnabled, countdownDuration, videoTimeLimitMinutes, editorTitle, token);
         }
         finally
         {
@@ -6396,7 +6398,7 @@ public partial class App : Application
         else ReopenPickerAfterCaptureIfNeeded(CaptureType.Screenshot, state.WasPickerInitiated);
     }
 
-    private async Task<CapturedFrame?> CaptureReplacementAsync(ScreenshotEditorWindow editor, CancellationToken token)
+    private async Task<CapturedFrame?> CaptureEditorImageAsync(ScreenshotEditorWindow editor, string title, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (!CanStartEditorCapture())
@@ -6407,7 +6409,7 @@ public partial class App : Application
         {
             editor.AppWindow.Hide();
             await BeginCaptureAsync(CaptureType.Screenshot, replacementSink: frame => replacement = frame,
-                replacementToken: token);
+                replacementToken: token, editorTitle: title);
             token.ThrowIfCancellationRequested();
             return replacement;
         }
@@ -6443,7 +6445,7 @@ public partial class App : Application
                 }
             }
             window.Closed += OnEditorClosed;
-            window.CaptureReplacement = CaptureReplacementAsync;
+            window.CaptureEditorImage = CaptureEditorImageAsync;
             _editorWindows.Add(window);
             if (window.IsVideoFrame)
             {

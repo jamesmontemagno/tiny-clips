@@ -102,6 +102,11 @@ public sealed class AutomationStyleTests : IDisposable
     [InlineData("""{ "marks": { "ink": "red" } }""")]
     [InlineData("""{ "marks": { "colour": "#112233" } }""")]
     [InlineData("""{ "marks": { "text": { "bold": true } } }""")]
+    [InlineData("""{ "marks": { "image": { "imagePath": "logo.png" } } }""")]
+    [InlineData("""{ "marks": { "image": { "rotationDegrees": 90 } } }""")]
+    [InlineData("""{ "marks": { "image": { "bounds": {} } } }""")]
+    [InlineData("""{ "marks": { "image": { "dropShadow": { "opacity": 2 } } } }""")]
+    [InlineData("""{ "marks": { "image": { "opacity": -0.1 } } }""")]
     [InlineData("""{ "marks": "none" }""")]
     public void Palette_RejectsInvalidInput(string text)
     {
@@ -357,7 +362,10 @@ public sealed class AutomationStyleTests : IDisposable
         Assert.False((bool)saved["replaced"]!);
         var id = (string)saved["styleId"]!;
 
-        var request = Json("""{ "name": "docs", "style": { "marks": { "width": 12 } } }""");
+        var request = Json("""
+            { "name": "docs", "style": { "marks": { "width": 12,
+                "image": { "opacity": 0.5, "cornerRadius": 7, "dropShadow": { "enabled": false, "offsetX": -10, "opacity": 0.75 } } } } }
+            """);
         Assert.Equal("conflict", Code(() => AutomationScreenshotStyles.Save(catalog, request)));
         request["replace"] = true;
         var replaced = AutomationScreenshotStyles.Save(catalog, request);
@@ -368,6 +376,14 @@ public sealed class AutomationStyleTests : IDisposable
         Assert.Equal("docs", (string)read["name"]!);
         Assert.False((bool)read["customized"]!);
         Assert.Equal(12, (double)read["style"]!["marks"]!["width"]!);
+        var image = read["style"]!["marks"]!["image"]!;
+        Assert.Equal(7, (double)image["cornerRadius"]!);
+        Assert.Equal(.5, (double)image["opacity"]!);
+        Assert.False((bool)image["dropShadow"]!["enabled"]!);
+        Assert.Equal(-10, (double)image["dropShadow"]!["offsetX"]!);
+        Assert.Equal(0.75, (double)image["dropShadow"]!["opacity"]!);
+        Assert.Equal(4, (double)image["dropShadow"]!["blur"]!);
+        Assert.Equal(catalog.Looks.Single().Style, ScreenshotStylePalette.Expand(read["style"]!.AsObject()));
         Assert.Single(AutomationScreenshotStyles.List(catalog)["styles"]!.AsArray());
 
         Assert.Equal("invalid_params", Code(() => AutomationScreenshotStyles.Save(catalog, Json("""{ "name": "Custom", "style": {} }"""))));

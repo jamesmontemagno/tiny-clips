@@ -530,7 +530,7 @@ CLI / MCP</value>
     <value>3. 尝试一项具体请求</value>
   </data>
   <data name="BookEditorAnnotationsAndAdjustments.Subtitle" xml:space="preserve">
-    <value>添加形状、直箭头或弯箭头、线条、手绘线条、文本、数字徽章或表情符号。拖动新注释或其控制点即可调整。在其他位置单击或拖动，即可用同一工具继续添加注释。右键单击画布可取消选择并更改工具的默认设置。用“选择”选中之前添加的注释。</value>
+    <value>添加形状、直箭头或弯箭头、线条、手绘线条、文本、数字徽章或表情符号。拖动新注释或其控制点即可调整。在其他位置单击或拖动，即可用同一工具继续添加注释。右键单击画布可取消选择并更改工具的默认设置。用“选择”选中之前添加的注释。使用“图像”添加文件、剪贴板中的图像或新截屏。调整大小时按住 Shift 键可恢复原始宽高比。在检查器中调整旋转角度、圆角和投影。</value>
   </data>
   <data name="BookEditorAnnotationsAndAdjustments.Title" xml:space="preserve">
     <value>注释和调整</value>
@@ -15557,5 +15557,74 @@ CLI / MCP</value>
   </data>
   <data name="WelcomeWindowsWindow" xml:space="preserve">
     <value>窗口截图</value>
+  </data>
+  <data name="EditorRailImage.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>添加图像</value>
+  </data>
+  <data name="ShotImageAdd" xml:space="preserve">
+    <value>添加图像</value>
+  </data>
+  <data name="ShotImageBlur.AccessibleName" xml:space="preserve">
+    <value>模糊</value>
+  </data>
+  <data name="ShotImageBlur.Title" xml:space="preserve">
+    <value>模糊</value>
+  </data>
+  <data name="ShotImageCapture.Text" xml:space="preserve">
+    <value>截屏…</value>
+  </data>
+  <data name="ShotImageCaptureFailed" xml:space="preserve">
+    <value>无法截屏。请检查屏幕捕获权限，然后重试。</value>
+  </data>
+  <data name="ShotImageChoose.Text" xml:space="preserve">
+    <value>选取图像…</value>
+  </data>
+  <data name="ShotImageClipboard.Text" xml:space="preserve">
+    <value>从剪贴板添加</value>
+  </data>
+  <data name="ShotImageEmpty" xml:space="preserve">
+    <value>剪贴板中没有图像。请复制图像后重试。</value>
+  </data>
+  <data name="ShotImageFailed" xml:space="preserve">
+    <value>无法添加图像。请选择不超过 3200 万像素且不超过 128 MB 的 PNG、JPEG 或 WebP 静态图像。</value>
+  </data>
+  <data name="ShotImageHint" xml:space="preserve">
+    <value>拖动角点调整大小。按住 Shift 键可恢复原始宽高比。</value>
+  </data>
+  <data name="ShotImageOffsetX.AccessibleName" xml:space="preserve">
+    <value>水平偏移</value>
+  </data>
+  <data name="ShotImageOffsetX.Title" xml:space="preserve">
+    <value>水平偏移</value>
+  </data>
+  <data name="ShotImageOffsetY.AccessibleName" xml:space="preserve">
+    <value>垂直偏移</value>
+  </data>
+  <data name="ShotImageOffsetY.Title" xml:space="preserve">
+    <value>垂直偏移</value>
+  </data>
+  <data name="ShotImageOpacity.AccessibleName" xml:space="preserve">
+    <value>图像不透明度</value>
+  </data>
+  <data name="ShotImageOpacity.Title" xml:space="preserve">
+    <value>图像不透明度</value>
+  </data>
+  <data name="ShotImageShadowOpacity.AccessibleName" xml:space="preserve">
+    <value>阴影不透明度</value>
+  </data>
+  <data name="ShotImageShadowOpacity.Title" xml:space="preserve">
+    <value>阴影不透明度</value>
+  </data>
+  <data name="ShotImagePreviewFailed" xml:space="preserve">
+    <value>无法预览此图像。请重新添加。</value>
+  </data>
+  <data name="ShotImageRadius.AccessibleName" xml:space="preserve">
+    <value>圆角半径</value>
+  </data>
+  <data name="ShotImageRadius.Title" xml:space="preserve">
+    <value>圆角半径</value>
+  </data>
+  <data name="ShotImageTool" xml:space="preserve">
+    <value>图像</value>
   </data>
 </root>

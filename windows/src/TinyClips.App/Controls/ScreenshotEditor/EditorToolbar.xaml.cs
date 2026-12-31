@@ -13,6 +13,18 @@ namespace TinyClips.App.ScreenshotEditor;
 public sealed partial class EditorToolbar : UserControl
 {
     private EditorController _controller = null!;
+    internal enum ImageSourceKind { File, Clipboard, Capture }
+    internal event EventHandler<ImageSourceKind>? ImageRequested;
+    internal bool CanCaptureImage { set => CaptureImageItem.IsEnabled = value; }
+
+    private void OnImageClick(object sender, RoutedEventArgs e)
+    {
+        ToolImage.IsChecked = _controller.Tool == EditTool.Image;
+        ImageFlyout.ShowAt(ToolImage);
+    }
+    private void OnChooseImage(object sender, RoutedEventArgs e) => ImageRequested?.Invoke(this, ImageSourceKind.File);
+    private void OnClipboardImage(object sender, RoutedEventArgs e) => ImageRequested?.Invoke(this, ImageSourceKind.Clipboard);
+    private void OnCaptureImage(object sender, RoutedEventArgs e) => ImageRequested?.Invoke(this, ImageSourceKind.Capture);
 
     public EditorToolbar()
     {
@@ -34,6 +46,7 @@ public sealed partial class EditorToolbar : UserControl
         EditTool.Text => AppText.Get("EditorText"),
         EditTool.Counter => AppText.Get("EditorBadge"),
         EditTool.Emoji => AppText.Get("EditorEmoji"),
+        EditTool.Image => AppText.Get("ShotImageTool"),
         EditTool.Pointer => AppText.Get("EditorPointer"),
         EditTool.Magnify => AppText.Get("EditorMagnify"),
         EditTool.Spotlight => AppText.Get("EditorSpotlight"),
@@ -180,6 +193,7 @@ public sealed partial class EditorToolbar : UserControl
         yield return (ToolText, EditTool.Text);
         yield return (ToolCounter, EditTool.Counter);
         yield return (ToolEmoji, EditTool.Emoji);
+        yield return (ToolImage, EditTool.Image);
         yield return (ToolPointer, EditTool.Pointer);
         yield return (ToolMagnify, EditTool.Magnify);
         yield return (ToolSpotlight, EditTool.Spotlight);

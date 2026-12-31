@@ -2,12 +2,14 @@ using System.Collections.Immutable;
 using System.IO;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Graphics.Canvas;
 using TinyClips.App.ScreenshotEditor;
 using TinyClips.Core.Automation;
 using TinyClips.Core.Capture;
 using TinyClips.Core.Editing;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
+using TinyClips.Core.Studio;
 
 namespace TinyClips.App;
 
@@ -242,18 +244,32 @@ internal sealed partial class AppAutomationCommandHandler
             throw new AutomationException(AutomationErrorCodes.InvalidParams, "editor.annotate works on screenshots only.");
         }
 
+        var items = annotationsNode!.AsArray();
+        var hasImages = items.Any(item => (string?)item!["type"] == "image");
+        IReadOnlyList<string> folders = [];
+        IEnumerable<string> recentPaths = [];
+        if (hasImages)
+        {
+            folders = App.Services.GetRequiredService<IClipLibraryService>().GetLibraryDirectories();
+            recentPaths = App.Services.GetRequiredService<IRecentCaptureService>().GetRecentCaptures().Select(item => item.Path);
+            source = AutomationStudioAnnotationMedia.ResolvePath(source, StudioOverlaySourceKind.Image, folders, recentPaths);
+        }
+
         ScreenshotBackgroundPixels pixels;
         try
         {
             pixels = await Task.Run(() => ScreenshotBackgroundDecoder.Decode(source, cancellationToken), cancellationToken);
         }
-        catch (Exception ex) when (ex is InvalidDataException or IOException)
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
         {
             throw new AutomationException(AutomationErrorCodes.InvalidParams,
                 "The screenshot could not be read as a still PNG, JPEG, or WebP image of 32 megapixels or less.");
         }
 
-        var annotations = AutomationAnnotationParser.Parse(annotationsNode, pixels.Width, pixels.Height);
+        var annotations = hasImages
+            ? await Task.Run(() => AutomationAnnotationParser.ParseWithImages(items, pixels.Width, pixels.Height,
+                folders, recentPaths, CanvasDevice.GetSharedDevice().MaximumBitmapSizeInPixels, cancellationToken), cancellationToken)
+            : AutomationAnnotationParser.Parse(items, pixels.Width, pixels.Height);
         foreach (var annotation in annotations)
         {
             if (annotation.Tool == EditTool.Callout

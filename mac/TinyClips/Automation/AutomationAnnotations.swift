@@ -1,4 +1,6 @@
 import AppKit
+import Darwin
+import ImageIO
 import SwiftUI
 
 /// Parses `editor.annotate` annotations into the screenshot editor's own annotation model, so
@@ -17,6 +19,7 @@ enum AutomationAnnotations {
         "starPoints", "starInnerRatio", "polygonSides", "style", "strokeGradient", "fillGradient",
         "spotlightShape", "spotlightColor", "spotlightOpacity", "spotlightIncludeBackground",
     ]
+    private static let imageKeys: Set<String> = ["type", "bounds", "imagePath", "rotationDegrees", "opacity", "cornerRadius", "dropShadow"]
 
     /// Validates every annotation against `imagePixelSize` and returns editor annotations in
     /// normalized coordinates. Agent sizes (`lineWidth`, `fontSize`) are image pixels.
@@ -66,11 +69,12 @@ enum AutomationAnnotations {
         func fail(_ message: String) -> AutomationError {
             AutomationError(.invalidParams, "\(label).\(message)")
         }
-        if let unknown = object.keys.sorted().first(where: { !allowedKeys.contains($0) }) {
+        guard let type = object["type"] as? String else { throw fail("type is required.") }
+        let keys = type == "image" ? imageKeys : allowedKeys
+        if let unknown = object.keys.sorted().first(where: { !keys.contains($0) }) {
             throw fail("\(unknown) is not a known field.")
         }
 
-        guard let type = object["type"] as? String else { throw fail("type is required.") }
         let tool: EditTool
         switch type {
         case "rectangle": tool = .rectangle
@@ -82,13 +86,14 @@ enum AutomationAnnotations {
         case "callout": tool = .callout
         case "number": tool = .number
         case "emoji": tool = .emoji
+        case "image": tool = .image
         case "redact": tool = .blur
         case "pointer": tool = .pointer
         case "magnify": tool = .magnify
         case "spotlight": tool = .spotlight
         case "star", "triangle", "diamond", "polygon", "heart", "checkmark", "xmark": tool = .shape
         default:
-            throw fail("type must be rectangle, ellipse, star, triangle, diamond, polygon, heart, checkmark, xmark, arrow, line, pen, text, callout, number, emoji, redact, pointer, magnify, or spotlight.")
+            throw fail("type must be rectangle, ellipse, star, triangle, diamond, polygon, heart, checkmark, xmark, arrow, line, pen, text, callout, number, emoji, image, redact, pointer, magnify, or spotlight.")
         }
 
         let bounds = try parseBounds(object["bounds"], imagePixelSize: size, label: label)
@@ -158,6 +163,25 @@ enum AutomationAnnotations {
             text: "",
             points: points.map { CGPoint(x: $0.x / size.width, y: $0.y / size.height) }
         )
+
+        if tool == .image {
+            guard bounds.size.width > 0, bounds.size.height > 0 else {
+                throw fail("bounds must have positive width and height.")
+            }
+            guard let path = object["imagePath"] as? String,
+                  !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !path.utf8.contains(0) else {
+                throw fail("imagePath is required for image annotations.")
+            }
+            if let value = object["rotationDegrees"] {
+                guard let degrees = AutomationValue.double(value), (-180...180).contains(degrees) else {
+                    throw fail("rotationDegrees must be a number from -180 to 180.")
+                }
+                annotation.rotation = CGFloat(degrees) * .pi / 180
+            }
+            annotation.lineWidth = 0
+            annotation.imageAppearance = try ScreenshotStylePalette.imageAppearance(object, in: label)
+            return annotation
+        }
 
         if let value = object["style"] {
             guard tool.usesGradient else { throw fail("style is only used by shapes, arrows and lines.") }
@@ -388,7 +412,7 @@ enum AutomationAnnotations {
             annotation.points = []
             annotation.pointer = pointer
         } else if object["pointerStyle"] != nil || object["opacity"] != nil || object["shadow"] != nil {
-            throw fail("pointerStyle, opacity, and shadow are only used by pointer.")
+            throw fail("pointerStyle and shadow are only used by pointer. Opacity is only used by pointer and image.")
         }
         return annotation
     }
@@ -473,27 +497,92 @@ enum AutomationAnnotations {
         )
     }
 
+    private static func decodeOverlay(_ url: URL, remaining: Int) throws -> CGImage {
+        let descriptor = open(url.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard descriptor >= 0 else { throw ScreenshotReplacementError.unsupported }
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? file.close() }
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
+              info.st_size > 0, info.st_size <= 128 * 1024 * 1024,
+              let data = try file.read(upToCount: Int(info.st_size)), data.count == Int(info.st_size) else {
+            throw ScreenshotReplacementError.unsupported
+        }
+        // Check before allocating the next raster; the full decoder independently validates the file.
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = metadata[kCGImagePropertyPixelWidth] as? Int, width > 0,
+              let height = metadata[kCGImagePropertyPixelHeight] as? Int, height > 0 else {
+            throw ScreenshotReplacementError.unsupported
+        }
+        guard width <= remaining / height else {
+            throw AutomationError(.invalidParams, "Image annotations can use up to 32 megapixels in total.")
+        }
+        return try ScreenshotReplacement.decode(data: data).image
+    }
+
     /// Renders `annotations` onto `sourceURL` with the screenshot editor's export path and writes
     /// the result to `destinationURL`. The source file is never modified.
     @MainActor
     static func render(
         sourceURL: URL,
         annotationsJSON: Any?,
+        resolveImage: @MainActor (String) throws -> URL,
+        validateAccess: @MainActor () throws -> Void = { try Task.checkCancellation() },
         destination: (_ fileExtension: String) -> URL
-    ) throws -> (url: URL, count: Int) {
+    ) async throws -> (url: URL, count: Int) {
         let viewModel = ScreenshotEditorViewModel(url: sourceURL)
         guard let image = viewModel.originalImage,
               let rep = image.representations.first, rep.pixelsWide > 0, rep.pixelsHigh > 0 else {
             throw AutomationError(.invalidParams, "\(sourceURL.lastPathComponent) is not a readable image.")
         }
-        let annotations = try parse(
+        var annotations = try parse(
             annotationsJSON,
             imagePixelSize: CGSize(width: rep.pixelsWide, height: rep.pixelsHigh)
         )
+        let items = annotationsJSON as? [[String: Any]]
+        var cache: [URL: CGImage] = [:]
+        var remaining = 32_000_000
+        for index in annotations.indices where annotations[index].tool == .image {
+            try validateAccess()
+            guard let path = items?[index]["imagePath"] as? String else {
+                throw AutomationError(.invalidParams, "annotations[\(index)].imagePath is required.")
+            }
+            let url = try resolveImage(path)
+            if cache[url] == nil {
+                let image: CGImage
+                do {
+                    image = try await Task.detached(priority: .userInitiated) { [remaining] in
+                        try decodeOverlay(url, remaining: remaining)
+                    }.value
+                } catch let error as AutomationError {
+                    throw error
+                } catch {
+                    throw AutomationError(.invalidParams, "annotations[\(index)].imagePath must be a readable still PNG, JPEG or WebP up to 128 MiB and 32 megapixels.")
+                }
+                remaining -= image.width * image.height
+                guard remaining >= 0 else {
+                    throw AutomationError(.invalidParams, "Image annotations can use up to 32 megapixels in total.")
+                }
+                guard try resolveImage(path) == url else { throw AutomationError(.conflict, "The image source changed.") }
+                cache[url] = image
+            }
+            annotations[index].imagePixels = cache[url]
+        }
+        try validateAccess()
         viewModel.annotations = annotations
-        // Agent bounds are in-image; a lens shadow must not shift the origin of the result.
-        if annotations.contains(where: { $0.tool == .magnify }) { viewModel.expandsCanvasForAnnotations = false }
-        guard let url = viewModel.save(to: destination(viewModel.saveFormat.rawValue)) else {
+        // Rotation and shadows may extend past the source, but must not shift its origin.
+        if !cache.isEmpty || annotations.contains(where: { $0.tool == .magnify }) { viewModel.expandsCanvasForAnnotations = false }
+        if !cache.isEmpty { viewModel.saveScale = 100 }
+        let url = destination(viewModel.saveFormat.rawValue)
+        do {
+            let target = try StudioExportDestination(url: url)
+            guard target.size == nil else { throw ScreenshotReplacementError.protectedFile }
+            let stage = url.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).\(viewModel.saveFormat.rawValue)")
+            defer { try? FileManager.default.removeItem(at: stage) }
+            guard viewModel.save(to: stage) != nil else { throw ScreenshotReplacementError.renderFailed }
+            try target.commit(staged: stage)
+        } catch {
             throw AutomationError(.internal, "Could not save the annotated screenshot.")
         }
         return (url, annotations.count)

@@ -419,7 +419,7 @@ public class McpServerTests
     }
 
     [Fact]
-    public async Task ScreenshotCalloutToolRequiresEditAndForwardsItsGeometry()
+    public async Task ScreenshotAnnotationsRequireEditAndForwardCalloutAndImageGeometry()
     {
         await using var app = new FakeApp();
         await WithClientAsync(app.Environment(new StringWriter(), new StringWriter(), token: "t"), null, async (client, token) =>
@@ -427,7 +427,7 @@ public class McpServerTests
             var arguments = new Dictionary<string, object?>
             {
                 ["path"] = "shot.png",
-                ["annotations"] = new[]
+                ["annotations"] = new object[]
                 {
                     new
                     {
@@ -437,6 +437,12 @@ public class McpServerTests
                         bounds = new { x = 10, y = 20, width = 200, height = 40 },
                         points = new[] { new { x = 50, y = 100 } },
                         pointerWidth = 24,
+                    },
+                    new
+                    {
+                        type = "image", imagePath = "logo.png", rotationDegrees = -30, cornerRadius = 6, opacity = .8,
+                        bounds = new { x = 15, y = 40, width = 120, height = 96 },
+                        dropShadow = new { enabled = true, opacity = 0.35, offsetX = -8 },
                     },
                 },
             };
@@ -452,6 +458,12 @@ public class McpServerTests
             Assert.Equal("thought", (string?)annotation["calloutShape"]);
             Assert.Equal(50, (int?)annotation["points"]![0]!["x"]);
             Assert.Equal(24, (int?)annotation["pointerWidth"]);
+            var image = app.Received[^1]["params"]!["annotations"]![1]!;
+            Assert.Equal("logo.png", (string?)image["imagePath"]);
+            Assert.Equal(.8, (double?)image["opacity"]);
+            Assert.Equal(.35, (double?)image["dropShadow"]!["opacity"]);
+            Assert.Equal(-30, (int?)image["rotationDegrees"]);
+            Assert.Equal(-8, (int?)image["dropShadow"]!["offsetX"]);
         });
     }
 

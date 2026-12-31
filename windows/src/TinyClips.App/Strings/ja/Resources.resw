@@ -530,7 +530,7 @@ CLI / MCP</value>
     <value>3. 具体的な依頼を試す</value>
   </data>
   <data name="BookEditorAnnotationsAndAdjustments.Subtitle" xml:space="preserve">
-    <value>図形、直線や曲線の矢印、線、フリーハンドの線、テキスト、番号バッジ、絵文字を追加できます。追加した注釈やそのハンドルをドラッグして調整します。別の場所をクリックまたはドラッグすると、同じツールで次の注釈を追加できます。キャンバスを右クリックすると選択が解除され、ツールの既定の設定を変更できます。以前の注釈を選ぶには「選択」を使います。</value>
+    <value>図形、直線や曲線の矢印、線、フリーハンドの線、テキスト、番号バッジ、絵文字を追加できます。追加した注釈やそのハンドルをドラッグして調整します。別の場所をクリックまたはドラッグすると、同じツールで次の注釈を追加できます。キャンバスを右クリックすると選択が解除され、ツールの既定の設定を変更できます。以前の注釈を選ぶには「選択」を使います。「画像」からファイル、クリップボードの画像、新しいスクリーンショットを追加できます。Shift キーを押しながらサイズを変更すると元の縦横比に戻ります。インスペクタで回転、角の丸み、影を調整できます。</value>
   </data>
   <data name="BookEditorAnnotationsAndAdjustments.Title" xml:space="preserve">
     <value>注釈と調整</value>
@@ -15557,5 +15557,74 @@ CLI / MCP</value>
   </data>
   <data name="WelcomeWindowsWindow" xml:space="preserve">
     <value>ウィンドウのスクリーンショット</value>
+  </data>
+  <data name="EditorRailImage.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>画像を追加</value>
+  </data>
+  <data name="ShotImageAdd" xml:space="preserve">
+    <value>画像を追加</value>
+  </data>
+  <data name="ShotImageBlur.AccessibleName" xml:space="preserve">
+    <value>ぼかし</value>
+  </data>
+  <data name="ShotImageBlur.Title" xml:space="preserve">
+    <value>ぼかし</value>
+  </data>
+  <data name="ShotImageCapture.Text" xml:space="preserve">
+    <value>スクリーンショットを撮る…</value>
+  </data>
+  <data name="ShotImageCaptureFailed" xml:space="preserve">
+    <value>スクリーンショットを撮れませんでした。画面収録の権限を確認してやり直してください。</value>
+  </data>
+  <data name="ShotImageChoose.Text" xml:space="preserve">
+    <value>画像を選択…</value>
+  </data>
+  <data name="ShotImageClipboard.Text" xml:space="preserve">
+    <value>クリップボードから</value>
+  </data>
+  <data name="ShotImageEmpty" xml:space="preserve">
+    <value>クリップボードに画像がありません。画像をコピーしてからやり直してください。</value>
+  </data>
+  <data name="ShotImageFailed" xml:space="preserve">
+    <value>画像を追加できませんでした。3,200 万画素かつ 128 MB 以下の PNG、JPEG、WebP 静止画像を選択してください。</value>
+  </data>
+  <data name="ShotImageHint" xml:space="preserve">
+    <value>角をドラッグしてサイズを変更します。Shift キーを押しながらドラッグすると元の縦横比に戻ります。</value>
+  </data>
+  <data name="ShotImageOffsetX.AccessibleName" xml:space="preserve">
+    <value>横方向のオフセット</value>
+  </data>
+  <data name="ShotImageOffsetX.Title" xml:space="preserve">
+    <value>横方向のオフセット</value>
+  </data>
+  <data name="ShotImageOffsetY.AccessibleName" xml:space="preserve">
+    <value>縦方向のオフセット</value>
+  </data>
+  <data name="ShotImageOffsetY.Title" xml:space="preserve">
+    <value>縦方向のオフセット</value>
+  </data>
+  <data name="ShotImageOpacity.AccessibleName" xml:space="preserve">
+    <value>画像の不透明度</value>
+  </data>
+  <data name="ShotImageOpacity.Title" xml:space="preserve">
+    <value>画像の不透明度</value>
+  </data>
+  <data name="ShotImageShadowOpacity.AccessibleName" xml:space="preserve">
+    <value>影の不透明度</value>
+  </data>
+  <data name="ShotImageShadowOpacity.Title" xml:space="preserve">
+    <value>影の不透明度</value>
+  </data>
+  <data name="ShotImagePreviewFailed" xml:space="preserve">
+    <value>画像をプレビューできませんでした。もう一度追加してください。</value>
+  </data>
+  <data name="ShotImageRadius.AccessibleName" xml:space="preserve">
+    <value>角の半径</value>
+  </data>
+  <data name="ShotImageRadius.Title" xml:space="preserve">
+    <value>角の半径</value>
+  </data>
+  <data name="ShotImageTool" xml:space="preserve">
+    <value>画像</value>
   </data>
 </root>

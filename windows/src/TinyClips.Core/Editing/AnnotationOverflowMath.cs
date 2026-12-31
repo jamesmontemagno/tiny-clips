@@ -126,6 +126,17 @@ public static class AnnotationOverflowMath
             }
             case EditTool.Emoji:
                 return Rotated(Rect(ann.Bounds), ann.IsRotated ? ann.Rotation : 0);
+            case EditTool.Image:
+            {
+                var body = Rotated(Rect(ann.Bounds), ann.IsRotated ? ann.Rotation : 0);
+                var shadow = ann.ImageAppearance.DropShadow;
+                if (!shadow.Enabled || shadow.Opacity <= 0) return body;
+                // ShadowEffect uses half the blur as sigma. Include its three-sigma reach.
+                var reach = shadow.Blur * 1.5;
+                return Union([new(body.Left, body.Top), new(body.Right, body.Bottom),
+                    new(body.Left + shadow.OffsetX - reach, body.Top + shadow.OffsetY - reach),
+                    new(body.Right + shadow.OffsetX + reach, body.Bottom + shadow.OffsetY + reach)]);
+            }
             case EditTool.Pointer:
             {
                 var pointer = ann.Pointer ?? PointerAppearance.Default;

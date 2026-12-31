@@ -240,10 +240,28 @@ into either input.
 Review the **whole** replacement before copying or saving, even if there are no masks.
 Sensitive fields can move. Adjust or add masks, optionally run **Find sensitive text** again,
 then choose **Review privacy** and confirm after inspecting the flattened preview.
-Changing the image, masks, crop, or magnifiers requires another review, including Undo
+Changing the image, inserted images, masks, crop, or magnifiers requires another review, including Undo
 and Redo; moving an ordinary callout does not. Only a person in the editor can confirm.
 **Save** first asks for a new flattened file and then updates that copy. **Save As** creates
 another copy. Neither input is overwritten.
+
+## Add an image to a screenshot
+
+Open **Image** beside Emoji and choose **Choose Image…** (PNG, JPEG or WebP),
+**From Clipboard**, or **Take Screenshot…**. A new region, window or screen capture goes
+straight into the draft without saving a separate screenshot or changing the clipboard.
+Repeat to add more images. Each starts selected in the center of the current crop.
+
+Drag the image to move it or a corner to resize it freely. Hold **Shift** while resizing
+to restore the original proportions, even after stretching. Drag the rotation handle
+with **Shift** to snap to 15° increments. In the inspector, adjust **Image opacity** or
+round the corners. Turn on **Drop shadow** to adjust blur, shadow opacity and offsets.
+Image opacity fades the image and shadow together.
+
+On macOS, focus the image on the canvas. **Return** selects the next image and
+**Shift+Return** selects the previous one. Use the arrow keys to move or **Option**
+with the arrows to resize. Hold **Shift** for 10-pixel steps. VoiceOver offers the
+same selection, movement and sizing actions.
 
 ## Screenshot Styles
 
@@ -268,7 +286,8 @@ crop or existing markup. Finish a pending crop or text edit before switching. **
 means your working defaults or canvas differ from the saved style. Choose it again to reload.
 Changes to named styles in the editor stay local; deleting the style keeps your current values.
 
-**Restyle existing markup (N)** applies each tool or variant’s current colors and stroke widths,
+For Image, styles remember only opacity, corners and shadow, never the image or its rotation.
+**Restyle existing markup (N)** applies those settings and other tools’ current colors and stroke widths,
 including local tweaks, only to the **N** marks that would change. It preserves text layout,
 numbering and geometry, and skips redactions, lenses, pointers and emoji. Restyling and a canvas
 change each take one Undo.

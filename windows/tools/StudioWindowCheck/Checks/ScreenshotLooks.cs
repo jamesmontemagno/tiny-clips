@@ -320,6 +320,75 @@ internal sealed partial class WindowChecks
         _report.Check("one Undo removes the entire batch, not the lens", editor.Annotations.Single() == originalLens);
         await editor.RedoAsync();
         _report.Check("one Redo restores the same protected Copy and Save pixels", (await Render()).SequenceEqual(redacted));
+
+        await editor.LoadAsync(image);
+        var baseImage = editor.Bitmap;
+        var revision = editor.Revision;
+        if (!editor.ConfirmPrivacy(revision)) throw new InvalidOperationException("Expected the replacement review to be pending.");
+        var rail = DescendantIn<Microsoft.UI.Xaml.Controls.Primitives.ToggleButton>(window.Content, "EditorToolImage")
+            ?? throw new InvalidOperationException("The Image tool is missing.");
+        var menu = (MenuFlyout)rail.ContextFlyout;
+        var actions = menu.Items.OfType<MenuFlyoutItem>().ToArray();
+        _report.Check("Image is keyboard accessible and offers explicit sources without a paste shortcut",
+            rail.IsTabStop && AutomationProperties.GetName(rail) == "Image"
+            && menu.Items.Count == 3
+            && actions.Select(item => item.Text).SequenceEqual(["Choose Image…", "From Clipboard", "Take Screenshot…"]));
+        var capture = actions.Single(item => AutomationProperties.GetAutomationId(item) == "EditorImageCapture");
+        var fixture = new CapturedFrame(Enumerable.Repeat((byte)255, 2000 * 1000 * 4).ToArray(), 2000, 1000);
+        var requestsForImage = 0;
+        window.CaptureEditorImage = (requesting, title, _) =>
+        {
+            if (requesting != window || title != "Add Image") throw new InvalidOperationException("Unexpected editor capture.");
+            return Task.FromResult<CapturedFrame?>(++requestsForImage == 1 ? null : fixture);
+        };
+        async Task TakeScreenshot()
+        {
+            menu.ShowAt(rail);
+            for (var i = 0; i < 100 && !capture.IsLoaded; i++) await Task.Delay(15);
+            var peer = FrameworkElementAutomationPeer.CreatePeerForElement(capture);
+            ((IInvokeProvider)peer.GetPattern(PatternInterface.Invoke)).Invoke();
+            for (var i = 0; i < 100 && menu.IsOpen; i++) await Task.Delay(15);
+        }
+        await TakeScreenshot();
+        _report.Check("canceling image capture leaves the draft untouched",
+            requestsForImage == 1 && !editor.CanUndo && editor.IsCurrent(revision) && !editor.NeedsPrivacyReview);
+        await TakeScreenshot();
+        window.CaptureEditorImage = null;
+        var inserted = editor.Annotations.Single();
+        _report.Check("captured image is centered and selected without replacing the source",
+            inserted.Tool == EditTool.Image && inserted == editor.SelectedAnnotation && editor.IsSameDocument(revision)
+            && editor.Bitmap == baseImage && editor.NeedsPrivacyReview
+            && inserted.Bounds == new Rect(80, 80, 160, 80) && inserted.ImagePixels?.BgraPixels == fixture.BgraPixels);
+        var inspector = (EditorInspector)((FrameworkElement)window.Content).FindName("Inspector");
+        var toggle = (CheckBox)inspector.FindName("ImageShadow");
+        var opacity = (StudioSliderRow)inspector.FindName("ImageOpacity");
+        var shadowOpacity = (StudioSliderRow)inspector.FindName("ImageShadowOpacity");
+        foreach (var enabled in new[] { true, false, true })
+        {
+            toggle.IsChecked = enabled;
+            await Task.Delay(100);
+            _report.Check($"selected image shadow toggles to {enabled} at default blur",
+                inserted.ImageAppearance.DropShadow == new ScreenshotImageShadow(Enabled: enabled)
+                && opacity.ActualHeight > 0 && opacity.Value == 100);
+        }
+        opacity.Value = 60;
+        shadowOpacity.Value = 25;
+        ((StudioSliderRow)inspector.FindName("ImageBlur")).Value = 8;
+        ((StudioSliderRow)inspector.FindName("ImageOffsetY")).Value = -6;
+        await Task.Delay(100);
+        _report.Check("image and shadow opacity have distinct names and independent values",
+            opacity.AccessibleName == "Image opacity" && shadowOpacity.AccessibleName == "Shadow opacity"
+            && inserted.ImageAppearance is { Opacity: .6, DropShadow: { Enabled: true, Opacity: .25, Blur: 8, OffsetY: -6 } });
+        editor.SetRotation(30);
+        editor.BeginAnnotationEdit();
+        editor.SetImageAppearance(new() { CornerRadius = 10 });
+        editor.SetImageAppearance(new() { CornerRadius = 15, DropShadow = new(true) });
+        editor.EndAnnotationEdit();
+        await editor.UndoAsync();
+        _report.Check("one undo restores image appearance without changing rotation", inserted.Rotation == 30
+            && inserted.ImageAppearance is { CornerRadius: 0, Opacity: .6, DropShadow.Opacity: .25 });
+        await editor.RedoAsync();
+        _report.Check("redo restores the image shadow and corners", inserted.ImageAppearance is { CornerRadius: 15, DropShadow.Enabled: true });
     }
 
     private async Task CheckNewMarksAsync(EditorController editor, ScreenshotLook saved)
@@ -508,7 +577,7 @@ internal sealed partial class WindowChecks
             var initial = view.ReadDraft();
             var recent = editor.RecentEmoji.ToArray();
             _report.Check("creating a style opens Canvas with a visible sample",
-                Choices().SelectedIndex == 0 && Choices().Items.Count == 11 && initial != working && sample.ActualWidth > 0 && Grid.GetColumn((StackPanel)view.FindName("Options")) == 1);
+                Choices().SelectedIndex == 0 && Choices().Items.Count == 12 && initial != working && sample.ActualWidth > 0 && Grid.GetColumn((StackPanel)view.FindName("Options")) == 1);
             async Task ExpectRedraw(Action change)
             {
                 var drawn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -561,6 +630,14 @@ internal sealed partial class WindowChecks
             Control<Slider>("PointerSizeSlider").Value = 90;
             Choose(EditTool.Emoji);
             Control<TextBox>("CustomEmojiBox").Text = "🚀";
+            Choose(EditTool.Image);
+            await ExpectRedraw(() => Control<StudioSliderRow>("ImageOpacity").Value = 60);
+            await ExpectRedraw(() => Control<StudioSliderRow>("ImageRadius").Value = 24);
+            Control<CheckBox>("ImageShadow").IsChecked = true;
+            await ExpectRedraw(() => Control<StudioSliderRow>("ImageOffsetX").Value = -12);
+            _report.Check("Image exposes shadow controls with accessible names in the style preview",
+                Control<StackPanel>("ImageShadowSettings").ActualHeight > 0
+                && !string.IsNullOrEmpty(Control<StudioSliderRow>("ImageOffsetX").AccessibleName));
             Choose(EditTool.Redact);
             Control<StudioSegmented>("RedactStyleChoice").SelectedIndex = (int)RedactionStyle.Solid;
             _report.Check("the isolated inspector has no document or catalog actions",
@@ -579,6 +656,7 @@ internal sealed partial class WindowChecks
                 && tools.Strokes.Arrow.Width == 20 && tools.Arrow == ArrowShapeOptions.Tapered
                 && tools.Strokes.Line.Width == 3 && tools.Strokes.Pen.Width == 5 && tools.Counter.Scale == 2
                 && tools.PointerSize == 90 && tools.Emoji == "🚀" && tools.LensSize == 45 && tools.Redaction == RedactionStyle.Solid
+                && tools.Image is { CornerRadius: 24, DropShadow: { Enabled: true, OffsetX: -12 } }
                 && catalog.Looks.Single() == active && recent.SequenceEqual(editor.RecentEmoji));
             using var preview = new CanvasRenderTarget(sample.Device, 720, 400, 96);
             Color[] RenderSample(EditTool tool, ShapeKind kind = ShapeKind.Rectangle, CalloutShape? label = null)

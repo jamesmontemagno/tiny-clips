@@ -42,6 +42,12 @@ struct ScreenshotLookStyle: Codable, Equatable {
     }
 
     func restyled(_ mark: ScreenshotAnnotation, imageWidth: CGFloat) -> ScreenshotAnnotation? {
+        if mark.tool == .image {
+            guard mark.imageAppearance != tools.image else { return nil }
+            var result = mark
+            result.imageAppearance = tools.image
+            return result
+        }
         let slot = ScreenshotStyleSlot(mark.tool, shape: mark.shapeKind, callout: mark.tool == .callout ? mark.calloutShape : nil)
         return paint(for: slot).restyled(mark, imageWidth: imageWidth)
     }
@@ -180,7 +186,7 @@ struct ScreenshotLookMarks: Equatable {
             result.color = paint.color
             result.textBoxStyle = paint.style
             result.textThemeOverrides = paint.overrides
-        case .blur, .magnify, .spotlight, .emoji, .pointer, .move, .crop, .background:
+        case .blur, .magnify, .spotlight, .emoji, .image, .pointer, .move, .crop, .background:
             return nil
         }
         return result
@@ -198,8 +204,16 @@ enum ScreenshotStyleSlot: Equatable {
         case .rectangle, .circle, .arrow, .line, .pencil: self = .stroke(tool.settingID)
         case .text, .callout: self = .text(callout?.rawValue ?? "plain")
         case .number: self = .number
-        case .move, .crop, .background, .pointer, .emoji, .blur, .magnify, .spotlight: self = .other
+        case .move, .crop, .background, .pointer, .emoji, .image, .blur, .magnify, .spotlight: self = .other
         }
+    }
+}
+
+private extension KeyedDecodingContainer {
+    // Only a missing field (pre-Image recipes) defaults. Reject a malformed appearance.
+    func decode(_ type: ScreenshotImageAppearance.Type, forKey key: Key) throws -> ScreenshotImageAppearance {
+        guard contains(key) else { return .init() }
+        return try ScreenshotImageAppearance(from: superDecoder(forKey: key))
     }
 }
 
@@ -301,6 +315,7 @@ struct ScreenshotToolStyles: Codable, Equatable {
     var lens = MagnifyLens()
     var lensSize = MagnifyLens.defaultSizePercent
     var emoji = EmojiPalette.defaultEmoji
+    var image = ScreenshotImageAppearance()
     var redaction: RedactionStrength = .medium
     var pixelate = false
 
@@ -356,6 +371,7 @@ struct ScreenshotToolStyles: Codable, Equatable {
             && Pointer.sizeRange.contains(pointer.size)
             && MagnifyLens.zoomRange.contains(lens.zoom) && MagnifyLens.sizeRange.contains(lensSize)
             && emoji.count == 1 && EmojiAnnotationMath.emoji(from: emoji) == emoji
+            && image.isValid
             && !(pixelate && redaction == .solid)
     }
 }
@@ -433,6 +449,13 @@ struct ScreenshotDefaultToolPreferences {
         update(\.lens)
         update(\.lensSize)
         update(\.emoji)
+        update(\.image.opacity)
+        update(\.image.cornerRadius)
+        update(\.image.dropShadow.enabled)
+        update(\.image.dropShadow.blur)
+        update(\.image.dropShadow.opacity)
+        update(\.image.dropShadow.offsetX)
+        update(\.image.dropShadow.offsetY)
         update(\.redaction)
         update(\.pixelate)
         guard resolved(saved, over: fallback).isValid else { throw Failure.invalid }

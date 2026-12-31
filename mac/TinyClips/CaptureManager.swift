@@ -1284,7 +1284,7 @@ class CaptureManager: ObservableObject {
 
     private func showScreenshotPicker(cursorScreen: NSScreen? = nil) {
         // A previous editor's close callback may request its picker during a new Studio take.
-        guard screenshotPickerPanel == nil, studioSegmentReceiver == nil, !isCapturingReplacement else { return }
+        guard screenshotPickerPanel == nil, studioSegmentReceiver == nil, !isCapturingEditorImage else { return }
         dismissRecordingPicker()
         let settings = CaptureSettings.shared
         let panel = CapturePickerPanel(
@@ -1683,20 +1683,45 @@ class CaptureManager: ObservableObject {
         }
     }
 
-    private var isCapturingReplacement = false
+    private var isCapturingEditorImage = false
 
     func captureReplacement() async throws -> ScreenshotReplacement? {
+        guard let frame = try await captureEditorImage(for: .replace) else { return nil }
+        return try ScreenshotReplacement(image: frame.image, scale: frame.scaleFactor)
+    }
+
+    func captureEditorImage(for action: ScreenshotEditorCapture) async throws -> (image: CGImage, scaleFactor: CGFloat)? {
+        try await performEditorCapture(for: action, checkPermission: { await PermissionManager.shared.checkPermission() }) {
+            try await pickEditorImage(for: action)
+        }
+    }
+
+    // Editor captures return pixels to the requesting draft, never to the screenshot output router.
+    func performEditorCapture(
+        for action: ScreenshotEditorCapture,
+        checkPermission: @MainActor () async -> Bool,
+        acquire: @MainActor () async throws -> (image: CGImage, scaleFactor: CGFloat)?
+    ) async throws -> (image: CGImage, scaleFactor: CGFloat)? {
         guard !isAnyCaptureInProgress, !isScreenshotRecoveryInProgress else {
             throw ScreenshotReplacementError.busy
         }
         isCapturePreparationInProgress = true
-        isCapturingReplacement = true
+        isCapturingEditorImage = true
         defer {
-            isCapturingReplacement = false
+            isCapturingEditorImage = false
             isScreenshotCaptureInProgress = false
             isCapturePreparationInProgress = false
         }
-        guard await PermissionManager.shared.checkPermission() else { return nil }
+        guard await checkPermission() else {
+            if action == .add { throw ScreenshotImageInput.Failure.denied }
+            return nil
+        }
+        guard let frame = try await acquire() else { return nil }
+        try ScreenshotReplacement.validate(width: frame.image.width, height: frame.image.height)
+        return frame
+    }
+
+    private func pickEditorImage(for action: ScreenshotEditorCapture) async throws -> (image: CGImage, scaleFactor: CGFloat)? {
         let screen = screenUnderMouseCursor()
         let settings = CaptureSettings.shared
         let pick: (CapturePickerMode, Int)? = await withCheckedContinuation { continuation in
@@ -1704,7 +1729,7 @@ class CaptureManager: ObservableObject {
                 countdownEnabled: settings.screenshotCountdownEnabled,
                 countdownDuration: settings.screenshotCountdownDuration,
                 freezeBeforeSelecting: settings.screenshotFreezeBeforeSelecting,
-                isReplacement: true,
+                editorCapture: action,
                 onCapture: { mode, enabled, duration, _ in
                     continuation.resume(returning: (mode, enabled ? duration : 0))
                 },
@@ -1717,7 +1742,7 @@ class CaptureManager: ObservableObject {
         guard let (mode, countdown) = pick,
               let frame = try await acquireScreenshot(mode: mode, countdown: countdown, cursorScreen: screen)
         else { return nil }
-        return try ScreenshotReplacement(image: frame.image, scale: frame.scaleFactor)
+        return (frame.image, frame.scaleFactor)
     }
 
     // Acquisition has no output policy or file lease. Only the ordinary capture caller delivers it.
