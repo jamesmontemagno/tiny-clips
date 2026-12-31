@@ -3256,6 +3256,40 @@ class ScreenshotEditorViewModel: ObservableObject {
         editableSelectionIndex != nil
     }
 
+    var canDuplicateSelectedAnnotation: Bool {
+        guard !isStyleDraft, !isReplacingImage, !isReviewingSensitiveText, canApplyLook,
+              let index = editableSelectionIndex else { return false }
+        return annotations[index].tool != .spotlight
+    }
+
+    @discardableResult
+    func duplicateSelectedAnnotation() -> Bool {
+        guard canDuplicateSelectedAnnotation, canvasDrag == nil, let index = editableSelectionIndex else { return false }
+        let original = annotations[index]
+        let bounds = markBounds(original)
+        let limits = scaledRect(reachArea(for: original.tool), imageSize: imagePixelSize, origin: .zero)
+
+        func offset(start: CGFloat, end: CGFloat, lower: CGFloat, upper: CGFloat) -> CGFloat {
+            let forward = max(0, min(16, floor(upper - end)))
+            let backward = max(0, min(16, floor(start - lower)))
+            return forward >= backward ? forward : -backward
+        }
+
+        var copy = original.duplicated(offset: CGPoint(
+            x: offset(start: bounds.minX, end: bounds.maxX, lower: limits.minX, upper: limits.maxX) / imagePixelSize.width,
+            y: offset(start: bounds.minY, end: bounds.maxY, lower: limits.minY, upper: limits.maxY) / imagePixelSize.height
+        ))
+        recordHistory()
+        if copy.tool == .number {
+            copy.text = "\(nextNumberLabel)"
+            nextNumberLabel += 1
+        }
+        annotations.insert(copy, at: index + 1)
+        selectedAnnotationIndex = index + 1
+        markDirty()
+        return true
+    }
+
     @discardableResult
     func deleteSelectedAnnotation() -> Bool {
         guard let index = editableSelectionIndex else { return false }

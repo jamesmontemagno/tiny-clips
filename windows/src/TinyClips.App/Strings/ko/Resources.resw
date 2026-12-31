@@ -2614,6 +2614,15 @@ CLI / MCP</value>
   <data name="EditorDraw" xml:space="preserve">
     <value>그리기</value>
   </data>
+  <data name="EditorDuplicateCommand.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>주석 복제</value>
+  </data>
+  <data name="EditorDuplicateCommand.Label" xml:space="preserve">
+    <value>복제</value>
+  </data>
+  <data name="EditorDuplicateCommand.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>주석 복제 (Ctrl+D)</value>
+  </data>
   <data name="EditorEditText" xml:space="preserve">
     <value>텍스트 편집…</value>
   </data>

@@ -1636,6 +1636,18 @@ extension ScreenshotEditorView {
             && !viewModel.replacementSaves.protectsInputs && !viewModel.isReplacingImage
     }
 
+    private var canDuplicateAnnotation: Bool {
+        !isPreviewing && !isSaving && !lifecycle.isFinishing && !isTextInputActive
+            && viewModel.canDuplicateSelectedAnnotation
+    }
+
+    private func duplicateAnnotation() {
+        guard canDuplicateAnnotation, NSApp.modalWindow == nil,
+              NSApp.keyWindow?.attachedSheet == nil, !(NSApp.keyWindow?.firstResponder is NSTextView) else { return }
+        if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat { return }
+        viewModel.duplicateSelectedAnnotation()
+    }
+
     private var commandActions: ScreenshotEditorCommandActions {
         ScreenshotEditorCommandActions(
             close: requestClose,
@@ -1651,6 +1663,7 @@ extension ScreenshotEditorView {
             revealInFinder: openSaveFolder,
             undo: viewModel.undo,
             redo: viewModel.redo,
+            duplicateAnnotation: duplicateAnnotation,
             deleteSelectedAnnotation: { viewModel.deleteSelectedAnnotation() },
             clearAnnotations: { showClearAnnotationsConfirmation = true },
             applyCrop: applyCrop,
@@ -1663,6 +1676,7 @@ extension ScreenshotEditorView {
             nativeSizeZoom: nativeSizeZoom,
             canUndo: viewModel.canUndo,
             canRedo: viewModel.canRedo,
+            canDuplicateAnnotation: canDuplicateAnnotation,
             canDeleteSelectedAnnotation: viewModel.canDeleteSelectedAnnotation,
             hasAnnotations: viewModel.hasAnnotations,
             canApplyCrop: viewModel.canApplyCrop,
@@ -1789,6 +1803,13 @@ extension ScreenshotEditorView {
                 .disabled(!viewModel.canRedo || isPhraseFocused)
                 .keyboardShortcut("Z", modifiers: [.command, .shift])
                 .help(L10n.text("EditorRedoHelp"))
+
+                Button(action: duplicateAnnotation) {
+                    Label(L10n.text("EditorDuplicateAnnotation"), systemImage: "plus.square.on.square")
+                        .labelStyle(.iconOnly)
+                }
+                .disabled(!canDuplicateAnnotation)
+                .help(L10n.text("EditorDuplicateAnnotation"))
 
                 Button {
                     showClearAnnotationsConfirmation = true

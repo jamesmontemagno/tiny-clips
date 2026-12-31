@@ -40,6 +40,15 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
                                                    placement: .fit).map(mark)
         XCTAssertTrue(mapped.imagePixels === pixels)
         XCTAssertEqual(mapped.rect, mark.rect)
+
+        editor.selectedAnnotationIndex = 0
+        XCTAssertTrue(editor.duplicateSelectedAnnotation())
+        editor.updateSelectedAnnotationRotationDegrees(30)
+        XCTAssertNotEqual(editor.annotations[1].id, mark.id)
+        XCTAssertTrue(editor.annotations[1].imagePixels === pixels)
+        XCTAssertEqual(editor.annotations[0].rotation, mark.rotation)
+        XCTAssertEqual(editor.annotations[1].rotation, .pi / 6, accuracy: 1e-8)
+        XCTAssertNotNil(editor.renderFinalImage())
     }
 
     @MainActor
@@ -1804,6 +1813,8 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         editor.selectedTool = .rectangle
         editor.selectedTool = .spotlight
         XCTAssertEqual(editor.selectedAnnotationIndex, 1)
+        XCTAssertFalse(editor.canDuplicateSelectedAnnotation)
+        XCTAssertFalse(editor.duplicateSelectedAnnotation())
         editor.setAdjustingSpotlight(true)
         var style = editor.spotlightForInspector
         style.opacity = 0.3
@@ -2512,6 +2523,84 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         XCTAssertEqual(editor.annotations.first?.points, [tail, moved])
         XCTAssertEqual(editor.annotations.count, 1)
         XCTAssertEqual(editor.selectedTool, .arrow)
+    }
+
+    @MainActor
+    func testDuplicateArrowOffsetsBoundsAndPointsWithoutChangingStacking() throws {
+        let (editor, cleanup) = try makeEditor(width: 512, height: 256)
+        defer { cleanup() }
+        editor.selectedTool = .move
+        XCTAssertFalse(editor.duplicateSelectedAnnotation())
+        XCTAssertFalse(editor.canUndo)
+
+        let original = ScreenshotAnnotation(
+            tool: .arrow, rect: CGRect(x: 0.5, y: 0.5, width: -0.25, height: -0.125),
+            color: .blue, gradient: .berry, lineWidth: 6, text: "",
+            points: [CGPoint(x: 0.5, y: 0.5), CGPoint(x: 0.25, y: 0.375)],
+            outlineColor: .white, outlineWidth: 2)
+        let later = ScreenshotAnnotation(tool: .rectangle, rect: CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5),
+                                         color: .red, lineWidth: 4, text: "", points: [])
+        editor.annotations = [original, later]
+        editor.selectedAnnotationIndex = 0
+        XCTAssertTrue(editor.duplicateSelectedAnnotation())
+        let copy = editor.annotations[1]
+        XCTAssertNotEqual(copy.id, original.id)
+        XCTAssertEqual(editor.annotations.map(\.id), [original.id, copy.id, later.id])
+        XCTAssertEqual(editor.selectedAnnotationIndex, 1)
+        XCTAssertEqual(copy.rect.origin, CGPoint(x: 0.53125, y: 0.5625))
+        XCTAssertEqual(copy.rect.size, original.rect.size)
+        XCTAssertEqual(copy.points, [CGPoint(x: 0.53125, y: 0.5625), CGPoint(x: 0.28125, y: 0.4375)])
+        XCTAssertEqual(copy.gradient, original.gradient)
+        XCTAssertEqual(copy.outlineWidth, original.outlineWidth)
+        XCTAssertEqual(editor.annotations[0].points, original.points)
+        editor.undo()
+        XCTAssertEqual(editor.annotations.map(\.id), [original.id, later.id])
+        XCTAssertFalse(editor.canUndo)
+        editor.redo()
+        XCTAssertEqual(editor.annotations.map(\.id), [original.id, copy.id, later.id])
+    }
+
+    @MainActor
+    func testDuplicateBadgeConsumesNextNumberAsOneUndoStep() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.selectedTool = .number
+        editor.placeNumberAnnotation(at: CGPoint(x: 0.25, y: 0.5))
+        editor.placeNumberAnnotation(at: CGPoint(x: 0.75, y: 0.5))
+        editor.selectedAnnotationIndex = 0
+        XCTAssertTrue(editor.duplicateSelectedAnnotation())
+        let copy = editor.annotations[1]
+        XCTAssertEqual(editor.annotations.map(\.text), ["1", "3", "2"])
+        XCTAssertEqual(editor.nextNumberLabel, 4)
+        editor.undo()
+        XCTAssertEqual(editor.annotations.map(\.text), ["1", "2"])
+        XCTAssertEqual(editor.nextNumberLabel, 3)
+        editor.redo()
+        XCTAssertEqual(editor.annotations[1].id, copy.id)
+        XCTAssertEqual(editor.annotations[1].text, "3")
+        XCTAssertEqual(editor.nextNumberLabel, 4)
+    }
+
+    @MainActor
+    func testDuplicateRedactionAtCropEdgeKeepsBothAreasMasked() throws {
+        let (editor, cleanup) = try makeEditor(width: 800, height: 600)
+        defer { cleanup() }
+        let crop = CGRect(x: 100, y: 50, width: 400, height: 200)
+        let bounds = CGRect(x: 480, y: 230, width: 20, height: 20)
+        let original = ScreenshotAnnotation(
+            tool: .blur, rect: ScreenshotEditorViewModel.normalizedRect(bounds, in: editor.imagePixelSize),
+            color: .black, lineWidth: 0, text: "", points: [], isOpaqueRedaction: true)
+        editor.annotations = [original]
+        XCTAssertTrue(applyCrop(editor, to: crop, sourceSize: editor.imagePixelSize))
+        editor.selectedAnnotationIndex = 0
+        XCTAssertTrue(editor.duplicateSelectedAnnotation())
+        XCTAssertEqual(editor.markBounds(editor.annotations[1]).minX, 464, accuracy: 1e-8)
+        XCTAssertEqual(editor.markBounds(editor.annotations[1]).minY, 214, accuracy: 1e-8)
+        let rendered = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
+        for (x, y) in [(397, 197), (368, 168)] {
+            let pixel = try XCTUnwrap(rendered.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+            XCTAssertLessThan(pixel.redComponent, 0.01)
+        }
     }
 
     @MainActor
