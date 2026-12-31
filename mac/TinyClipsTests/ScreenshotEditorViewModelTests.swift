@@ -2448,6 +2448,28 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testLateGradientAngleEditDoesNotRestoreClearedStrokeGradient() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.selectedTool = .arrow
+        editor.setStrokeGradient(.berry)
+        editor.handleDragEnd(start: CGPoint(x: 0.2, y: 0.5), end: CGPoint(x: 0.8, y: 0.5))
+
+        let source = Binding(get: { editor.inspectorGradient }, set: editor.setStrokeGradient)
+        let paint = try XCTUnwrap(MarkGradientEditor.editablePaint(from: source))
+        let angle = paint.angle
+        angle.wrappedValue = 90
+        XCTAssertEqual(editor.annotations.first?.gradient?.angle, 90)
+        XCTAssertEqual(angle.wrappedValue, 90)
+
+        editor.setStrokeColor(.red)
+        XCTAssertNil(MarkGradientEditor.editablePaint(from: source))
+        XCTAssertEqual(paint.wrappedValue, .berry)
+        angle.wrappedValue = 180
+        XCTAssertNil(editor.annotations.first?.gradient)
+    }
+
+    @MainActor
     func testGradientFillFromNoneSurvivesOpacityAndAnUndoableAngleDrag() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }

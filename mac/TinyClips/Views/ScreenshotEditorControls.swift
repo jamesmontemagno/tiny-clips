@@ -571,7 +571,7 @@ struct SwatchColorPicker: View {
                         .accessibilityAddTraits(selected ? [.isSelected] : [])
                     }
                 }
-                if let paint = Binding(gradient) {
+                if let paint = MarkGradientEditor.editablePaint(from: gradient) {
                     MarkGradientEditor(label: label, paint: paint, onEditingChanged: onGradientEditing)
                 } else {
                     Button(L10n.text("ShotToolsCustomGradient")) {
@@ -607,6 +607,18 @@ struct MarkGradientEditor: View {
     @Binding var paint: MarkGradient
     var onEditingChanged: (Bool) -> Void
     @State private var isDraggingStop = false
+
+    static func editablePaint(from gradient: Binding<MarkGradient?>) -> Binding<MarkGradient>? {
+        guard let snapshot = gradient.wrappedValue else { return nil }
+        // The angle field can finish editing after the gradient has been cleared.
+        return Binding(
+            get: { gradient.wrappedValue ?? snapshot },
+            set: { paint, transaction in
+                guard gradient.wrappedValue != nil else { return }
+                gradient.transaction(transaction).wrappedValue = paint
+            }
+        )
+    }
 
     private var angleText: String {
         paint.angle.map { "\($0.formatted(.number.precision(.fractionLength(0...2))))°" } ?? L10n.text("EditorLabelAuto")
