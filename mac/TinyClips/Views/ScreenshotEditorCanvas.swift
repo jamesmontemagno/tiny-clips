@@ -462,7 +462,7 @@ struct ScreenshotEditorCanvasView: View {
                         ?? CGRect(origin: frameImageOrigin, size: frameImageSize)
                     ImageKeyboardTarget(viewModel: viewModel, annotation: selectedImage)
                         .frame(width: max(1, rect.width), height: max(1, rect.height))
-                        .rotationEffect(.radians(selectedImage?.rotation ?? 0))
+                        .rotationEffect(.radians(Double(selectedImage?.rotation ?? 0)))
                         .position(x: rect.midX, y: rect.midY)
                 }
 

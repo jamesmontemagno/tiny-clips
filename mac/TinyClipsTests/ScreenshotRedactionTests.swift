@@ -96,7 +96,12 @@ final class ScreenshotRedactionTests: XCTestCase {
         editor.selectedTool = .magnify
         editor.updateLens(MagnifyLens(), sizePercent: 40)
         editor.placeLens(at: CGPoint(x: 0.6, y: 0.4))
-        XCTAssertLessThan(try luminance(XCTUnwrap(editor.renderFinalImage()), x: 120, y: 40), 0.01)
+        XCTAssertEqual(editor.annotations.last?.tool, .magnify)
+        let lensed = try XCTUnwrap(editor.renderFinalImage())
+        // Lenses sit below other marks, so the image still covers the lens center.
+        XCTAssertGreaterThan(try luminance(lensed, x: 120, y: 40), 0.6)
+        // Above the image, the lens magnifies the black source beneath the image, not its green pixels.
+        XCTAssertLessThan(try luminance(lensed, x: 120, y: 24), 0.01)
     }
 
     // MARK: - Levels

@@ -662,21 +662,23 @@ final class AutomationCaptureTargetsTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
 
         let sourceURL = directory.appendingPathComponent("source.png")
-        let bitmap = try XCTUnwrap(NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: 400, pixelsHigh: 200, bitsPerSample: 8, samplesPerPixel: 4,
-            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
-        ))
-        let context = try XCTUnwrap(NSGraphicsContext(bitmapImageRep: bitmap)).cgContext
-        context.setFillColor(NSColor.white.cgColor)
-        context.fill(CGRect(x: 0, y: 0, width: 400, height: 200))
-        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: sourceURL)
+        // Each PNG gets its own bitmap; encoding one rep again after more drawing can repeat its first image.
+        func solidPNG(_ color: NSColor) throws -> Data {
+            let bitmap = try XCTUnwrap(NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 400, pixelsHigh: 200, bitsPerSample: 8, samplesPerPixel: 4,
+                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+            ))
+            let context = try XCTUnwrap(NSGraphicsContext(bitmapImageRep: bitmap)).cgContext
+            context.setFillColor(color.cgColor)
+            context.fill(CGRect(x: 0, y: 0, width: 400, height: 200))
+            return try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        }
+        try solidPNG(.white).write(to: sourceURL)
         let sourceData = try Data(contentsOf: sourceURL)
 
         var askedForDestination = false
         let logo = directory.appendingPathComponent("logo.png")
-        context.setFillColor(NSColor.red.cgColor)
-        context.fill(CGRect(x: 0, y: 0, width: 400, height: 200))
-        let logoData = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        let logoData = try solidPNG(.red)
         try logoData.write(to: logo)
         let image: [String: Any] = ["type": "image", "imagePath": logo.path,
                                     "bounds": ["x": 200, "y": 50, "width": 100, "height": 50]]
