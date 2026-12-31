@@ -83,11 +83,24 @@ jobs:
 
       - name: Build and package MSIX
         shell: pwsh
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: |
           New-Item -ItemType Directory -Force -Path artifacts/windows | Out-Null
           "### Direct package sizes" >> $env:GITHUB_STEP_SUMMARY
           "| Architecture | Compressed size |" >> $env:GITHUB_STEP_SUMMARY
           "|---|---:|" >> $env:GITHUB_STEP_SUMMARY
+
+          $sentrySymbolProperties = @()
+          if (-not [string]::IsNullOrWhiteSpace($env:SENTRY_AUTH_TOKEN)) {
+            $sentrySymbolProperties = @(
+              "-p:SentryUploadSymbols=true",
+              "-p:SentryOrg=refractored-llc",
+              "-p:SentryProject=tiny-clips-windows"
+            )
+          } else {
+            Write-Warning "SENTRY_AUTH_TOKEN is not configured; Windows PDBs will not be uploaded to Sentry."
+          }
 
           # Direct release packages bundle the .NET 11 runtime and the Windows App SDK runtime and run
           # on CoreCLR, like the Store flavor (no NativeAOT, no trimming).
@@ -131,6 +144,7 @@ jobs:
               -p:AppxBundle=Never `
               -p:UapAppxPackageBuildMode=SideloadOnly `
               -p:AppxPackageSigningEnabled=false `
+              @sentrySymbolProperties `
               -v:minimal
             if ($LASTEXITCODE -ne 0) { throw "MSIX build failed for $($p.Platform)." }
 

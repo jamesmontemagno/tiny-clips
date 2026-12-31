@@ -2,6 +2,7 @@ import AppKit
 import Darwin
 import ImageIO
 import SwiftUI
+import Sentry
 import UniformTypeIdentifiers
 
 enum TinyClipsRuntime {
@@ -207,9 +208,28 @@ struct TinyClipsApp: App {
             exit(EXIT_FAILURE)
         }
 
+        SentrySDK.start { options in
+            options.dsn = ProcessInfo.processInfo.environment["SENTRY_DSN"]
+                ?? "https://c15b401eac9d6c42508245ba11ec5b5d@o4512545015726080.ingest.us.sentry.io/4512696997969920"
+            options.sendDefaultPii = false
+            options.enableUncaughtNSExceptionReporting = true
+#if DEBUG
+            options.environment = ProcessInfo.processInfo.environment["SENTRY_ENVIRONMENT"] ?? "development"
+            options.tracesSampleRate = 1.0
+#else
+            options.environment = ProcessInfo.processInfo.environment["SENTRY_ENVIRONMENT"] ?? "production"
+            options.tracesSampleRate = 0.1
+#endif
+        }
+        let startupTransaction = SentrySDK.startTransaction(
+            name: "Tiny Clips Startup",
+            operation: "app.startup",
+            bindToScope: true
+        )
         let captureManager = CaptureManager()
         AutomationController.shared.activate(captureManager: captureManager)
         _captureManager = StateObject(wrappedValue: captureManager)
+        startupTransaction.finish()
     }
 
     var body: some Scene {

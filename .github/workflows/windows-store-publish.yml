@@ -117,9 +117,22 @@ jobs:
 
       - name: Build Store upload package
         shell: pwsh
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: |
           $packageDir = Join-Path (Resolve-Path ".") "artifacts/store/"
           New-Item -ItemType Directory -Force -Path $packageDir | Out-Null
+
+          $sentrySymbolProperties = @()
+          if (-not [string]::IsNullOrWhiteSpace($env:SENTRY_AUTH_TOKEN)) {
+            $sentrySymbolProperties = @(
+              "-p:SentryUploadSymbols=true",
+              "-p:SentryOrg=refractored-llc",
+              "-p:SentryProject=tiny-clips-windows"
+            )
+          } else {
+            Write-Warning "SENTRY_AUTH_TOKEN is not configured; Windows PDBs will not be uploaded to Sentry."
+          }
 
           $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
           $vsInstallRoot = & $vswhere -latest -products '*' `
@@ -151,6 +164,7 @@ jobs:
             -p:AppxBundlePlatforms="x64|ARM64" `
             -p:UapAppxPackageBuildMode=StoreUpload `
             -p:AppxPackageSigningEnabled=false `
+            @sentrySymbolProperties `
             -p:DebugSymbols=true `
             -p:DebugType=portable `
             -p:AppxSymbolPackageEnabled=true `

@@ -15,6 +15,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Windows.AppNotifications;
 using Microsoft.Windows.AppNotifications.Builder;
+using Sentry;
 using TinyClips.App.Controls;
 using TinyClips.App.Controls.ClipsLibrary;
 using TinyClips.App.Infrastructure;
@@ -214,6 +215,23 @@ public partial class App : Application
 
     public App()
     {
+        SentrySdk.Init(options =>
+        {
+            options.Dsn = Environment.GetEnvironmentVariable("SENTRY_DSN")
+                ?? "https://3539b496241cedb2bba09f9281e73b46@o4512545015726080.ingest.us.sentry.io/4512696998035456";
+            options.SendDefaultPii = false;
+            options.IsGlobalModeEnabled = true;
+            options.AutoSessionTracking = true;
+#if DEBUG
+            options.Environment = Environment.GetEnvironmentVariable("SENTRY_ENVIRONMENT") ?? "development";
+            options.TracesSampleRate = 1.0;
+#else
+            options.Environment = Environment.GetEnvironmentVariable("SENTRY_ENVIRONMENT") ?? "production";
+            options.TracesSampleRate = 0.1;
+#endif
+        });
+        var startupTransaction = SentrySdk.StartTransaction("Tiny Clips Startup", "app.startup");
+
         Settings.AppLanguage.Current.Initialize();
 #if TINYCLIPS_NIGHTLY_BUILD
         CaptureSettings.DefaultFolderName = "TinyClips Nightly";
@@ -254,6 +272,7 @@ public partial class App : Application
             .BuildServiceProvider();
 
         ApplyTheme();
+        startupTransaction.Finish();
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)

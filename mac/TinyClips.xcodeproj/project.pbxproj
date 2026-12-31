@@ -321,6 +321,8 @@
 		B3EB92CF2F3FCA0B002723CD /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = B3EB92CE2F3FCA0B002723CD /* Sparkle */; };
 		B4EB92CF2F3FCA0B002723CD /* libwebp in Frameworks */ = {isa = PBXBuildFile; productRef = B4EB92CE2F3FCA0B002723CD /* libwebp */; };
 		B4EB92CF2F3FCA0B002723CE /* libwebp in Frameworks */ = {isa = PBXBuildFile; productRef = B4EB92CE2F3FCA0B002723CD /* libwebp */; };
+		C3EB92CF2F3FCA0B002723CD /* Sentry in Frameworks */ = {isa = PBXBuildFile; productRef = C3EB92CE2F3FCA0B002723CD /* Sentry */; };
+		C3EB92CF2F3FCA0B002723CE /* Sentry in Frameworks */ = {isa = PBXBuildFile; productRef = C3EB92CE2F3FCA0B002723CD /* Sentry */; };
 		B30000000000000000000001 /* CaptureMathTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000001 /* CaptureMathTests.swift */; };
 		D61700000000000000000004 /* GifTimingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D61700000000000000000005 /* GifTimingTests.swift */; };
 		D61700000000000000000006 /* GifTrimmerTimingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D61700000000000000000007 /* GifTrimmerTimingTests.swift */; };
@@ -749,6 +751,7 @@
 			files = (
 				B3EB92CF2F3FCA0B002723CD /* Sparkle in Frameworks */,
 				B4EB92CF2F3FCA0B002723CD /* libwebp in Frameworks */,
+				C3EB92CF2F3FCA0B002723CD /* Sentry in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -757,6 +760,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B4EB92CF2F3FCA0B002723CE /* libwebp in Frameworks */,
+				C3EB92CF2F3FCA0B002723CE /* Sentry in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1154,6 +1158,7 @@
 			productReference = A1000000000000000000000E /* TinyClips.app */;
 			packageProductDependencies = (
 				B4EB92CE2F3FCA0B002723CD /* libwebp */,
+				C3EB92CE2F3FCA0B002723CD /* Sentry */,
 			);
 			productType = "com.apple.product-type.application";
 		};
@@ -1174,6 +1179,7 @@
 			productReference = A2000000000000000000000E /* TinyClipsMAS.app */;
 			packageProductDependencies = (
 				B4EB92CE2F3FCA0B002723CD /* libwebp */,
+				C3EB92CE2F3FCA0B002723CD /* Sentry */,
 			);
 			productType = "com.apple.product-type.application";
 		};
@@ -1236,6 +1242,7 @@
 			packageReferences = (
 				B3EB92CD2F3FCA0B002723CD /* XCRemoteSwiftPackageReference "Sparkle" */,
 				B4EB92CD2F3FCA0B002723CD /* XCRemoteSwiftPackageReference "libwebp-Xcode" */,
+				C3EB92CD2F3FCA0B002723CD /* XCRemoteSwiftPackageReference "sentry-cocoa" */,
 			);
 			productRefGroup = C10000000000000000000007 /* Products */;
 			projectDirPath = "";
@@ -2084,6 +2091,14 @@
 				minimumVersion = 2.8.1;
 			};
 		};
+		C3EB92CD2F3FCA0B002723CD /* XCRemoteSwiftPackageReference "sentry-cocoa" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/getsentry/sentry-cocoa.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 9.38.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -2096,6 +2111,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = B3EB92CD2F3FCA0B002723CD /* XCRemoteSwiftPackageReference "Sparkle" */;
 			productName = Sparkle;
+		};
+		C3EB92CE2F3FCA0B002723CD /* Sentry */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C3EB92CD2F3FCA0B002723CD /* XCRemoteSwiftPackageReference "sentry-cocoa" */;
+			productName = Sentry;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
