@@ -2665,6 +2665,54 @@ Fora da captura</value>
   <data name="EditorMagnify" xml:space="preserve">
     <value>Ampliar</value>
   </data>
+  <data name="EditorSpotlight" xml:space="preserve">
+    <value>Holofote</value>
+  </data>
+  <data name="EditorSpotlightRail.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Holofote: escurece tudo fora de uma área</value>
+  </data>
+  <data name="EditorSpotlightHint" xml:space="preserve">
+    <value>Arraste para escolher a área que fica iluminada. Todo o resto é escurecido. Mantenha Shift pressionado para um quadrado ou círculo.</value>
+  </data>
+  <data name="EditorSpotlightAdjust" xml:space="preserve">
+    <value>Arraste a abertura para movê-la ou puxe uma alça de canto para redimensioná-la. As teclas de seta a deslocam.</value>
+  </data>
+  <data name="EditorSpotlightOnlyOne" xml:space="preserve">
+    <value>Uma captura de tela pode ter apenas um holofote. Ajuste o holofote selecionado.</value>
+  </data>
+  <data name="EditorSpotlightDescription" xml:space="preserve">
+    <value>Abertura do holofote em {0:0}, {1:0}. {2:0} por {3:0} pixels.</value>
+  </data>
+  <data name="EditorSpotlightShapeText.Text" xml:space="preserve">
+    <value>Forma</value>
+  </data>
+  <data name="EditorSpotlightShapeName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Forma do holofote</value>
+  </data>
+  <data name="EditorSpotlightRectangleContent.Content" xml:space="preserve">
+    <value>Retângulo</value>
+  </data>
+  <data name="EditorSpotlightEllipseContent.Content" xml:space="preserve">
+    <value>Elipse</value>
+  </data>
+  <data name="EditorSpotlightTintText.Text" xml:space="preserve">
+    <value>Tonalidade</value>
+  </data>
+  <data name="EditorSpotlightTintName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Tonalidade do holofote</value>
+  </data>
+  <data name="EditorSpotlightOpacityName.Header" xml:space="preserve">
+    <value>Opacidade</value>
+  </data>
+  <data name="EditorSpotlightOpacityName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Opacidade do holofote</value>
+  </data>
+  <data name="EditorSpotlightIncludeBackgroundName.Header" xml:space="preserve">
+    <value>Incluir plano de fundo</value>
+  </data>
+  <data name="EditorSpotlightIncludeBackgroundName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Incluir plano de fundo</value>
+  </data>
   <data name="EditorManageButton.Content" xml:space="preserve">
     <value>Gerenciar estilos…</value>
   </data>
@@ -13422,6 +13470,54 @@ Ajuste a velocidade até ficar confortável para ler.</value>
   </data>
   <data name="StudioSpeechWithoutCaptions" xml:space="preserve">
     <value>Exportar sem legendas</value>
+  </data>
+  <data name="StudioSpotlight" xml:space="preserve">
+    <value>Holofote</value>
+  </data>
+  <data name="StudioSpotlightAddButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Adicionar holofote</value>
+  </data>
+  <data name="StudioSpotlightAddButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Escurece tudo, exceto uma área, na agulha de reprodução</value>
+  </data>
+  <data name="StudioSpotlightIncludeBackgroundToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Incluir plano de fundo</value>
+  </data>
+  <data name="StudioSpotlightIncludeBackgroundToggle.Header" xml:space="preserve">
+    <value>Incluir plano de fundo</value>
+  </data>
+  <data name="StudioSpotlightIncludeBackgroundToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Também escurece o plano de fundo ao redor da gravação. Desative para escurecer só a tela e a câmera.</value>
+  </data>
+  <data name="StudioSpotlightLabel.Text" xml:space="preserve">
+    <value>Holofote</value>
+  </data>
+  <data name="StudioSpotlightOpacitySlider.AccessibleName" xml:space="preserve">
+    <value>Opacidade do holofote</value>
+  </data>
+  <data name="StudioSpotlightOpacitySlider.Title" xml:space="preserve">
+    <value>Opacidade</value>
+  </data>
+  <data name="StudioSpotlightOverlap" xml:space="preserve">
+    <value>Os holofotes não podem se sobrepor no tempo. Mova ou encurte o outro holofote primeiro.</value>
+  </data>
+  <data name="StudioSpotlightShapeChoice.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Forma do holofote</value>
+  </data>
+  <data name="StudioSpotlightShapeEllipse.Content" xml:space="preserve">
+    <value>Elipse</value>
+  </data>
+  <data name="StudioSpotlightShapeLabel.Text" xml:space="preserve">
+    <value>Forma</value>
+  </data>
+  <data name="StudioSpotlightShapeRectangle.Content" xml:space="preserve">
+    <value>Retângulo</value>
+  </data>
+  <data name="StudioSpotlightTintLabel.Text" xml:space="preserve">
+    <value>Tonalidade</value>
+  </data>
+  <data name="StudioSpotlightTintPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Cor da tonalidade do holofote</value>
   </data>
   <data name="StudioSquare.Text" xml:space="preserve">
     <value>Quadrado</value>

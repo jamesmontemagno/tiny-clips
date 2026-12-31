@@ -138,10 +138,36 @@ public static class StudioProjectJson
         annotations.Select(annotation =>
         {
             var shape = Enum.IsDefined(annotation.CalloutShape) ? annotation.CalloutShape : StudioCalloutShape.Rectangle;
-            return annotation.Kind == StudioAnnotationKinds.Callout || shape == StudioCalloutShape.Rectangle
+            annotation = annotation.Kind == StudioAnnotationKinds.Callout || shape == StudioCalloutShape.Rectangle
                 ? annotation with { CalloutShape = shape }
                 : annotation with { CalloutShape = StudioCalloutShape.Rectangle };
+            return NormalizeSpotlight(annotation);
         }).ToArray();
+
+    /// <summary>A spotlight's settings as they resolve, each left out at its default; any other kind has none.</summary>
+    internal static StudioAnnotation NormalizeSpotlight(StudioAnnotation annotation)
+    {
+        if (annotation.Kind != StudioAnnotationKinds.Spotlight)
+        {
+            return annotation with
+            {
+                SpotlightShape = StudioSpotlightShape.Rectangle,
+                SpotlightColor = null,
+                SpotlightOpacity = null,
+                SpotlightIncludeBackground = null,
+            };
+        }
+
+        var color = annotation.ResolvedSpotlightColor;
+        var opacity = annotation.ResolvedSpotlightOpacity;
+        return annotation with
+        {
+            SpotlightShape = annotation.ResolvedSpotlightShape,
+            SpotlightColor = color == StudioAnnotation.DefaultSpotlightColor ? null : color,
+            SpotlightOpacity = opacity == StudioAnnotation.DefaultSpotlightOpacity ? null : opacity,
+            SpotlightIncludeBackground = annotation.ResolvedSpotlightIncludeBackground ? null : false,
+        };
+    }
 
     private static void ValidateOverlaySources(StudioProject project)
     {
@@ -1087,6 +1113,7 @@ public static class StudioProjectJson
                 RedactLevel = HasNonNull(element, "redactLevel") ? annotation.RedactLevel : defaults.RedactLevel,
                 PointerStyle = HasNonNull(element, "pointerStyle") ? annotation.PointerStyle : defaults.PointerStyle,
                 CalloutShape = annotation.Kind == StudioAnnotationKinds.Callout && HasNonNull(element, "calloutShape") ? annotation.CalloutShape : defaults.CalloutShape,
+                SpotlightShape = HasNonNull(element, "spotlightShape") ? annotation.SpotlightShape : defaults.SpotlightShape,
                 Shadow = HasNonNull(element, "shadow") && annotation.Shadow,
             };
         }
@@ -2021,6 +2048,22 @@ internal sealed class StudioCalloutShapeJsonConverter : StudioEnumJsonConverter<
     {
         StudioCalloutShape.Oval => "oval",
         StudioCalloutShape.Thought => "thought",
+        _ => "rectangle",
+    };
+}
+
+internal sealed class StudioSpotlightShapeJsonConverter : StudioEnumJsonConverter<StudioSpotlightShape>
+{
+    protected override StudioSpotlightShape DefaultValue => StudioSpotlightShape.Rectangle;
+    protected override StudioSpotlightShape? ReadValue(string value) => value switch
+    {
+        "rectangle" => StudioSpotlightShape.Rectangle,
+        "ellipse" => StudioSpotlightShape.Ellipse,
+        _ => null,
+    };
+    protected override string Write(StudioSpotlightShape value) => value switch
+    {
+        StudioSpotlightShape.Ellipse => "ellipse",
         _ => "rectangle",
     };
 }

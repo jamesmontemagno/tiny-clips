@@ -277,6 +277,7 @@ public sealed partial class EditorCanvas : UserControl
 
         if (ann.Tool == EditTool.Redact) RefreshLenses();
         UpdateVisual(ann);
+        if (ann.Tool == EditTool.Spotlight) UpdateSpotlightShade();
         if (ReferenceEquals(ann, _controller.SelectedAnnotation))
         {
             PositionMarquee(ann);
@@ -314,6 +315,11 @@ public sealed partial class EditorCanvas : UserControl
             var center = EditorController.ToRectD(ann.Bounds).Center;
             name = AppText.Format("ShotToolsLensDescription", center.X, center.Y, ann.Lens.Zoom, ann.Bounds.Width);
         }
+        if (ann is { Tool: EditTool.Spotlight })
+        {
+            var b = EditorController.NormalizedBounds(ann);
+            name = AppText.Format("EditorSpotlightDescription", b.X, b.Y, b.Width, b.Height);
+        }
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(OverlayCanvas, name);
     }
 
@@ -324,6 +330,7 @@ public sealed partial class EditorCanvas : UserControl
         // one was created for it, so nothing keeps rendering it.
         RemoveVisual(ann);
         if (ann.Tool == EditTool.Redact) RefreshLenses();
+        if (ann.Tool == EditTool.Spotlight) UpdateSpotlightShade();
     }
 
     private void RefreshLenses()
@@ -426,6 +433,7 @@ public sealed partial class EditorCanvas : UserControl
         ImageHost.Margin = tool == EditTool.Crop ? new Thickness(12, 64, 12, 40) : default;
         ProtectedCursor = _spacePressed ? MoveCursor : ArrowCursor;
         if (tool == EditTool.Crop && IsLoaded) OverlayCanvas.Focus(FocusState.Programmatic);
+        UpdateSpotlightShade();
         UpdateHint();
     }
 
@@ -437,6 +445,7 @@ public sealed partial class EditorCanvas : UserControl
             HintText.Text = tool switch
             {
                 _ when _controller.SelectedAnnotation.Tool == EditTool.Magnify => AppText.Get("ShotToolsAdjustLens"),
+                _ when _controller.SelectedAnnotation.Tool == EditTool.Spotlight => AppText.Get("EditorSpotlightAdjust"),
                 _ when _controller.SelectedAnnotation.Tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape => tool == EditTool.Select
                     ? AppText.Get("ShotToolsAdjustShapeSelection")
                     : AppText.Get("ShotToolsAdjustShape"),
@@ -464,6 +473,7 @@ public sealed partial class EditorCanvas : UserControl
             EditTool.Emoji => AppText.Get("ShotToolsEmojiHint"),
             EditTool.Pointer => AppText.Get("ShotToolsPointerHint"),
             EditTool.Magnify => AppText.Get("ShotToolsMagnifyHint"),
+            EditTool.Spotlight => AppText.Get("EditorSpotlightHint"),
             EditTool.Pen => AppText.Get("ShotToolsPenHint"),
             EditTool.Redact => AppText.Get("ShotToolsRedactHint"),
             EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape => AppText.Get("ShotToolsShapeHint"),
@@ -746,8 +756,83 @@ public sealed partial class EditorCanvas : UserControl
         {
             UpdateVisual(ann);
         }
+        UpdateSpotlightShade();
         PositionMarquee(_controller.SelectedAnnotation);
         PositionSensitiveTextHighlights();
+    }
+
+    private RectangleClip? _spotlightClip;
+
+    /// <summary>
+    /// Draws the spotlight's tint with an even-odd fill: the whole frame, or only the rounded image
+    /// card when the spotlight leaves the background alone, minus the opening. Hidden while
+    /// reframing, since the original outside the crop is showing.
+    /// </summary>
+    private void UpdateSpotlightShade()
+    {
+        var ann = _controller.ActiveAnnotation is { Tool: EditTool.Spotlight } active ? active : _controller.ExistingSpotlight;
+        if (ann is null || _controller.Bitmap is not { } bitmap || _controller.IsReframing || _controller.Tool == EditTool.Crop)
+        {
+            SpotlightShade.Visibility = Visibility.Collapsed;
+            SpotlightShade.Data = null;
+            return;
+        }
+
+        var style = ann.Spotlight.Sanitized();
+        var (scale, offX, offY) = HostLayout();
+        var card = new Rect(offX, offY, bitmap.PixelWidth * scale, bitmap.PixelHeight * scale);
+        var opening = SpotlightGeometry.OpeningInOutput(
+            SpotlightGeometry.ClampToImage(ann.Bounds, bitmap.PixelWidth, bitmap.PixelHeight), card, scale);
+        Rect outer;
+        if (style.IncludeBackground)
+        {
+            var frame = _controller.GetExportFrameLayout();
+            outer = new Rect(offX - frame.ImageBounds.X * scale, offY - frame.ImageBounds.Y * scale,
+                frame.FrameSize.Width * scale, frame.FrameSize.Height * scale);
+        }
+        else
+        {
+            outer = card;
+        }
+
+        var group = new GeometryGroup { FillRule = FillRule.EvenOdd };
+        group.Children.Add(new RectangleGeometry { Rect = outer });
+        if (opening.Width > 0 && opening.Height > 0)
+        {
+            group.Children.Add(style.Shape == SpotlightShape.Ellipse
+                ? new EllipseGeometry
+                {
+                    Center = new Point(opening.X + opening.Width / 2, opening.Y + opening.Height / 2),
+                    RadiusX = opening.Width / 2,
+                    RadiusY = opening.Height / 2,
+                }
+                : new RectangleGeometry { Rect = opening });
+        }
+        SpotlightShade.Data = group;
+        SpotlightShade.Fill = new SolidColorBrush(Color.FromArgb(255, style.Color.R, style.Color.G, style.Color.B))
+        {
+            Opacity = style.Opacity,
+        };
+
+        var shadeVisual = ElementCompositionPreview.GetElementVisual(SpotlightShade);
+        if (style.IncludeBackground)
+        {
+            shadeVisual.Clip = null;
+        }
+        else
+        {
+            // Without the background the tint follows the image card's rounded corners.
+            var radius = (float)Math.Max(0, Math.Min(_controller.CanvasCornerRadius * scale, Math.Min(card.Width, card.Height) / 2));
+            _spotlightClip ??= shadeVisual.Compositor.CreateRectangleClip();
+            _spotlightClip.Left = (float)card.Left;
+            _spotlightClip.Top = (float)card.Top;
+            _spotlightClip.Right = (float)card.Right;
+            _spotlightClip.Bottom = (float)card.Bottom;
+            _spotlightClip.TopLeftRadius = _spotlightClip.TopRightRadius =
+                _spotlightClip.BottomRightRadius = _spotlightClip.BottomLeftRadius = new Vector2(radius);
+            shadeVisual.Clip = _spotlightClip;
+        }
+        SpotlightShade.Visibility = Visibility.Visible;
     }
 
     private IReadOnlyList<Rect> _sensitiveTextBounds = Array.Empty<Rect>();
@@ -898,7 +983,12 @@ public sealed partial class EditorCanvas : UserControl
         {
             if (ReferenceEquals(list[i], ann))
             {
-                return ann.Tool == EditTool.Magnify ? i - list.Count : i;
+                return ann.Tool switch
+                {
+                    EditTool.Spotlight => -list.Count - 1,
+                    EditTool.Magnify => i - list.Count,
+                    _ => i,
+                };
             }
         }
 
@@ -1075,6 +1165,14 @@ public sealed partial class EditorCanvas : UserControl
                 var image = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false };
                 AnnotationLayer.Children.Add(image);
                 return new AnnotationVisual { Primary = image };
+            }
+            case EditTool.Spotlight:
+            {
+                // The tint itself is SpotlightShade, below the image's annotations; this keeps the
+                // opening's place in the annotation layer without painting anything.
+                var opening = new Rectangle { IsHitTestVisible = false };
+                AnnotationLayer.Children.Add(opening);
+                return new AnnotationVisual { Primary = opening };
             }
             case EditTool.Pointer:
             {
@@ -1363,6 +1461,16 @@ public sealed partial class EditorCanvas : UserControl
             case EditTool.Magnify:
                 PositionLens(ann, visual, scale, offX, offY);
                 break;
+            case EditTool.Spotlight:
+            {
+                var b = EditorController.NormalizedBounds(ann);
+                var opening = (Rectangle)visual.Primary;
+                Canvas.SetLeft(opening, offX + b.X * scale);
+                Canvas.SetTop(opening, offY + b.Y * scale);
+                opening.Width = b.Width * scale;
+                opening.Height = b.Height * scale;
+                break;
+            }
         }
     }
 
@@ -2222,7 +2330,7 @@ public sealed partial class EditorCanvas : UserControl
 
         var hit = outsideCrop ? null : _controller.HitTest(_controller.Tool, pixel);
         if (hit?.Tool == EditTool.Magnify && !_controller.AllowsCanvasExpansion && !IsInsideScreenshot(pixel)) hit = null;
-        if (_controller.Tool == EditTool.Select || (_controller.Tool is EditTool.Text or EditTool.Magnify && hit is not null))
+        if (_controller.Tool == EditTool.Select || (_controller.Tool is EditTool.Text or EditTool.Magnify or EditTool.Spotlight && hit is not null))
             _controller.Select(hit);
         if (hit is null) return false;
         if (_controller.Tool == EditTool.Select && TryBeginEndpointDrag(p, hit, allowBend: false))
@@ -2273,8 +2381,8 @@ public sealed partial class EditorCanvas : UserControl
             _controller.Select(items[shift ? (Math.Max(0, index) - 1 + items.Length) % items.Length : (index + 1) % items.Length]);
             return true;
         }
-        if (_controller.SelectedAnnotation is not { Tool: EditTool.Callout or EditTool.Text or EditTool.Magnify } ann || ctrl) return false;
-        if (key == Windows.System.VirtualKey.Enter && ann.Tool != EditTool.Magnify)
+        if (_controller.SelectedAnnotation is not { Tool: EditTool.Callout or EditTool.Text or EditTool.Magnify or EditTool.Spotlight } ann || ctrl) return false;
+        if (key == Windows.System.VirtualKey.Enter && ann.Tool is not (EditTool.Magnify or EditTool.Spotlight))
         {
             EditTextAnnotation(ann);
             return true;
@@ -2283,7 +2391,7 @@ public sealed partial class EditorCanvas : UserControl
         var dx = key == Windows.System.VirtualKey.Left ? -1 : key == Windows.System.VirtualKey.Right ? 1 : 0;
         var dy = key == Windows.System.VirtualKey.Up ? -1 : key == Windows.System.VirtualKey.Down ? 1 : 0;
         if (dx == 0 && dy == 0) return false;
-        if (ann.Tool == EditTool.Magnify)
+        if (ann.Tool is EditTool.Magnify or EditTool.Spotlight)
         {
             if (alt) return false;
             _controller.MoveAnnotationBy(ann, shift ? dx * 10 : dx, shift ? dy * 10 : dy);
@@ -2426,6 +2534,14 @@ public sealed partial class EditorCanvas : UserControl
         {
             if (IsInsideScreenshot(pixel)) _controller.PlaceLens(pixel);
             else if (_controller.SelectedAnnotation is not null) _controller.Select(null);
+            return;
+        }
+
+        if (tool == EditTool.Spotlight && _controller.ExistingSpotlight is { } spotlight)
+        {
+            // One spotlight per screenshot: keep the existing one selected instead of drawing another.
+            _controller.Select(spotlight);
+            HintText.Text = AppText.Get("EditorSpotlightOnlyOne");
             return;
         }
 

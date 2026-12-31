@@ -1,0 +1,89 @@
+{
+  "description": "Spotlight in the screenshot editor. The opening is stored as a normalized rect in image space and drawn in output pixels. Outside the opening, the tint is laid over the picture with source-over at the spotlight's opacity. With includeBackground on, the whole output canvas (padding and backdrop included) is dimmed; with it off, only the screenshot's own visible pixels are. Samples sit at pixel centers well away from anti-aliased edges.",
+  "blend": [
+    { "source": "#FFFFFF", "tint": "#000000", "opacity": 0.6, "expected": "#666666" },
+    { "source": "#0000FF", "tint": "#FF0000", "opacity": 0.5, "expected": "#800080" },
+    { "source": "#336699", "tint": "#000000", "opacity": 0, "expected": "#336699" },
+    { "source": "#336699", "tint": "#123456", "opacity": 1, "expected": "#123456" }
+  ],
+  "cases": [
+    {
+      "name": "rectangle with the background",
+      "canvas": { "width": 200, "height": 100 },
+      "image": { "x": 20, "y": 10, "width": 160, "height": 80 },
+      "opening": { "x": 0.25, "y": 0.25, "width": 0.5, "height": 0.5 },
+      "openingPixels": { "x": 60, "y": 30, "width": 80, "height": 40 },
+      "shape": "rectangle",
+      "includeBackground": true,
+      "samples": [
+        { "x": 100.5, "y": 50.5, "dimmed": false },
+        { "x": 61.5, "y": 31.5, "dimmed": false },
+        { "x": 100.5, "y": 32.5, "dimmed": false },
+        { "x": 30.5, "y": 50.5, "dimmed": true },
+        { "x": 10.5, "y": 50.5, "dimmed": true },
+        { "x": 190.5, "y": 5.5, "dimmed": true }
+      ]
+    },
+    {
+      "name": "rectangle without the background",
+      "canvas": { "width": 200, "height": 100 },
+      "image": { "x": 20, "y": 10, "width": 160, "height": 80 },
+      "opening": { "x": 0.25, "y": 0.25, "width": 0.5, "height": 0.5 },
+      "openingPixels": { "x": 60, "y": 30, "width": 80, "height": 40 },
+      "shape": "rectangle",
+      "includeBackground": false,
+      "samples": [
+        { "x": 100.5, "y": 50.5, "dimmed": false },
+        { "x": 61.5, "y": 31.5, "dimmed": false },
+        { "x": 30.5, "y": 50.5, "dimmed": true },
+        { "x": 10.5, "y": 50.5, "dimmed": false },
+        { "x": 190.5, "y": 5.5, "dimmed": false }
+      ]
+    },
+    {
+      "name": "ellipse with the background",
+      "canvas": { "width": 200, "height": 100 },
+      "image": { "x": 20, "y": 10, "width": 160, "height": 80 },
+      "opening": { "x": 0.25, "y": 0.25, "width": 0.5, "height": 0.5 },
+      "openingPixels": { "x": 60, "y": 30, "width": 80, "height": 40 },
+      "shape": "ellipse",
+      "includeBackground": true,
+      "samples": [
+        { "x": 100.5, "y": 50.5, "dimmed": false },
+        { "x": 61.5, "y": 31.5, "dimmed": true },
+        { "x": 100.5, "y": 32.5, "dimmed": false },
+        { "x": 30.5, "y": 50.5, "dimmed": true },
+        { "x": 10.5, "y": 50.5, "dimmed": true }
+      ]
+    },
+    {
+      "name": "ellipse without the background",
+      "canvas": { "width": 200, "height": 100 },
+      "image": { "x": 20, "y": 10, "width": 160, "height": 80 },
+      "opening": { "x": 0.25, "y": 0.25, "width": 0.5, "height": 0.5 },
+      "openingPixels": { "x": 60, "y": 30, "width": 80, "height": 40 },
+      "shape": "ellipse",
+      "includeBackground": false,
+      "samples": [
+        { "x": 100.5, "y": 50.5, "dimmed": false },
+        { "x": 61.5, "y": 31.5, "dimmed": true },
+        { "x": 30.5, "y": 50.5, "dimmed": true },
+        { "x": 10.5, "y": 50.5, "dimmed": false }
+      ]
+    },
+    {
+      "name": "no background around the image",
+      "canvas": { "width": 160, "height": 80 },
+      "image": { "x": 0, "y": 0, "width": 160, "height": 80 },
+      "opening": { "x": 0.25, "y": 0.25, "width": 0.5, "height": 0.5 },
+      "openingPixels": { "x": 40, "y": 20, "width": 80, "height": 40 },
+      "shape": "rectangle",
+      "includeBackground": true,
+      "samples": [
+        { "x": 80.5, "y": 40.5, "dimmed": false },
+        { "x": 10.5, "y": 40.5, "dimmed": true },
+        { "x": 150.5, "y": 75.5, "dimmed": true }
+      ]
+    }
+  ]
+}

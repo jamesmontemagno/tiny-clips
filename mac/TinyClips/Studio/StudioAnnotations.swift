@@ -115,6 +115,14 @@ enum StudioRedactLevel: String, StudioStringEnum {
     static let defaultValue: StudioRedactLevel = .medium
 }
 
+/// The opening of a spotlight, which stays clear while everything around it is tinted.
+enum StudioSpotlightShape: String, StudioStringEnum {
+    case rectangle
+    case ellipse
+
+    static let defaultValue: StudioSpotlightShape = .rectangle
+}
+
 /// The kinds of annotation this version draws. Any other is kept in the project and not drawn.
 enum StudioAnnotationKind {
     static let arrow = "arrow"
@@ -133,6 +141,8 @@ enum StudioAnnotationKind {
     static let pointer = "pointer"
 
     static let magnify = "magnify"
+    /// Tints everything outside an area, leaving the area clear (section 6.10).
+    static let spotlight = "spotlight"
     static let star = "star"
     static let triangle = "triangle"
     static let diamond = "diamond"
@@ -143,7 +153,7 @@ enum StudioAnnotationKind {
     /// Every outline kind, in the order the add menu lists them.
     static let shapes: [String] = [rectangle, ellipse, star, triangle, diamond, polygon, heart, checkmark, xmark]
     static let known: [String] = [arrow, callout, text, rectangle, ellipse, redact, emoji, magnify, image,
-                                  star, triangle, diamond, polygon, heart, checkmark, xmark, line, pointer, video]
+                                  star, triangle, diamond, polygon, heart, checkmark, xmark, line, pointer, video, spotlight]
 
     static func isKnown(_ kind: String) -> Bool { known.contains(kind) }
 
@@ -154,7 +164,7 @@ enum StudioAnnotationKind {
     static func isStroke(_ kind: String) -> Bool { kind == arrow || kind == line }
 
     /// A shape or a redaction: a kind that covers an area instead of pointing at a place.
-    static func isArea(_ kind: String) -> Bool { isShape(kind) || kind == redact || isMedia(kind) }
+    static func isArea(_ kind: String) -> Bool { isShape(kind) || kind == redact || isMedia(kind) || kind == spotlight }
 
     /// An image or a video: a project-owned file drawn in its area (section 6.10).
     static func isMedia(_ kind: String) -> Bool { kind == image || kind == video }
@@ -287,6 +297,12 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
     /// written. A redaction keeps them but never fades.
     var fadeIn: Double
     var fadeOut: Double
+    /// A spotlight's opening, tint, how strongly it tints, and whether the tint reaches past the
+    /// screen and camera onto the background. Each is not written at its default.
+    var spotlightShape: StudioSpotlightShape = .rectangle
+    var spotlightColor: String = StudioAnnotation.defaultSpotlightColor
+    var spotlightOpacity: Double = StudioAnnotation.defaultSpotlightOpacity
+    var spotlightIncludeBackground = true
     var extra: [String: StudioJSONValue]
 
     var lens: MagnifyLens {
@@ -304,6 +320,8 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
     static let defaultWidth = 0.2
     static let defaultHeight = 0.15
     static let defaultShapeFillOpacity = 0.35
+    static let defaultSpotlightColor = "#000000"
+    static let defaultSpotlightOpacity = 0.6
 
     /// Gives a new annotation the colors `canvas.markDefaults` sets for its kind, and a callout its
     /// shape. Redactions, emoji and lenses have none, and what is not set stays as the annotation
@@ -399,6 +417,10 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         calloutShape: CalloutShape = .rectangle,
         fadeIn: Double = 0,
         fadeOut: Double = 0,
+        spotlightShape: StudioSpotlightShape = .rectangle,
+        spotlightColor: String = StudioAnnotation.defaultSpotlightColor,
+        spotlightOpacity: Double = StudioAnnotation.defaultSpotlightOpacity,
+        spotlightIncludeBackground: Bool = true,
         extra: [String: StudioJSONValue] = [:]
     ) {
         self.id = id
@@ -440,6 +462,10 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         self.calloutShape = calloutShape
         self.fadeIn = fadeIn
         self.fadeOut = fadeOut
+        self.spotlightShape = spotlightShape
+        self.spotlightColor = spotlightColor
+        self.spotlightOpacity = spotlightOpacity
+        self.spotlightIncludeBackground = spotlightIncludeBackground
         self.extra = extra
     }
 
@@ -492,9 +518,19 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         // A fade that is not a number is no fade; it must not fail the whole project.
         fadeIn = (try? container.decodeIfPresent(Double.self, forKey: StudioJSONKey("fadeIn"))) ?? 0
         fadeOut = (try? container.decodeIfPresent(Double.self, forKey: StudioJSONKey("fadeOut"))) ?? 0
+        // Section 6.10: a spotlight value that is not what it should be reads as its default.
+        let spotlightShapeName = try? container.decodeIfPresent(String.self, forKey: StudioJSONKey("spotlightShape"))
+        spotlightShape = spotlightShapeName.flatMap { StudioSpotlightShape(rawValue: $0) } ?? .rectangle
+        let spotlightColorName = try? container.decodeIfPresent(String.self, forKey: StudioJSONKey("spotlightColor"))
+        spotlightColor = spotlightColorName.flatMap { StudioAnnotationGeometry.customColor($0) } ?? Self.defaultSpotlightColor
+        let spotlightOpacityValue = try? container.decodeIfPresent(Double.self, forKey: StudioJSONKey("spotlightOpacity"))
+        spotlightOpacity = spotlightOpacityValue.flatMap { $0.isFinite ? StudioCanvasMath.clamped($0, 0, 1) : nil } ?? Self.defaultSpotlightOpacity
+        let includeBackgroundValue = try? container.decodeIfPresent(Bool.self, forKey: StudioJSONKey("spotlightIncludeBackground"))
+        spotlightIncludeBackground = includeBackgroundValue != false
         extra = try StudioJSON.decodeExtra(from: container, excluding: [
             "zoom", "diameter", "glassOptics", "mediaSourceId", "mediaOpacity", "mediaStart", "mediaLoop", "starPoints", "starInnerRatio", "polygonSides", "fillOpacity",
             "pointerStyle", "calloutShape", "fadeIn", "fadeOut", "arrowBend",
+            "spotlightShape", "spotlightColor", "spotlightOpacity", "spotlightIncludeBackground",
             "id", "kind", "attach", "start", "end", "x", "y", "offsetX", "offsetY", "text", "style", "size", "fill", "textColor", "scale",
             "width", "height", "cornerRadius", "shapeFill", "strokeGradient", "fillGradient", "shapeFillOpacity", "redactStyle", "redactLevel", "shadow", "rotation",
         ])
@@ -548,6 +584,13 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         }
         if fadeIn.isFinite, fadeIn > 0 { try container.encode(fadeIn, forKey: StudioJSONKey("fadeIn")) }
         if fadeOut.isFinite, fadeOut > 0 { try container.encode(fadeOut, forKey: StudioJSONKey("fadeOut")) }
+        if spotlightShape != .rectangle { try container.encode(spotlightShape.rawValue, forKey: StudioJSONKey("spotlightShape")) }
+        let spotlightTint = StudioAnnotationGeometry.customColor(spotlightColor) ?? Self.defaultSpotlightColor
+        if spotlightTint != Self.defaultSpotlightColor { try container.encode(spotlightTint, forKey: StudioJSONKey("spotlightColor")) }
+        if spotlightOpacity.isFinite, spotlightOpacity != Self.defaultSpotlightOpacity {
+            try container.encode(StudioCanvasMath.clamped(spotlightOpacity, 0, 1), forKey: StudioJSONKey("spotlightOpacity"))
+        }
+        if !spotlightIncludeBackground { try container.encode(false, forKey: StudioJSONKey("spotlightIncludeBackground")) }
     }
 }
 
@@ -613,6 +656,12 @@ struct StudioResolvedAnnotation: Equatable, Sendable {
     var pointerSide: Double = 0
     /// The outline of a callout. A rectangle for every other kind.
     var calloutShape: CalloutShape = .rectangle
+    /// A spotlight's opening, tint as `#RRGGBB` in capitals, tint opacity, and whether the tint
+    /// covers the background too. The defaults for other kinds.
+    var spotlightShape: StudioSpotlightShape = .rectangle
+    var spotlightColor: String = StudioAnnotation.defaultSpotlightColor
+    var spotlightOpacity: Double = StudioAnnotation.defaultSpotlightOpacity
+    var spotlightIncludeBackground = true
 
     var isArrow: Bool { kind == StudioAnnotationKind.arrow }
     var isLine: Bool { kind == StudioAnnotationKind.line }
@@ -775,6 +824,9 @@ enum StudioAnnotationGeometry {
             guard part == .lensRim else { return nil }
             let diameter = start.lensDiameter * sqrt((dx * dx + dy * dy) / distanceSquared)
             move.diameter = StudioCanvasMath.clamped(diameter, StudioAnnotation.minimumLensDiameter, 1)
+        } else if start.kind == StudioAnnotationKind.spotlight {
+            // A spotlight is never turned or scaled: only its area changes.
+            return nil
         } else if part == .rotate {
             move.rotation = normalizeRotation(start.rotation + (atan2(dy, dx) - atan2(y, x)) * 180 / .pi)
         } else {
@@ -1062,6 +1114,9 @@ enum StudioAnnotationGeometry {
         canvasWidth: Double,
         canvasHeight: Double
     ) -> StudioAnnotationMove? {
+        // A spotlight is never turned, whatever its file says.
+        var annotation = annotation
+        if annotation.kind == StudioAnnotationKind.spotlight { annotation.rotation = 0 }
         guard byX.isFinite, byY.isFinite, canvasWidth > 0, canvasHeight > 0,
               let (rect, _) = areaAndOpacity(annotation, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight) else {
             return nil
@@ -1133,7 +1188,7 @@ enum StudioAnnotationGeometry {
             }
             x = fixedX + signX * width
             y = fixedY + signY * height
-        } else if keepsSidesEqual, StudioAnnotationKind.isShape(annotation.kind) {
+        } else if keepsSidesEqual, StudioAnnotationKind.isShape(annotation.kind) || annotation.kind == StudioAnnotationKind.spotlight {
             let signX: Double = movesRight ? 1 : -1
             let signY: Double = movesDown ? 1 : -1
             let pixels = areaReferenceSize(attach: annotation.attach, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
@@ -1185,26 +1240,38 @@ enum StudioAnnotationGeometry {
         return move
     }
 
-    /// Bottom first, retaining project indices. Lenses can stack, but never cover other markup.
+    /// Bottom first, retaining project indices. Spotlights go under lenses, and lenses can stack,
+    /// but never cover other markup.
     static func drawOrder(_ annotations: [StudioAnnotation]) -> [Int] {
-        annotations.indices.filter { annotations[$0].kind == StudioAnnotationKind.magnify }
-            + annotations.indices.filter { annotations[$0].kind != StudioAnnotationKind.magnify }
+        annotations.indices.filter { annotations[$0].kind == StudioAnnotationKind.spotlight }
+            + annotations.indices.filter { annotations[$0].kind == StudioAnnotationKind.magnify }
+            + annotations.indices.filter { layerGroup(annotations[$0].kind) == 2 }
+    }
+
+    /// Which of the three layers an annotation is drawn in: spotlights, lenses, then the rest.
+    private static func layerGroup(_ kind: String) -> Int {
+        switch kind {
+        case StudioAnnotationKind.spotlight: return 0
+        case StudioAnnotationKind.magnify: return 1
+        default: return 2
+        }
     }
 
     static func layerNeighbor(_ annotations: [StudioAnnotation], index: Int, direction: Int) -> Int? {
         guard annotations.indices.contains(index), direction != 0 else { return nil }
-        let lens = annotations[index].kind == StudioAnnotationKind.magnify
+        let group = layerGroup(annotations[index].kind)
         let step = direction.signum()
         var next = index + step
         while annotations.indices.contains(next) {
-            if (annotations[next].kind == StudioAnnotationKind.magnify) == lens { return next }
+            if layerGroup(annotations[next].kind) == group { return next }
             next += step
         }
         return nil
     }
 
     /// What the project's annotations draw at `time`, bottom first. The annotation at
-    /// `unfadedIndex`, which the paused editor has selected, is drawn without its fades.
+    /// `unfadedIndex`, which the paused editor has selected, is drawn without its fades. Only the
+    /// first spotlight showing at `time`, in list order, is drawn (section 6.10).
     static func resolveAll(
         project: StudioProject,
         frame: StudioResolvedFrame,
@@ -1214,9 +1281,13 @@ enum StudioAnnotationGeometry {
         unfadedIndex: Int? = nil
     ) -> [StudioResolvedAnnotation] {
         let annotations = project.overlays.annotations
+        let spotlight = annotations.indices.first {
+            annotations[$0].kind == StudioAnnotationKind.spotlight && annotations[$0].start <= time && time < annotations[$0].end
+        }
         return drawOrder(annotations).compactMap { index in
-            resolve(annotations[index], index: index, frame: frame, time: time, canvasWidth: canvasWidth, canvasHeight: canvasHeight,
-                    fades: index != unfadedIndex)
+            if annotations[index].kind == StudioAnnotationKind.spotlight, index != spotlight { return nil }
+            return resolve(annotations[index], index: index, frame: frame, time: time, canvasWidth: canvasWidth, canvasHeight: canvasHeight,
+                           fades: index != unfadedIndex)
         }
     }
 
@@ -1232,7 +1303,9 @@ enum StudioAnnotationGeometry {
         fades: Bool = true
     ) -> StudioResolvedAnnotation? {
         guard var resolved = resolveUnrotated(annotation, index: index, frame: frame, time: time, canvasWidth: canvasWidth, canvasHeight: canvasHeight) else { return nil }
-        if annotation.kind != StudioAnnotationKind.magnify { resolved.rotation = normalizeRotation(annotation.rotation) }
+        if annotation.kind != StudioAnnotationKind.magnify, annotation.kind != StudioAnnotationKind.spotlight {
+            resolved.rotation = normalizeRotation(annotation.rotation)
+        }
         if annotation.hasGradientStroke, let paint = annotation.strokeGradient {
             resolved.fill = paint.start
             resolved.strokeGradient = paint
@@ -1371,6 +1444,14 @@ enum StudioAnnotationGeometry {
             anchor: StudioAnnotationPoint(x: rect.x + rect.width / 2, y: rect.y + rect.height / 2)
         )
         resolved.rect = rect
+        if annotation.kind == StudioAnnotationKind.spotlight {
+            resolved.spotlightShape = annotation.spotlightShape
+            resolved.spotlightColor = customColor(annotation.spotlightColor) ?? StudioAnnotation.defaultSpotlightColor
+            resolved.spotlightOpacity = annotation.spotlightOpacity.isFinite
+                ? StudioCanvasMath.clamped(annotation.spotlightOpacity, 0, 1) : StudioAnnotation.defaultSpotlightOpacity
+            resolved.spotlightIncludeBackground = annotation.spotlightIncludeBackground
+            return resolved
+        }
         if StudioAnnotationKind.isMedia(annotation.kind) {
             resolved.mediaSourceId = annotation.mediaSourceId
             resolved.opacity *= StudioCanvasMath.clamped(annotation.mediaOpacity, 0, 1)
@@ -1436,7 +1517,7 @@ enum StudioAnnotationGeometry {
         }
         guard let screen = frame.screen else { return nil }
         let source = screen.source
-        let rotation = normalizeRotation(annotation.rotation)
+        let rotation = annotation.kind == StudioAnnotationKind.spotlight ? 0 : normalizeRotation(annotation.rotation)
         guard source.width > 0, source.height > 0 else {
             return nil
         }
@@ -1726,6 +1807,8 @@ enum StudioAnnotationTransferError: LocalizedError {
     case tooLarge
     case noPlayback
     case noRoom
+    /// Another spotlight on the clip already shows for part of that time.
+    case spotlightOverlap
 
     var errorDescription: String? {
         switch self {
@@ -1733,6 +1816,7 @@ enum StudioAnnotationTransferError: LocalizedError {
         case .tooLarge: return "This annotation exceeds the 1 MiB clipboard limit."
         case .noPlayback: return "This annotation has no remaining playback duration to copy."
         case .noRoom: return StudioEditorModel.noRoomForAnnotationMessage
+        case .spotlightOverlap: return L10n.text("StudioSpotlightOverlap")
         }
     }
 }
@@ -1794,6 +1878,24 @@ struct StudioAnnotationTransfer: Codable, Equatable, Sendable {
                 throw StudioAnnotationTransferError.invalid
             }
         }
+        if let spotlightShape = annotation["spotlightShape"] {
+            guard case .string(let name) = spotlightShape, StudioSpotlightShape(rawValue: name) != nil else {
+                throw StudioAnnotationTransferError.invalid
+            }
+        }
+        if let spotlightColor = annotation["spotlightColor"] {
+            guard case .string(let color) = spotlightColor, StudioAnnotationGeometry.customColor(color) != nil else {
+                throw StudioAnnotationTransferError.invalid
+            }
+        }
+        if let spotlightOpacity = annotation["spotlightOpacity"] {
+            guard case .number(let value) = spotlightOpacity, value.isFinite, value >= 0, value <= 1 else {
+                throw StudioAnnotationTransferError.invalid
+            }
+        }
+        if let includeBackground = annotation["spotlightIncludeBackground"] {
+            guard case .bool = includeBackground else { throw StudioAnnotationTransferError.invalid }
+        }
         var numbers: [String: Double] = [:]
         for key in ["start", "end", "x", "y", "offsetX", "offsetY", "scale", "rotation", "width", "height", "cornerRadius", "shapeFillOpacity"] {
             guard case .number(let value) = annotation[key], value.isFinite else { throw StudioAnnotationTransferError.invalid }
@@ -1815,6 +1917,8 @@ struct StudioAnnotationTransfer: Codable, Equatable, Sendable {
 struct StudioAnnotationEditResult: Equatable, Sendable {
     var changed: Bool
     var index: Int?
+    /// The edit was not made because a spotlight would show at the same time as another one.
+    var spotlightOverlap = false
 }
 
 // Annotations use source time and may overlap. List order is bottom first within lenses and markup.
@@ -1835,6 +1939,24 @@ extension StudioEditorModel {
     static let duplicateNudge = 0.02
 
     var canAddAnnotation: Bool { sourceDuration >= Self.minimumAnnotationDuration }
+
+    /// Section 6.10: whether a spotlight showing from `start` to `end` would show at the same time
+    /// as a spotlight in `annotations` other than the one at `excluding`. The ranges are half-open,
+    /// so one may start where another ends.
+    static func spotlightOverlaps(_ annotations: [StudioAnnotation], start: Double, end: Double, excluding: Int? = nil) -> Bool {
+        annotations.indices.contains { index in
+            index != excluding && annotations[index].kind == StudioAnnotationKind.spotlight
+                && start < annotations[index].end && annotations[index].start < end
+        }
+    }
+
+    /// Whether any two spotlights in `annotations` show at the same time, which no editor makes.
+    static func hasOverlappingSpotlights(_ annotations: [StudioAnnotation]) -> Bool {
+        annotations.indices.contains { index in
+            annotations[index].kind == StudioAnnotationKind.spotlight
+                && spotlightOverlaps(annotations, start: annotations[index].start, end: annotations[index].end, excluding: index)
+        }
+    }
 
     private func hasAnnotation(_ index: Int) -> Bool {
         project.overlays.annotations.indices.contains(index)
@@ -1875,6 +1997,10 @@ extension StudioEditorModel {
             throw StudioAnnotationTransferError.noRoom
         }
         var copy = transfer.annotation
+        if copy.kind == StudioAnnotationKind.spotlight,
+           Self.spotlightOverlaps(project.overlays.annotations, start: start, end: end) {
+            throw StudioAnnotationTransferError.spotlightOverlap
+        }
         copy.id = UUID().uuidString.lowercased()
         copy.start = start
         copy.end = end
@@ -1902,7 +2028,7 @@ extension StudioEditorModel {
         let frame = StudioLayoutResolver.resolve(project: project, time: start, canvasWidth: canvas.width, canvasHeight: canvas.height, events: events)
         let isLens = kind == StudioAnnotationKind.magnify
         let canAttach = isLens ? (frame.screen?.opacity ?? 0) > 0 : frame.screen != nil
-        let attach: StudioAnnotationAttach = kind != StudioAnnotationKind.text && canAttach ? .screen : .frame
+        let attach: StudioAnnotationAttach = kind != StudioAnnotationKind.text && kind != StudioAnnotationKind.spotlight && canAttach ? .screen : .frame
         let point = StudioAnnotationGeometry.centerInView(attach: attach, frame: frame)
         let isArea = StudioAnnotationKind.isArea(kind)
         let style: StudioAnnotationStyle
@@ -1958,6 +2084,10 @@ extension StudioEditorModel {
             annotation.end = min(sourceDuration, max(played, start + Self.minimumAnnotationDuration))
         }
         annotation.applyMarkDefaults(project.canvas.markDefaults)
+        if kind == StudioAnnotationKind.spotlight,
+           Self.spotlightOverlaps(project.overlays.annotations, start: annotation.start, end: annotation.end) {
+            return StudioAnnotationEditResult(changed: false, index: nil, spotlightOverlap: true)
+        }
         if let mediaSource {
             mutate({ $0.overlays.annotations.append(annotation) }, manifest: { manifest in
                 // The registry is the project's, and an image or a video makes the project version 4.
@@ -1993,6 +2123,10 @@ extension StudioEditorModel {
     mutating func duplicateAnnotation(at index: Int) -> StudioAnnotationEditResult {
         guard hasAnnotation(index) else { return StudioAnnotationEditResult(changed: false, index: nil) }
         var copy = project.overlays.annotations[index]
+        if copy.kind == StudioAnnotationKind.spotlight,
+           Self.spotlightOverlaps(project.overlays.annotations, start: copy.start, end: copy.end) {
+            return StudioAnnotationEditResult(changed: false, index: index, spotlightOverlap: true)
+        }
         copy.id = UUID().uuidString.lowercased()
         copy.x = StudioCanvasMath.clamped((copy.x.isFinite ? copy.x : 0) + Self.duplicateNudge, 0, 1)
         copy.y = StudioCanvasMath.clamped((copy.y.isFinite ? copy.y : 0) + Self.duplicateNudge, 0, 1)
@@ -2029,10 +2163,15 @@ extension StudioEditorModel {
     }
 
     private mutating func retimeAnnotation(at index: Int, part: StudioLaneBlockPart, to sourceTime: Double) -> StudioAnnotationEditResult {
-        guard sourceTime.isFinite else { return annotationUnchanged(index) }
-        let duration = sourceDuration
+        guard sourceTime.isFinite, hasAnnotation(index) else { return annotationUnchanged(index) }
+        let annotation = project.overlays.annotations[index]
+        let range = Self.annotationTiming(annotation, part: part, time: sourceTime, duration: sourceDuration)
+        // A spotlight keeps its timing rather than show at the same time as another one.
+        if annotation.kind == StudioAnnotationKind.spotlight,
+           Self.spotlightOverlaps(project.overlays.annotations, start: range.start, end: range.end, excluding: index) {
+            return StudioAnnotationEditResult(changed: false, index: index, spotlightOverlap: true)
+        }
         return editAnnotation(at: index) {
-            let range = Self.annotationTiming($0, part: part, time: sourceTime, duration: duration)
             $0.start = range.start
             $0.end = range.end
         }
@@ -2118,12 +2257,13 @@ extension StudioEditorModel {
         let before = project.overlays.annotations[index]
         // The color it already has: a picker that says what it shows must not turn a style into a custom color.
         let effective = StudioAnnotationGeometry.effectiveColors(before)
-        let current = part == 0 ? effective.fill : part == 1 ? effective.text : before.shapeFill.uppercased()
+        let current = part == 0 ? effective.fill : part == 1 ? effective.text : part == 2 ? before.shapeFill.uppercased()
+            : StudioAnnotationGeometry.customColor(before.spotlightColor) ?? StudioAnnotation.defaultSpotlightColor
         let replacesGradient = part == 0 ? before.inkGradient != nil : part == 2 && before.fillGradient != nil
         guard color != current || replacesGradient else { return annotationUnchanged(index) }
         var after = before
         apply(&after, color)
-        let marker = index * 3 + part
+        let marker = index * 4 + part
         if choosingColorInAnnotation == marker {
             applyWithoutUndoStep { $0.overlays.annotations[index] = after }
         } else {
@@ -2154,8 +2294,36 @@ extension StudioEditorModel {
     }
 
     mutating func setAnnotationRotation(at index: Int, to rotation: Double) -> StudioAnnotationEditResult {
-        guard rotation.isFinite else { return annotationUnchanged(index) }
+        guard rotation.isFinite, !isSpotlight(index) else { return annotationUnchanged(index) }
         return editAnnotation(at: index) { $0.rotation = StudioAnnotationGeometry.normalizeRotation(rotation) }
+    }
+
+    private func isSpotlight(_ index: Int) -> Bool {
+        hasAnnotation(index) && project.overlays.annotations[index].kind == StudioAnnotationKind.spotlight
+    }
+
+    /// A spotlight's opening. Other kinds are left as they are.
+    mutating func setAnnotationSpotlightShape(at index: Int, to shape: StudioSpotlightShape) -> StudioAnnotationEditResult {
+        guard isSpotlight(index) else { return annotationUnchanged(index) }
+        return editAnnotation(at: index) { $0.spotlightShape = shape }
+    }
+
+    /// A spotlight's tint, as `#RRGGBB`. A color picker's many colors on the way are one undo step.
+    mutating func setAnnotationSpotlightColor(at index: Int, to color: String) -> StudioAnnotationEditResult {
+        guard isSpotlight(index) else { return annotationUnchanged(index) }
+        return setAnnotationColor(at: index, part: 3, to: color) { $0.spotlightColor = $1 }
+    }
+
+    /// How strongly a spotlight tints, 0 to 1.
+    mutating func setAnnotationSpotlightOpacity(at index: Int, to opacity: Double) -> StudioAnnotationEditResult {
+        guard opacity.isFinite, isSpotlight(index) else { return annotationUnchanged(index) }
+        return editAnnotation(at: index) { $0.spotlightOpacity = StudioCanvasMath.clamped(opacity, 0, 1) }
+    }
+
+    /// Whether a spotlight's tint covers the background too, or only the screen and the camera.
+    mutating func setAnnotationSpotlightIncludeBackground(at index: Int, to includes: Bool) -> StudioAnnotationEditResult {
+        guard isSpotlight(index) else { return annotationUnchanged(index) }
+        return editAnnotation(at: index) { $0.spotlightIncludeBackground = includes }
     }
 
     /// The smallest side the editor gives an area, normalized.
@@ -2507,6 +2675,7 @@ extension StudioEditorModel {
         case StudioAnnotationKind.redact: return "Redaction"
         case StudioAnnotationKind.emoji: return "Emoji"
         case StudioAnnotationKind.magnify: return "Magnify"
+        case StudioAnnotationKind.spotlight: return "Spotlight"
         case StudioAnnotationKind.image: return "Image"
         case StudioAnnotationKind.video: return "Video"
         default: return "Annotation"

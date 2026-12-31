@@ -98,6 +98,10 @@ class ScreenshotEditorViewModel: ObservableObject {
             switchStyleSlot()
             cancelAnnotationDrag()
             selectedAnnotationIndex = nil
+            // A screenshot has at most one spotlight; choosing the tool again edits it.
+            if selectedTool == .spotlight, let index = existingSpotlightIndex, !isAnnotationHidden(annotations[index]) {
+                selectedAnnotationIndex = index
+            }
             // The crop selection belongs to the Crop tool for the same reason. Opening Crop
             // preselects the applied frame; leaving it drops any unapplied reframe.
             if oldValue == .crop || selectedTool == .crop {
@@ -200,6 +204,8 @@ class ScreenshotEditorViewModel: ObservableObject {
     @Published var selectedEmoji: String = EmojiPalette.defaultEmoji { didSet { scheduleDefaultToolsSave() } }
     @Published private var lensDefault = MagnifyLens() { didSet { scheduleDefaultToolsSave() } }
     @Published private var lensSizeDefault = MagnifyLens.defaultSizePercent { didSet { scheduleDefaultToolsSave() } }
+    /// How the next spotlight looks. It isn't saved: each screenshot starts from the defaults.
+    @Published private var spotlightDefault = SpotlightStyle()
     @Published var pointerDefault = PointerAppearance() { didSet { scheduleDefaultToolsSave() } }
     @Published private var defaultPointerSize = PointerGeometry.defaultSidePixels { didSet { scheduleDefaultToolsSave() } }
     @Published var recentEmoji: [String] = []
@@ -254,6 +260,8 @@ class ScreenshotEditorViewModel: ObservableObject {
     private var didRecordArrowShapeAdjustment = false
     private var isAdjustingLens = false
     private var didRecordLensAdjustment = false
+    @Published private var isAdjustingSpotlight = false
+    private var didRecordSpotlightAdjustment = false
     private var lensPreviews: [UUID: LensPreview] = [:]
     @Published private var isAdjustingPointer = false
     private var didRecordPointerAdjustment = false
@@ -1136,6 +1144,49 @@ class ScreenshotEditorViewModel: ObservableObject {
         CGPoint(x: !effectiveExpandsCanvasForAnnotations && rect.maxX > visibleNormalizedRect.maxX ? rect.minX : rect.maxX, y: rect.midY)
     }
 
+    // MARK: - Spotlight
+
+    /// The screenshot's spotlight. Editors and Agent Control never create a second one.
+    var existingSpotlightIndex: Int? {
+        annotations.firstIndex { $0.tool == .spotlight }
+    }
+
+    private var selectedSpotlightIndex: Int? {
+        selectedIndex(using: { $0 == .spotlight })
+    }
+
+    var spotlightForInspector: SpotlightStyle {
+        selectedSpotlightIndex.map { annotations[$0].spotlight } ?? spotlightDefault
+    }
+
+    /// Previewed and exported spotlight, if one is drawn.
+    var visibleSpotlight: ScreenshotAnnotation? {
+        let candidate = currentAnnotation?.tool == .spotlight ? currentAnnotation : existingSpotlightIndex.map { annotations[$0] }
+        guard let candidate, candidate.rect.width != 0, candidate.rect.height != 0, !isAnnotationHidden(candidate) else { return nil }
+        return candidate
+    }
+
+    func setAdjustingSpotlight(_ adjusting: Bool) {
+        isAdjustingSpotlight = adjusting
+        didRecordSpotlightAdjustment = false
+    }
+
+    func updateSpotlight(_ style: SpotlightStyle) {
+        var style = style
+        style.opacity = min(max(style.opacity, 0), 1)
+        guard let index = selectedSpotlightIndex else {
+            spotlightDefault = style
+            return
+        }
+        guard annotations[index].spotlight != style else { return }
+        if !didRecordSpotlightAdjustment {
+            recordHistory()
+            didRecordSpotlightAdjustment = isAdjustingSpotlight
+        }
+        annotations[index].spotlight = style
+        markDirty()
+    }
+
     private var selectedPointerIndex: Int? {
         selectedIndex(using: { $0 == .pointer })
     }
@@ -1278,7 +1329,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         originalImage != nil && !hasCropDraftChanges && !isAdjustingCropSelection && !isEditingText
             && canvasDrag == nil && currentAnnotation == nil && pendingDragHistoryState == nil
             && !isGroupingTextStyleEdit && !isAdjustingSelectedLineWidth && !isAdjustingSelectedPaint
-            && !isAdjustingSelectedArrowShape && !isAdjustingPointer && !isAdjustingLens
+            && !isAdjustingSelectedArrowShape && !isAdjustingPointer && !isAdjustingLens && !isAdjustingSpotlight
     }
 
     private var lookMarks: ScreenshotLookMarks {
@@ -1492,7 +1543,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             placeLens(at: lensSizePercent <= 60 ? button : CGPoint(x: 0.65, y: 0.5))
         case .blur:
             drag(.blur, CGPoint(x: 0.06, y: 0.23), CGPoint(x: 0.43, y: 0.4))
-        case .move, .crop: return nil
+        case .move, .crop, .spotlight: return nil
         }
         guard let mark = annotations.first,
               let image = renderFinalImage(includesExportDecorations: tool == .background)?.cgImage else { return nil }
@@ -1898,7 +1949,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     var showsAnyStyleControls: Bool {
-        primaryStyleControlsVisible || showsLineWidthControl || showsArrowStyleControl || showsNumberSizeControl || showsRedactionStrengthControl || showsTextStyleControls || showsEmojiPicker || inspectorTool == .pointer || inspectorTool == .magnify || showsRotationControl
+        primaryStyleControlsVisible || showsLineWidthControl || showsArrowStyleControl || showsNumberSizeControl || showsRedactionStrengthControl || showsTextStyleControls || showsEmojiPicker || inspectorTool == .pointer || inspectorTool == .magnify || inspectorTool == .spotlight || showsRotationControl
     }
 
     var showsTextStyleControls: Bool {
@@ -1909,7 +1960,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         switch inspectorTool {
         case .rectangle, .circle, .shape, .arrow, .line, .pencil, .text, .callout, .number:
             return true
-        case .move, .background, .crop, .blur, .emoji, .pointer, .magnify:
+        case .move, .background, .crop, .blur, .emoji, .pointer, .magnify, .spotlight:
             return false
         }
     }
@@ -2482,6 +2533,10 @@ class ScreenshotEditorViewModel: ObservableObject {
         }) {
             return .edit(index, .body)
         }
+        // Only the opening responds; with a spotlight already there, the tool never draws another.
+        if selectedTool == .spotlight, let index = existingSpotlightIndex {
+            return !isAnnotationHidden(annotations[index]) && contains(point, in: annotations[index]) ? .edit(index, .body) : .ignored
+        }
         return .tool(selectedTool)
     }
 
@@ -2496,7 +2551,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             selectedAnnotationIndex = annotationIndex(at: point)
             return
         }
-        if selectedTool == .magnify, case .edit(let index, _) = canvasDrag {
+        if selectedTool == .magnify || selectedTool == .spotlight, case .edit(let index, _) = canvasDrag {
             selectedAnnotationIndex = index
             return
         }
@@ -2559,7 +2614,9 @@ class ScreenshotEditorViewModel: ObservableObject {
                 annotations[index].rect = MagnifyLens.place(at: center, percent: percent, imageSize: imagePixelSize)
                 markDirty()
             case .rotation: rotateAnnotation(at: index, toward: current, snaps: isAspectLocked)
-            case .corner(let handle): resizeAnnotation(at: index, from: handle, to: current, keepsSidesEqual: isAspectLocked)
+            case .corner(let handle):
+                let corner = annotations[index].tool == .spotlight ? clampedToReach(current, for: .spotlight) : current
+                resizeAnnotation(at: index, from: handle, to: corner, keepsSidesEqual: isAspectLocked)
             case .bend: bendArrow(at: index, toward: current, displaySize: displaySize)
             case .calloutTip:
                 var candidate = annotations[index]
@@ -2611,6 +2668,17 @@ class ScreenshotEditorViewModel: ObservableObject {
         case .text, .callout, .number, .emoji, .pointer, .magnify, .background, .move:
             break
 
+        case .spotlight:
+            currentAnnotation = ScreenshotAnnotation(
+                tool: .spotlight,
+                rect: makeRect(from: start, to: current, isAspectLocked: isAspectLocked),
+                color: .clear,
+                lineWidth: 0,
+                text: "",
+                points: [],
+                spotlight: spotlightDefault
+            )
+
         default:
             let rect = makeRect(from: start, to: current, isAspectLocked: isAspectLocked)
             currentAnnotation = ScreenshotAnnotation(
@@ -2652,7 +2720,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             commitDragHistory()
         case .tool(.crop):
             finishCropSelectionDrag(displaySize: displaySize)
-        case .tool(.pencil), .tool(.rectangle), .tool(.circle), .tool(.shape), .tool(.line), .tool(.arrow), .tool(.blur):
+        case .tool(.pencil), .tool(.rectangle), .tool(.circle), .tool(.shape), .tool(.line), .tool(.arrow), .tool(.blur), .tool(.spotlight):
             guard let annotation = currentAnnotation else { return }
             let w = abs(annotation.rect.width), h = abs(annotation.rect.height)
             let isLine = annotation.tool == .arrow || annotation.tool == .line
@@ -2740,6 +2808,11 @@ class ScreenshotEditorViewModel: ObservableObject {
             ann.points = [CGPoint(x: tip.x + x, y: tip.y + y)]
         } else if ann.tool == .magnify {
             ann.rect = MagnifyLens.moved(dragOriginalRect, dx: dx, dy: dy)
+        } else if ann.tool == .spotlight {
+            // The opening stays on the image.
+            let original = dragOriginalAnnotationRect.standardized
+            ann.rect = original.offsetBy(dx: min(max(dx, -original.minX), 1 - original.maxX),
+                                         dy: min(max(dy, -original.minY), 1 - original.maxY))
         } else {
             ann.rect = CGRect(
                 x: dragOriginalAnnotationRect.origin.x + dx,
@@ -3652,7 +3725,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             let corners = RotatableAnnotationGeometry.corners(of: annotation.rect.standardized, rotation: annotation.rotation, in: size)
             let extra = annotation.tool == .rectangle || annotation.tool == .circle ? annotation.lineWidth : 0
             return bounds(of: corners).insetBy(dx: -extra, dy: -extra)
-        case .blur, .crop, .move, .background:
+        case .blur, .crop, .move, .background, .spotlight:
             return .null
         }
     }
@@ -4549,6 +4622,27 @@ class ScreenshotEditorViewModel: ObservableObject {
         )
         let sourceCGImage = original.cgImage(forProposedRect: nil, context: nil, hints: nil)
 
+        // The spotlight tints everything outside its opening: the whole canvas, or only the card.
+        let spotlight = annotations.first { $0.tool == .spotlight && !isAnnotation($0, outside: cropPixelRect) }
+        let spotlightDimsCanvas = spotlight?.spotlight.includesBackground == true
+        func drawSpotlight(over area: CGPath) {
+            guard let spotlight, spotlight.spotlight.opacity > 0 else { return }
+            let opening = CGRect(
+                x: spotlight.rect.minX * imagePixelSize.width - cropPixelRect.minX + imageRect.minX,
+                y: imageRect.height - (spotlight.rect.minY * imagePixelSize.height - cropPixelRect.minY
+                                       + spotlight.rect.height * imagePixelSize.height) + imageRect.minY,
+                width: spotlight.rect.width * imagePixelSize.width,
+                height: spotlight.rect.height * imagePixelSize.height
+            )
+            context.saveGState()
+            context.addPath(area)
+            context.clip()
+            context.addPath(SpotlightGeometry.dimmedPath(area: area, opening: opening, shape: spotlight.spotlight.shape))
+            context.setFillColor(spotlight.spotlight.tintColor.cgColor)
+            context.fillPath(using: .evenOdd)
+            context.restoreGState()
+        }
+
         // Draw the rounded screenshot card (image + annotations) inside a transparency
         // layer so the drop shadow is cast from the card's real alpha. This keeps a
         // window capture's transparent rounded corners transparent instead of filling
@@ -4574,6 +4668,7 @@ class ScreenshotEditorViewModel: ObservableObject {
                 context.draw(croppedCG, in: imageRect)
             }
         }
+        if spotlight != nil, !spotlightDimsCanvas { drawSpotlight(over: imageClipPath) }
 
         // Draw annotations
         func drawAnnotations() -> Bool {
@@ -4601,7 +4696,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             return true
         }
         var drawn = true
-        if !drawsAnnotationsOverCanvas { drawn = drawAnnotations() }
+        if !drawsAnnotationsOverCanvas && !spotlightDimsCanvas { drawn = drawAnnotations() }
 
         // Remove the card clip before ending the layer so the shadow (applied on
         // composite) is not clipped to the image bounds.
@@ -4609,8 +4704,20 @@ class ScreenshotEditorViewModel: ObservableObject {
         context.endTransparencyLayer()
         context.restoreGState()
 
+        if spotlightDimsCanvas {
+            drawSpotlight(over: CGPath(rect: CGRect(x: 0, y: 0, width: outputW, height: outputH), transform: nil))
+        }
         // Over the canvas, annotations sit above the card and do not cast its shadow.
-        if drawsAnnotationsOverCanvas { drawn = drawAnnotations() }
+        if drawsAnnotationsOverCanvas {
+            drawn = drawAnnotations()
+        } else if spotlightDimsCanvas {
+            // Card annotations stay bright above a canvas-wide spotlight, still clipped to the card.
+            context.saveGState()
+            context.addPath(imageClipPath)
+            context.clip()
+            drawn = drawAnnotations()
+            context.restoreGState()
+        }
 
         return drawn ? result : nil
     }
@@ -4942,7 +5049,7 @@ class ScreenshotEditorViewModel: ObservableObject {
                 ctx.restoreGState()
             }
 
-        case .crop, .move, .background:
+        case .crop, .move, .background, .spotlight:
             break
         }
         return true

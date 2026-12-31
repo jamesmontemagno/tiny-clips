@@ -170,6 +170,14 @@
                     <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE721;" />
                 </ToggleButton>
                 <ToggleButton
+                    x:Name="ToolSpotlight"
+                    AutomationProperties.AutomationId="EditorToolSpotlight"
+                    x:Uid="EditorSpotlightRail"
+                    Click="OnToolClick"
+                    Tag="Spotlight">
+                    <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE706;" />
+                </ToggleButton>
+                <ToggleButton
                     x:Name="ToolRedact"
                     AutomationProperties.AutomationId="EditorToolRedact"
                     x:Uid="EditorRailRedact"

@@ -28,10 +28,13 @@ public static class StudioAnnotationKinds
     public const string Pointer = "pointer";
     public const string Line = "line";
 
+    /// <summary>Tints everything outside an opening, a rectangle or an ellipse. An area, but not a shape.</summary>
+    public const string Spotlight = "spotlight";
+
     /// <summary>Every outlined shape, in the order the add menu lists them.</summary>
     public static readonly IReadOnlyList<string> Shapes = [Rectangle, Ellipse, Star, Triangle, Diamond, Polygon, Heart, Checkmark, XMark];
 
-    public static bool IsKnown(string? kind) => kind is Arrow or Line or Callout or Text or Pointer or Redact or Emoji or Magnify or Image or Video || IsShape(kind);
+    public static bool IsKnown(string? kind) => kind is Arrow or Line or Callout or Text or Pointer or Redact or Emoji or Magnify or Image or Video or Spotlight || IsShape(kind);
 
     /// <summary>Whether a kind runs from a point to a second point set by an offset: an arrow, a line, and a callout's box.</summary>
     public static bool HasOffset(string? kind) => kind is Arrow or Line or Callout;
@@ -48,7 +51,7 @@ public static class StudioAnnotationKinds
     public static bool IsFillable(string? kind) => IsShape(kind) && kind is not (Checkmark or XMark);
 
     /// <summary>Whether a kind covers an area (a shape or a redaction) instead of pointing at a place.</summary>
-    public static bool IsArea(string? kind) => IsShape(kind) || kind is Redact || IsMedia(kind);
+    public static bool IsArea(string? kind) => IsShape(kind) || kind is Redact or Spotlight || IsMedia(kind);
 
     /// <summary>Whether a kind draws a file the project registers: an image or a video, aspect-locked and placed like one another.</summary>
     public static bool IsMedia(string? kind) => kind is Image or Video;
@@ -140,6 +143,21 @@ public readonly record struct StudioResolvedAnnotation(
 
     /// <summary>The outline of a callout's bubble. Always the rectangle for any other kind.</summary>
     public StudioCalloutShape CalloutShape { get; init; }
+
+    /// <summary>Whether it tints everything outside its <see cref="Rect"/>.</summary>
+    public bool IsSpotlight => Kind == StudioAnnotationKinds.Spotlight;
+
+    /// <summary>The opening of a spotlight. Meaningless for any other kind.</summary>
+    public StudioSpotlightShape SpotlightShape { get; init; }
+
+    /// <summary>A spotlight's tint in capital <c>#RRGGBB</c>. Empty for any other kind.</summary>
+    public string SpotlightColor { get; init; } = string.Empty;
+
+    /// <summary>How opaque a spotlight's tint is, 0 to 1, before <see cref="Opacity"/>.</summary>
+    public double SpotlightOpacity { get; init; }
+
+    /// <summary>Whether a spotlight tints the background, or only the screen and the camera.</summary>
+    public bool SpotlightIncludeBackground { get; init; }
 }
 
 /// <summary>What a pointer can take hold of on an annotation in the preview.</summary>
@@ -259,24 +277,81 @@ public static class StudioAnnotationGeometry
         return new(result.X, result.Y);
     }
 
-    /// <summary>Bottom first, retaining project indices. Lenses can stack, but never cover other markup.</summary>
+    /// <summary>
+    /// Bottom first, retaining project indices. Spotlights draw first, then lenses, which can
+    /// stack but never cover other markup, then everything else.
+    /// </summary>
     public static IEnumerable<int> DrawOrder(IReadOnlyList<StudioAnnotation> annotations)
     {
         for (var i = 0; i < annotations.Count; i++)
+            if (annotations[i].Kind == StudioAnnotationKinds.Spotlight) yield return i;
+        for (var i = 0; i < annotations.Count; i++)
             if (annotations[i].Kind == StudioAnnotationKinds.Magnify) yield return i;
         for (var i = 0; i < annotations.Count; i++)
-            if (annotations[i].Kind != StudioAnnotationKinds.Magnify) yield return i;
+            if (annotations[i].Kind is not (StudioAnnotationKinds.Magnify or StudioAnnotationKinds.Spotlight)) yield return i;
+    }
+
+    /// <summary>
+    /// The draw order at <paramref name="time"/>: only the first spotlight on screen then, in
+    /// array order, takes part. Every other annotation is listed whether or not it is on screen.
+    /// </summary>
+    public static IEnumerable<int> DrawOrder(IReadOnlyList<StudioAnnotation> annotations, double time)
+    {
+        if (ActiveSpotlightIndex(annotations, time) is { } spotlight) yield return spotlight;
+        foreach (var i in DrawOrder(annotations))
+            if (annotations[i].Kind != StudioAnnotationKinds.Spotlight) yield return i;
+    }
+
+    /// <summary>The first spotlight in array order whose time range holds <paramref name="time"/>, start included and end excluded.</summary>
+    public static int? ActiveSpotlightIndex(IReadOnlyList<StudioAnnotation> annotations, double time)
+    {
+        for (var i = 0; i < annotations.Count; i++)
+        {
+            var annotation = annotations[i];
+            if (annotation.Kind == StudioAnnotationKinds.Spotlight && annotation.Start <= time && time < annotation.End)
+                return i;
+        }
+        return null;
+    }
+
+    /// <summary>Whether two spotlights share any time: half-open ranges, so one ending where the next starts is fine.</summary>
+    public static bool SpotlightsOverlap(StudioAnnotation a, StudioAnnotation b) =>
+        a.Kind == StudioAnnotationKinds.Spotlight && b.Kind == StudioAnnotationKinds.Spotlight
+        && a.Start < b.End && b.Start < a.End;
+
+    /// <summary>Whether <paramref name="candidate"/> is a spotlight that shares time with another spotlight in the list.</summary>
+    public static bool OverlapsSpotlight(IReadOnlyList<StudioAnnotation> annotations, StudioAnnotation candidate, int? exceptIndex = null)
+    {
+        if (candidate.Kind != StudioAnnotationKinds.Spotlight) return false;
+        for (var i = 0; i < annotations.Count; i++)
+            if (i != exceptIndex && SpotlightsOverlap(annotations[i], candidate)) return true;
+        return false;
+    }
+
+    /// <summary>Whether any two spotlights in the list share time.</summary>
+    public static bool HasSpotlightOverlap(IReadOnlyList<StudioAnnotation> annotations)
+    {
+        for (var i = 0; i < annotations.Count; i++)
+            if (OverlapsSpotlight(annotations, annotations[i], i)) return true;
+        return false;
     }
 
     public static int? LayerNeighbor(IReadOnlyList<StudioAnnotation> annotations, int index, int direction)
     {
         if (direction == 0 || index < 0 || index >= annotations.Count) return null;
-        var lens = annotations[index].Kind == StudioAnnotationKinds.Magnify;
+        var group = LayerGroup(annotations[index].Kind);
         var step = Math.Sign(direction);
         for (var i = index + step; i >= 0 && i < annotations.Count; i += step)
-            if ((annotations[i].Kind == StudioAnnotationKinds.Magnify) == lens) return i;
+            if (LayerGroup(annotations[i].Kind) == group) return i;
         return null;
     }
+
+    private static int LayerGroup(string? kind) => kind switch
+    {
+        StudioAnnotationKinds.Spotlight => 0,
+        StudioAnnotationKinds.Magnify => 1,
+        _ => 2,
+    };
 
     public static StudioFrameRect SelectionBounds(in StudioAnnotationHandle handle)
     {
@@ -322,6 +397,7 @@ public static class StudioAnnotationGeometry
         }
 
         var move = new StudioAnnotationMove(start.X, start.Y, start.OffsetX, start.OffsetY, false, false);
+        if (start.Kind == StudioAnnotationKinds.Spotlight) return null;
         if (start.Kind == StudioAnnotationKinds.Magnify)
         {
             if (part != StudioAnnotationPart.LensRim) return null;
@@ -364,7 +440,7 @@ public static class StudioAnnotationGeometry
             return false;
         }
 
-        if (annotation.Kind != StudioAnnotationKinds.Magnify)
+        if (annotation.Kind is not (StudioAnnotationKinds.Magnify or StudioAnnotationKinds.Spotlight))
             resolved = resolved with { Rotation = NormalizeRotation(annotation.Rotation) };
         if (annotation.StrokeGradient is { } custom && StudioAnnotationKinds.CanUseStrokeGradient(annotation.Kind))
         {
@@ -551,6 +627,20 @@ public static class StudioAnnotationGeometry
             return true;
         }
 
+        if (annotation.Kind == StudioAnnotationKinds.Spotlight)
+        {
+            resolved = new StudioResolvedAnnotation(
+                index, annotation.Kind, opacity, fill, textColor, center, 0, default, default, 0, false, default, 0, 0, 0, string.Empty)
+            {
+                Rect = rect,
+                SpotlightShape = annotation.ResolvedSpotlightShape,
+                SpotlightColor = annotation.ResolvedSpotlightColor,
+                SpotlightOpacity = annotation.ResolvedSpotlightOpacity,
+                SpotlightIncludeBackground = annotation.ResolvedSpotlightIncludeBackground,
+            };
+            return true;
+        }
+
         var (_, strokeShare) = Sizes(annotation.Size);
         var stroke = shortSide * strokeShare * Math.Clamp(annotation.Scale, MinimumScale, MaximumScale);
         var radius = annotation.Kind == StudioAnnotationKinds.Rectangle
@@ -608,7 +698,8 @@ public static class StudioAnnotationGeometry
         }
 
         var source = screen.Source;
-        var rotation = NormalizeRotation(annotation.Rotation);
+        // A spotlight's opening is never turned.
+        var rotation = annotation.Kind == StudioAnnotationKinds.Spotlight ? 0 : NormalizeRotation(annotation.Rotation);
         if (!(source.Width > 0) || !(source.Height > 0)
             || (rotation == 0 && (!(loX < source.X + source.Width && loX + width > source.X)
                 || !(loY < source.Y + source.Height && loY + height > source.Y))))
@@ -661,6 +752,8 @@ public static class StudioAnnotationGeometry
         double? imagePixelAspectRatio = null)
     {
         ArgumentNullException.ThrowIfNull(annotation);
+        if (annotation.Kind == StudioAnnotationKinds.Spotlight && annotation.Rotation != 0)
+            annotation = annotation with { Rotation = 0 };
         if (!double.IsFinite(byX) || !double.IsFinite(byY) || !(canvasWidth > 0) || !(canvasHeight > 0)
             || !TryGetAreaRect(annotation, frame, canvasWidth, canvasHeight, out var rect, out _))
         {
@@ -670,7 +763,8 @@ public static class StudioAnnotationGeometry
         var shortSide = Math.Min(canvasWidth, canvasHeight);
         var reach = shortSide * SnapShareOfShortSide;
         var isCorner = part is StudioAnnotationPart.TopLeft or StudioAnnotationPart.TopRight or StudioAnnotationPart.BottomLeft or StudioAnnotationPart.BottomRight;
-        var isEven = isCorner && keepsSidesEqual && StudioAnnotationKinds.IsShape(annotation.Kind);
+        var isEven = isCorner && keepsSidesEqual
+            && (StudioAnnotationKinds.IsShape(annotation.Kind) || annotation.Kind == StudioAnnotationKinds.Spotlight);
         if (isEven || (NormalizeRotation(annotation.Rotation) != 0 && isCorner))
         {
             reach = 0;

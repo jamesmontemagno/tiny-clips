@@ -198,6 +198,7 @@ enum StudioSymbol {
     static let addRedaction = "eye.slash"
     static let addEmoji = "face.smiling"
     static let addMagnify = "magnifyingglass"
+    static let addSpotlight = "flashlight.on.fill"
     static let bringForward = "arrow.up"
     static let sendBack = "arrow.down"
     /// The same mark a suggested zoom has on its block.
@@ -226,7 +227,7 @@ enum StudioSymbol {
     /// Every symbol the editor names, the rail's included.
     static var all: [String] {
         StudioInspectorPanel.allCases.map(\.symbolName) + [
-            splitScene, addZoom, addCut, addSpeed, addArrow, addCallout, addText, addRectangle, addEllipse, addRedaction, addEmoji, addMagnify, bringForward, sendBack, suggestZooms, removeSuggestions, delete,
+            splitScene, addZoom, addCut, addSpeed, addArrow, addCallout, addText, addRectangle, addEllipse, addRedaction, addEmoji, addMagnify, addSpotlight, bringForward, sendBack, suggestZooms, removeSuggestions, delete,
             trimStart, trimEnd, resetCrop, showScene, styles, saveRecording, addNarration, addMusic, addSilence,
             generateCaptions, noSpeech, importCaptions, exportCaptions, splitCaption, mergeCaption,
             captionProblem, autoFixCaptions, nextCaptionProblem, searchCaptions,

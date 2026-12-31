@@ -85,6 +85,48 @@ final class ScreenshotFixtureTests: XCTestCase {
         }
     }
 
+    func testSharedSpotlightFixtures() throws {
+        struct Size: Decodable { let width: CGFloat; let height: CGFloat }
+        struct Blend: Decodable { let source: String; let tint: String; let opacity: Double; let expected: String }
+        struct Sample: Decodable { let x: CGFloat; let y: CGFloat; let dimmed: Bool }
+        struct Case: Decodable {
+            let name: String
+            let canvas: Size
+            let image: FixtureRect
+            let opening: FixtureRect
+            let openingPixels: FixtureRect
+            let shape: String
+            let includeBackground: Bool
+            let samples: [Sample]
+        }
+        struct Fixture: Decodable { let blend: [Blend]; let cases: [Case] }
+        let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: fixtureURL("spotlight", "spotlight.json")))
+        XCTAssertFalse(fixture.blend.isEmpty)
+        for item in fixture.blend {
+            XCTAssertEqual(SpotlightGeometry.blend(source: item.source, tint: item.tint, opacity: item.opacity), item.expected,
+                           "\(item.source) under \(item.tint) at \(item.opacity)")
+        }
+        XCTAssertFalse(fixture.cases.isEmpty)
+        for item in fixture.cases {
+            let shape = try XCTUnwrap(SpotlightShape(rawValue: item.shape))
+            let canvas = CGSize(width: item.canvas.width, height: item.canvas.height)
+            let image = CGRect(x: item.image.x, y: item.image.y, width: item.image.width, height: item.image.height)
+            let opening = CGRect(x: image.minX + item.opening.x * image.width, y: image.minY + item.opening.y * image.height,
+                                 width: item.opening.width * image.width, height: item.opening.height * image.height)
+            assertRect(opening, item.openingPixels, "\(item.name) opening")
+            let area = item.includeBackground ? CGRect(origin: .zero, size: canvas) : image
+            let path = SpotlightGeometry.dimmedPath(area: CGPath(rect: area, transform: nil), opening: opening, shape: shape)
+            for sample in item.samples {
+                let point = CGPoint(x: sample.x, y: sample.y)
+                XCTAssertEqual(SpotlightGeometry.isDimmed(point, canvas: canvas, imageRect: image, opening: opening,
+                                                          shape: shape, includesBackground: item.includeBackground),
+                               sample.dimmed, "\(item.name) at \(point)")
+                XCTAssertEqual(area.contains(point) && path.contains(point, using: .evenOdd), sample.dimmed,
+                               "\(item.name) path at \(point)")
+            }
+        }
+    }
+
     func testSharedPointerFixtures() throws {
         let file = fixtureURL("pointer", "pointer.json")
         let fixture = try JSONDecoder().decode(PointerFixture.self, from: Data(contentsOf: file))

@@ -83,6 +83,55 @@ public sealed class ScreenshotFixtureTests
     }
 
     [Fact]
+    public void SpotlightMatchesTheSharedBlendAndCoverageFixtures()
+    {
+        var file = Path.Combine(AppContext.BaseDirectory, "ScreenshotFixtures", "spotlight", "spotlight.json");
+        using var document = JsonDocument.Parse(File.ReadAllText(file));
+        foreach (var item in document.RootElement.GetProperty("blend").EnumerateArray())
+        {
+            Assert.True(SpotlightStyle.TryParseColor(item.GetProperty("source").GetString(), out var source));
+            Assert.True(SpotlightStyle.TryParseColor(item.GetProperty("tint").GetString(), out var tint));
+            var actual = SpotlightGeometry.Blend(source, tint, item.GetProperty("opacity").GetDouble());
+            Assert.Equal(item.GetProperty("expected").GetString(), SpotlightStyle.FormatColor(actual));
+        }
+
+        var cases = Cases("spotlight", "spotlight.json").ToArray();
+        Assert.NotEmpty(cases);
+        foreach (var (label, item) in cases)
+        {
+            var canvas = item.GetProperty("canvas");
+            var size = new Windows.Foundation.Size(canvas.GetProperty("width").GetDouble(), canvas.GetProperty("height").GetDouble());
+            var image = ReadRect(item.GetProperty("image"));
+            var imageRect = new Windows.Foundation.Rect(image.X, image.Y, image.Width, image.Height);
+            var opening = ReadRect(item.GetProperty("opening"));
+            var openingImagePixels = new Windows.Foundation.Rect(
+                opening.X * image.Width, opening.Y * image.Height, opening.Width * image.Width, opening.Height * image.Height);
+            var openingPixels = SpotlightGeometry.OpeningInOutput(openingImagePixels, imageRect, 1);
+            AssertRect(item.GetProperty("openingPixels"),
+                new RectD(openingPixels.X, openingPixels.Y, openingPixels.Width, openingPixels.Height), label);
+            Assert.True(SpotlightStyle.TryParseShape(item.GetProperty("shape").GetString(), out var shape));
+            var includeBackground = item.GetProperty("includeBackground").GetBoolean();
+            foreach (var sample in item.GetProperty("samples").EnumerateArray())
+            {
+                var point = new Windows.Foundation.Point(sample.GetProperty("x").GetDouble(), sample.GetProperty("y").GetDouble());
+                Assert.True(
+                    sample.GetProperty("dimmed").GetBoolean() == SpotlightGeometry.IsDimmed(
+                        point, size, imageRect, openingPixels, shape, includeBackground),
+                    $"{label} sample {point.X},{point.Y}");
+            }
+        }
+    }
+
+    [Fact]
+    public void SpotlightDrawsBelowEveryOtherAnnotation()
+    {
+        EditTool[] tools = [EditTool.Arrow, EditTool.Magnify, EditTool.Spotlight, EditTool.Redact];
+        Assert.Equal(
+            [EditTool.Spotlight, EditTool.Arrow, EditTool.Magnify, EditTool.Redact],
+            SpotlightGeometry.InDrawOrder(tools, tool => tool).ToArray());
+    }
+
+    [Fact]
     public void SharedPointerFixturesMatchWindowsImplementation()
     {
         var cases = Cases("pointer", "pointer.json").ToArray();

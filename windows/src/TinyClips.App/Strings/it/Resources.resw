@@ -2665,6 +2665,54 @@ Non registrato</value>
   <data name="EditorMagnify" xml:space="preserve">
     <value>Ingrandisci</value>
   </data>
+  <data name="EditorSpotlight" xml:space="preserve">
+    <value>Riflettore</value>
+  </data>
+  <data name="EditorSpotlightRail.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Riflettore: scurisci tutto al di fuori di un’area</value>
+  </data>
+  <data name="EditorSpotlightHint" xml:space="preserve">
+    <value>Trascina per scegliere l’area che resta illuminata. Tutto il resto viene scurito. Tieni premuto Maiusc per un quadrato o un cerchio.</value>
+  </data>
+  <data name="EditorSpotlightAdjust" xml:space="preserve">
+    <value>Trascina l’apertura per spostarla o una maniglia d’angolo per ridimensionarla. I tasti freccia la spostano di poco.</value>
+  </data>
+  <data name="EditorSpotlightOnlyOne" xml:space="preserve">
+    <value>Uno screenshot può avere un solo riflettore. Modifica invece il riflettore selezionato.</value>
+  </data>
+  <data name="EditorSpotlightDescription" xml:space="preserve">
+    <value>Apertura del riflettore a {0:0}, {1:0}. {2:0} per {3:0} pixel.</value>
+  </data>
+  <data name="EditorSpotlightShapeText.Text" xml:space="preserve">
+    <value>Forma</value>
+  </data>
+  <data name="EditorSpotlightShapeName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Forma del riflettore</value>
+  </data>
+  <data name="EditorSpotlightRectangleContent.Content" xml:space="preserve">
+    <value>Rettangolo</value>
+  </data>
+  <data name="EditorSpotlightEllipseContent.Content" xml:space="preserve">
+    <value>Ellisse</value>
+  </data>
+  <data name="EditorSpotlightTintText.Text" xml:space="preserve">
+    <value>Tinta</value>
+  </data>
+  <data name="EditorSpotlightTintName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Tinta del riflettore</value>
+  </data>
+  <data name="EditorSpotlightOpacityName.Header" xml:space="preserve">
+    <value>Opacità</value>
+  </data>
+  <data name="EditorSpotlightOpacityName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Opacità del riflettore</value>
+  </data>
+  <data name="EditorSpotlightIncludeBackgroundName.Header" xml:space="preserve">
+    <value>Includi sfondo</value>
+  </data>
+  <data name="EditorSpotlightIncludeBackgroundName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Includi sfondo</value>
+  </data>
   <data name="EditorManageButton.Content" xml:space="preserve">
     <value>Gestisci stili…</value>
   </data>
@@ -13422,6 +13470,54 @@ Regola la velocità per leggere comodamente.</value>
   </data>
   <data name="StudioSpeechWithoutCaptions" xml:space="preserve">
     <value>Esporta senza sottotitoli</value>
+  </data>
+  <data name="StudioSpotlight" xml:space="preserve">
+    <value>Riflettore</value>
+  </data>
+  <data name="StudioSpotlightAddButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Aggiungi riflettore</value>
+  </data>
+  <data name="StudioSpotlightAddButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Scurisci tutto tranne un’area all’indicatore di riproduzione</value>
+  </data>
+  <data name="StudioSpotlightIncludeBackgroundToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Includi sfondo</value>
+  </data>
+  <data name="StudioSpotlightIncludeBackgroundToggle.Header" xml:space="preserve">
+    <value>Includi sfondo</value>
+  </data>
+  <data name="StudioSpotlightIncludeBackgroundToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Scurisci anche lo sfondo attorno alla registrazione. Disattiva per scurire solo schermo e fotocamera.</value>
+  </data>
+  <data name="StudioSpotlightLabel.Text" xml:space="preserve">
+    <value>Riflettore</value>
+  </data>
+  <data name="StudioSpotlightOpacitySlider.AccessibleName" xml:space="preserve">
+    <value>Opacità del riflettore</value>
+  </data>
+  <data name="StudioSpotlightOpacitySlider.Title" xml:space="preserve">
+    <value>Opacità</value>
+  </data>
+  <data name="StudioSpotlightOverlap" xml:space="preserve">
+    <value>I riflettori non possono sovrapporsi nel tempo. Sposta o accorcia prima l’altro riflettore.</value>
+  </data>
+  <data name="StudioSpotlightShapeChoice.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Forma del riflettore</value>
+  </data>
+  <data name="StudioSpotlightShapeEllipse.Content" xml:space="preserve">
+    <value>Ellisse</value>
+  </data>
+  <data name="StudioSpotlightShapeLabel.Text" xml:space="preserve">
+    <value>Forma</value>
+  </data>
+  <data name="StudioSpotlightShapeRectangle.Content" xml:space="preserve">
+    <value>Rettangolo</value>
+  </data>
+  <data name="StudioSpotlightTintLabel.Text" xml:space="preserve">
+    <value>Tinta</value>
+  </data>
+  <data name="StudioSpotlightTintPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Colore della tinta del riflettore</value>
   </data>
   <data name="StudioSquare.Text" xml:space="preserve">
     <value>Quadrato</value>

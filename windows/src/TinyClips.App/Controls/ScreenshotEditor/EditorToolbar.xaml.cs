@@ -36,6 +36,7 @@ public sealed partial class EditorToolbar : UserControl
         EditTool.Emoji => AppText.Get("EditorEmoji"),
         EditTool.Pointer => AppText.Get("EditorPointer"),
         EditTool.Magnify => AppText.Get("EditorMagnify"),
+        EditTool.Spotlight => AppText.Get("EditorSpotlight"),
         EditTool.Redact => AppText.Get("EditorRedact"),
         _ => AppText.Get("EditorTool"),
     };
@@ -181,6 +182,7 @@ public sealed partial class EditorToolbar : UserControl
         yield return (ToolEmoji, EditTool.Emoji);
         yield return (ToolPointer, EditTool.Pointer);
         yield return (ToolMagnify, EditTool.Magnify);
+        yield return (ToolSpotlight, EditTool.Spotlight);
         yield return (ToolRedact, EditTool.Redact);
     }
 }

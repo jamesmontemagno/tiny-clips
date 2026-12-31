@@ -21,14 +21,12 @@ public sealed partial class StudioSceneRenderer
 
     private readonly record struct LensConstants(Vector4 Geometry, Vector4 Options);
 
-    private void DrawLenses(ID2D1Bitmap1 picture, ID3D11Texture2D target, int width, int height)
+    /// <summary>
+    /// Copies what the lenses magnify: the picture before any annotation, a spotlight included.
+    /// Called with no Direct2D draw open.
+    /// </summary>
+    private void PrepareLensSource(ID2D1Bitmap1 picture, int width, int height)
     {
-        _lensTriangle ??= _d3dDevice.CreateVertexShader(ScRgbToSdrShaders.VertexShader.ToArray());
-        _lensShader ??= _d3dDevice.CreatePixelShader(StudioMagnifyShaders.PixelShader.ToArray());
-        _lensConstants ??= _d3dDevice.CreateBuffer(new BufferDescription(32, BindFlags.ConstantBuffer, ResourceUsage.Default));
-        _lensSampler ??= _d3dDevice.CreateSamplerState(SamplerDescription.LinearClamp);
-        _lensBlend ??= _d3dDevice.CreateBlendState(Vortice.Direct3D11.BlendDescription.AlphaBlend);
-
         if (_lensPicture is null || _lensPicture.PixelSize.Width != width || _lensPicture.PixelSize.Height != height)
         {
             _lensPicture?.Dispose();
@@ -44,6 +42,16 @@ public sealed partial class StudioSceneRenderer
         // Refresh once per clip and frame, before drawing ANY lens: overlapping lenses cannot recurse.
         _lensPicture.CopyFromBitmap(new System.Drawing.Point(0, 0), picture, new System.Drawing.Rectangle(0, 0, width, height)).CheckError();
         if (_annotations.Exists(a => a.Kind == StudioAnnotationKinds.Redact)) DrawInto(_lensPicture, MaskLensSource);
+    }
+
+    private void DrawLenses(ID2D1Bitmap1 picture, ID3D11Texture2D target, int width, int height, bool sourceReady = false)
+    {
+        if (!sourceReady) PrepareLensSource(picture, width, height);
+        _lensTriangle ??= _d3dDevice.CreateVertexShader(ScRgbToSdrShaders.VertexShader.ToArray());
+        _lensShader ??= _d3dDevice.CreatePixelShader(StudioMagnifyShaders.PixelShader.ToArray());
+        _lensConstants ??= _d3dDevice.CreateBuffer(new BufferDescription(32, BindFlags.ConstantBuffer, ResourceUsage.Default));
+        _lensSampler ??= _d3dDevice.CreateSamplerState(SamplerDescription.LinearClamp);
+        _lensBlend ??= _d3dDevice.CreateBlendState(Vortice.Direct3D11.BlendDescription.AlphaBlend);
 
         using var output = _d3dDevice.CreateRenderTargetView(target);
         var context = _d3dContext;

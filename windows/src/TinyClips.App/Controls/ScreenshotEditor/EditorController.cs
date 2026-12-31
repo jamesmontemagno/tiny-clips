@@ -288,6 +288,11 @@ internal sealed partial class EditorController : IDisposable
     /// </summary>
     private Point ClampToOverflowLimits(EditTool tool, Point point)
     {
+        if (tool == EditTool.Spotlight && _bitmap is not null)
+        {
+            // A spotlight's opening always stays on the image and never grows the canvas.
+            return new Point(Math.Clamp(point.X, 0, _bitmap.PixelWidth), Math.Clamp(point.Y, 0, _bitmap.PixelHeight));
+        }
         if (!AllowsCanvasExpansion || !tool.CanOverflowImage() || _bitmap is null) return point;
         var limits = AnnotationPixelLimits(tool);
         return new Point(Math.Clamp(point.X, limits.Left, limits.Right), Math.Clamp(point.Y, limits.Top, limits.Bottom));
@@ -691,12 +696,12 @@ internal sealed partial class EditorController : IDisposable
         CancelActiveAnnotation();
 
         Tool = tool.ToolbarTool();
-        SelectedAnnotation = null;
+        SelectedAnnotation = tool == EditTool.Spotlight ? ExistingSpotlight : null;
         if (tool == EditTool.Callout) TextShapeDefault = CalloutShape.Rectangle;
         if (rememberShape) RememberShapeKind(CurrentShapeKind);
         else LastShapeKind = CurrentShapeKind; // Keyboard switches update only this window.
         ToolChanged?.Invoke(this, Tool);
-        SelectionChanged?.Invoke(this, null);
+        SelectionChanged?.Invoke(this, SelectedAnnotation);
         if (!IsStyleDraft) _ = EnsureViewAsync();
     }
 
@@ -1137,6 +1142,44 @@ internal sealed partial class EditorController : IDisposable
         else
         {
             SetTools(_tools with { Redaction = style });
+        }
+    }
+
+    // -- Spotlight -------------------------------------------------------------------------------
+
+    private SpotlightStyle _spotlightDefault = SpotlightStyle.Default;
+
+    /// <summary>The screenshot's only spotlight, if it has one.</summary>
+    public Annotation? ExistingSpotlight => _annotations.FirstOrDefault(a => a.Tool == EditTool.Spotlight);
+
+    /// <summary>The selected spotlight's style, otherwise the style the next spotlight uses.</summary>
+    public SpotlightStyle SpotlightForInspector =>
+        SelectedAnnotation is { Tool: EditTool.Spotlight } ann ? ann.Spotlight : _spotlightDefault;
+
+    public void SetSpotlightShape(SpotlightShape shape) => UpdateSpotlight(s => s with { Shape = shape });
+
+    public void SetSpotlightColor(Color color) =>
+        UpdateSpotlight(s => s with { Color = Color.FromArgb(255, color.R, color.G, color.B) });
+
+    public void SetSpotlightOpacity(double opacity) => UpdateSpotlight(s => s with { Opacity = opacity });
+
+    public void SetSpotlightIncludeBackground(bool include) => UpdateSpotlight(s => s with { IncludeBackground = include });
+
+    private void UpdateSpotlight(Func<SpotlightStyle, SpotlightStyle> change)
+    {
+        if (SelectedAnnotation is { Tool: EditTool.Spotlight } ann)
+        {
+            var next = change(ann.Spotlight).Sanitized();
+            if (next == ann.Spotlight) return;
+            ann.Spotlight = next;
+            ann.Color = next.Color;
+            _spotlightDefault = next;
+            MarkDirty();
+            AnnotationVisualInvalidated?.Invoke(this, ann);
+        }
+        else
+        {
+            _spotlightDefault = change(_spotlightDefault).Sanitized();
         }
     }
 
@@ -1895,6 +1938,13 @@ internal sealed partial class EditorController : IDisposable
     {
         pixelStart = ClampToOverflowLimits(tool, pixelStart);
         var ann = NewStroke(_tools, tool, ShapeToolKind, new Rect(pixelStart.X, pixelStart.Y, 0, 0));
+        if (tool == EditTool.Spotlight)
+        {
+            ann.Spotlight = _spotlightDefault;
+            ann.Color = _spotlightDefault.Color;
+            ann.Thickness = 0;
+            ann.Rotation = 0;
+        }
 
         if (tool == EditTool.Pen)
         {
@@ -1950,8 +2000,8 @@ internal sealed partial class EditorController : IDisposable
         {
             var endX = currentPixel.X;
             var endY = currentPixel.Y;
-            // Shift constrains rectangles/ellipses to a perfect square/circle.
-            if (shiftDown && ann.Tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape)
+            // Shift constrains rectangles/ellipses (and a spotlight's opening) to a perfect square/circle.
+            if (shiftDown && ann.Tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape or EditTool.Spotlight)
             {
                 var corner = ShapeGeometry.EvenSidedCorner(new(startPixel.X, startPixel.Y), new(currentPixel.X, currentPixel.Y));
                 endX = corner.X;
@@ -1988,6 +2038,9 @@ internal sealed partial class EditorController : IDisposable
         };
 
         ActiveAnnotation = null;
+
+        // One spotlight per screenshot: a second gesture never adds another.
+        if (ann.Tool == EditTool.Spotlight && ExistingSpotlight is not null) significant = false;
 
         if (significant)
         {
@@ -2140,6 +2193,13 @@ internal sealed partial class EditorController : IDisposable
             dy = Math.Clamp(dy, -center.Y, _bitmap.PixelHeight - center.Y);
             if (dx == 0 && dy == 0) return;
         }
+        else if (_bitmap is not null && ann.Tool == EditTool.Spotlight)
+        {
+            var b = ScreenshotAnnotationHitTest.NormalizeBounds(ann.Bounds);
+            dx = Math.Clamp(dx, Math.Min(0, -b.Left), Math.Max(0, _bitmap.PixelWidth - b.Right));
+            dy = Math.Clamp(dy, Math.Min(0, -b.Top), Math.Max(0, _bitmap.PixelHeight - b.Bottom));
+            if (dx == 0 && dy == 0) return;
+        }
         else if (_bitmap is not null && (ann.Tool == EditTool.Callout ? ann.Points.Count == 1
             : AllowsCanvasExpansion && ann.Tool.CanOverflowImage()))
         {
@@ -2183,6 +2243,10 @@ internal sealed partial class EditorController : IDisposable
             UpdateLens(ann.Lens, radius * 200 / Math.Min(_bitmap.PixelWidth, _bitmap.PixelHeight));
             return;
         }
+        if (ann.Tool == EditTool.Spotlight && _bitmap is not null)
+        {
+            pixelPoint = ClampToOverflowLimits(EditTool.Spotlight, pixelPoint);
+        }
         if (ann.Tool == EditTool.Callout && _bitmap is not null)
         {
             var local = RotatableAnnotationGeometry.Rotate(new PointD(pixelPoint.X, pixelPoint.Y),
@@ -2200,7 +2264,7 @@ internal sealed partial class EditorController : IDisposable
             AnnotationVisualInvalidated?.Invoke(this, ann);
             return;
         }
-        var keepsShapeSidesEqual = keepsSidesEqual && ann.Tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape;
+        var keepsShapeSidesEqual = keepsSidesEqual && ann.Tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape or EditTool.Spotlight;
         if (ann.Tool is EditTool.Emoji or EditTool.Pointer || ann.IsRotated)
         {
             ResizeRotatedAboutCenter(
@@ -2778,6 +2842,8 @@ internal sealed partial class EditorController : IDisposable
         var outH = (float)frame.FrameSize.Height;
 
         var annotations = state.Annotations;
+        var spotlight = annotations.FirstOrDefault(a => a.Tool == EditTool.Spotlight);
+        annotations = annotations.Where(a => a.Tool != EditTool.Spotlight).ToImmutableArray();
         Rect[] masks = [];
         if (annotations.Any(a => a.Tool == EditTool.Magnify))
         {
@@ -2815,6 +2881,10 @@ internal sealed partial class EditorController : IDisposable
             if (!state.IncludeBackground)
             {
                 ds.DrawImage(source);
+                if (spotlight is not null)
+                {
+                    DrawSpotlight(ds, spotlight, new Rect(0, 0, outW, outH), new Rect(0, 0, imgW, imgH), 0);
+                }
                 foreach (var ann in annotations)
                 {
                     if (!ScreenshotCropFrame.ShouldRender(ann, imgW, imgH, clipsToImage: true)) continue;
@@ -2843,6 +2913,12 @@ internal sealed partial class EditorController : IDisposable
                     ds.Transform = imageTransform;
                     ds.DrawImage(source);
                     ds.Transform = Matrix3x2.Identity;
+                }
+
+                if (spotlight is not null)
+                {
+                    DrawSpotlight(ds, spotlight, new Rect(0, 0, outW, outH),
+                        new Rect(frame.ImageBounds.X, frame.ImageBounds.Y, imgW, imgH), corner);
                 }
 
                 foreach (var ann in annotations)
@@ -3256,9 +3332,38 @@ internal sealed partial class EditorController : IDisposable
         return lens.Render(pixels, region, bounds, masks, side, token);
     }
 
+    /// <summary>
+    /// Tints <paramref name="canvas"/> (with the background) or the rounded image card (without it)
+    /// outside the opening, using an even-odd fill so the opening stays untouched.
+    /// </summary>
+    private static void DrawSpotlight(CanvasDrawingSession ds, AnnotationSnapshot ann, Rect canvas, Rect imageRect, float corner)
+    {
+        var style = ann.Spotlight.Sanitized();
+        if (style.Opacity <= 0) return;
+        var opening = SpotlightGeometry.OpeningInOutput(
+            SpotlightGeometry.ClampToImage(ann.Bounds, imageRect.Width, imageRect.Height), imageRect, 1);
+        var device = ds.Device;
+        using var outer = style.IncludeBackground
+            ? CanvasGeometry.CreateRectangle(device, canvas)
+            : CanvasGeometry.CreateRoundedRectangle(device, imageRect, corner, corner);
+        using var hole = style.Shape == SpotlightShape.Ellipse
+            ? CanvasGeometry.CreateEllipse(device,
+                (float)(opening.X + opening.Width / 2), (float)(opening.Y + opening.Height / 2),
+                (float)(opening.Width / 2), (float)(opening.Height / 2))
+            : CanvasGeometry.CreateRectangle(device, opening);
+        using var dim = CanvasGeometry.CreateGroup(device, [outer, hole], CanvasFilledRegionDetermination.Alternate);
+        var tint = Color.FromArgb((byte)Math.Round(style.Opacity * 255), style.Color.R, style.Color.G, style.Color.B);
+        ds.FillGeometry(dim, tint);
+    }
+
     private static void DrawAnnotation(CanvasDrawingSession ds, CanvasBitmap source, AnnotationSnapshot ann,
         Rect[] masks, CancellationToken token)
     {
+        if (ann.Tool == EditTool.Spotlight)
+        {
+            return;
+        }
+
         if (ann.Tool == EditTool.Magnify)
         {
             var bounds = MagnifyLens.VisualBounds(ann.Bounds);
@@ -3280,6 +3385,7 @@ internal sealed partial class EditorController : IDisposable
 
     private static void DrawAnnotationToSession(CanvasDrawingSession ds, AnnotationSnapshot ann)
     {
+        if (ann.Tool == EditTool.Spotlight) return;
         if (ann.Tool == EditTool.Pointer)
         {
             DrawPointer(ds, ann);

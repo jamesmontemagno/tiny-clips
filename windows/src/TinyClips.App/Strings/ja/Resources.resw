@@ -2665,6 +2665,54 @@ CLI / MCP</value>
   <data name="EditorMagnify" xml:space="preserve">
     <value>拡大鏡</value>
   </data>
+  <data name="EditorSpotlight" xml:space="preserve">
+    <value>スポットライト</value>
+  </data>
+  <data name="EditorSpotlightRail.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>スポットライト - 範囲外をすべて暗くする</value>
+  </data>
+  <data name="EditorSpotlightHint" xml:space="preserve">
+    <value>ドラッグして明るく残す範囲を選択します。それ以外は暗くなります。Shift キーを押しながらドラッグすると正方形または円になります。</value>
+  </data>
+  <data name="EditorSpotlightAdjust" xml:space="preserve">
+    <value>開口部をドラッグして移動するか、角のハンドルをドラッグしてサイズを変更します。方向キーで少しずつ移動できます。</value>
+  </data>
+  <data name="EditorSpotlightOnlyOne" xml:space="preserve">
+    <value>スクリーンショットに追加できるスポットライトは 1 つだけです。選択中のスポットライトを調整してください。</value>
+  </data>
+  <data name="EditorSpotlightDescription" xml:space="preserve">
+    <value>スポットライトの開口部: {0:0}, {1:0}。{2:0} × {3:0} ピクセル。</value>
+  </data>
+  <data name="EditorSpotlightShapeText.Text" xml:space="preserve">
+    <value>形状</value>
+  </data>
+  <data name="EditorSpotlightShapeName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>スポットライトの形状</value>
+  </data>
+  <data name="EditorSpotlightRectangleContent.Content" xml:space="preserve">
+    <value>四角形</value>
+  </data>
+  <data name="EditorSpotlightEllipseContent.Content" xml:space="preserve">
+    <value>楕円</value>
+  </data>
+  <data name="EditorSpotlightTintText.Text" xml:space="preserve">
+    <value>色合い</value>
+  </data>
+  <data name="EditorSpotlightTintName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>スポットライトの色合い</value>
+  </data>
+  <data name="EditorSpotlightOpacityName.Header" xml:space="preserve">
+    <value>不透明度</value>
+  </data>
+  <data name="EditorSpotlightOpacityName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>スポットライトの不透明度</value>
+  </data>
+  <data name="EditorSpotlightIncludeBackgroundName.Header" xml:space="preserve">
+    <value>背景を含める</value>
+  </data>
+  <data name="EditorSpotlightIncludeBackgroundName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>背景を含める</value>
+  </data>
   <data name="EditorManageButton.Content" xml:space="preserve">
     <value>スタイルを管理…</value>
   </data>
@@ -13422,6 +13470,54 @@ CLI / MCP</value>
   </data>
   <data name="StudioSpeechWithoutCaptions" xml:space="preserve">
     <value>字幕なしでエクスポート</value>
+  </data>
+  <data name="StudioSpotlight" xml:space="preserve">
+    <value>スポットライト</value>
+  </data>
+  <data name="StudioSpotlightAddButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>スポットライトを追加</value>
+  </data>
+  <data name="StudioSpotlightAddButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>再生ヘッドの位置で 1 つの領域以外を暗くします</value>
+  </data>
+  <data name="StudioSpotlightIncludeBackgroundToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>背景を含める</value>
+  </data>
+  <data name="StudioSpotlightIncludeBackgroundToggle.Header" xml:space="preserve">
+    <value>背景を含める</value>
+  </data>
+  <data name="StudioSpotlightIncludeBackgroundToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>録画の周りの背景も暗くします。オフにすると画面とカメラだけを暗くします。</value>
+  </data>
+  <data name="StudioSpotlightLabel.Text" xml:space="preserve">
+    <value>スポットライト</value>
+  </data>
+  <data name="StudioSpotlightOpacitySlider.AccessibleName" xml:space="preserve">
+    <value>スポットライトの不透明度</value>
+  </data>
+  <data name="StudioSpotlightOpacitySlider.Title" xml:space="preserve">
+    <value>不透明度</value>
+  </data>
+  <data name="StudioSpotlightOverlap" xml:space="preserve">
+    <value>スポットライトは時間を重ねられません。先にもう一方のスポットライトを移動するか短くしてください。</value>
+  </data>
+  <data name="StudioSpotlightShapeChoice.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>スポットライトの形</value>
+  </data>
+  <data name="StudioSpotlightShapeEllipse.Content" xml:space="preserve">
+    <value>楕円</value>
+  </data>
+  <data name="StudioSpotlightShapeLabel.Text" xml:space="preserve">
+    <value>形</value>
+  </data>
+  <data name="StudioSpotlightShapeRectangle.Content" xml:space="preserve">
+    <value>長方形</value>
+  </data>
+  <data name="StudioSpotlightTintLabel.Text" xml:space="preserve">
+    <value>色合い</value>
+  </data>
+  <data name="StudioSpotlightTintPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>スポットライトの色合い</value>
   </data>
   <data name="StudioSquare.Text" xml:space="preserve">
     <value>正方形</value>

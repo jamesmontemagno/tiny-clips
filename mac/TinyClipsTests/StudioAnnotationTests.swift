@@ -318,7 +318,7 @@ final class StudioAnnotationTests: XCTestCase {
             let input = try project(overlays: "{}")
             let frame = StudioLayoutResolver.resolve(project: input, time: 1, canvasWidth: 1000, canvasHeight: 500, events: nil)
             let resolved = try XCTUnwrap(StudioAnnotationGeometry.resolve(again, index: 0, frame: frame, time: 1, canvasWidth: 1000, canvasHeight: 500))
-            XCTAssertEqual(resolved.rotation, kind == StudioAnnotationKind.magnify ? 0 : 90)
+            XCTAssertEqual(resolved.rotation, kind == StudioAnnotationKind.magnify || kind == StudioAnnotationKind.spotlight ? 0 : 90)
             XCTAssertEqual(resolved.anchor, StudioAnnotationPoint(x: 500, y: 250))
         }
     }
@@ -394,6 +394,11 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertEqual(whole.x, 0.35, accuracy: 1e-9)
         XCTAssertEqual(try XCTUnwrap(whole.width), 0.2, accuracy: 1e-9)
         XCTAssertEqual(try XCTUnwrap(whole.height), 0.2, accuracy: 1e-9)
+
+        // A spotlight's opening becomes a square or a circle the same way.
+        let spotlight = try even(.bottomRight, 100, 0, StudioAnnotation(kind: StudioAnnotationKind.spotlight, attach: .frame, end: 5, x: 0.25, y: 0.25, width: 0.2, height: 0.2))
+        XCTAssertEqual(try XCTUnwrap(spotlight.width), 0.3, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(spotlight.height), 0.6, accuracy: 1e-9)
     }
 
     func testShiftOnARotatedShapesCornerKeepsTheOppositeCornerWhereItWas() throws {
@@ -485,10 +490,18 @@ final class StudioAnnotationTests: XCTestCase {
             let name = "\(label) item \(position)"
             XCTAssertEqual(item.index, expected.index, "\(name) index")
             XCTAssertEqual(item.kind, expected.kind, "\(name) kind")
-            XCTAssertEqual(item.fill, expected.fill, "\(name) fill")
-            XCTAssertEqual(item.textColor, expected.textColor, "\(name) textColor")
             near(item.opacity, expected.opacity, "\(name) opacity")
             near(item.anchor, expected.anchor, "\(name) anchor")
+            if item.kind == StudioAnnotationKind.spotlight {
+                near(item.rect, expected.rect, "\(name) rect")
+                XCTAssertEqual(item.spotlightShape.rawValue, expected.spotlightShape, "\(name) spotlightShape")
+                XCTAssertEqual(item.spotlightColor, expected.spotlightColor, "\(name) spotlightColor")
+                near(item.spotlightOpacity, expected.spotlightOpacity ?? .nan, "\(name) spotlightOpacity")
+                XCTAssertEqual(item.spotlightIncludeBackground, expected.spotlightIncludeBackground, "\(name) spotlightIncludeBackground")
+                continue
+            }
+            XCTAssertEqual(item.fill, expected.fill, "\(name) fill")
+            XCTAssertEqual(item.textColor, expected.textColor, "\(name) textColor")
             if item.kind == StudioAnnotationKind.magnify {
                 near(item.rect, expected.rect, "\(name) rect")
                 near(Double(item.lens.zoom), expected.zoom ?? .nan, "\(name) zoom")
@@ -1972,6 +1985,118 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertFalse(editor.duplicateAnnotation(at: 5).changed)
     }
 
+    func testSpotlightFieldsRoundTripAreOmittedAtTheirDefaultsAndReadLeniently() throws {
+        let plain = StudioAnnotation(kind: StudioAnnotationKind.spotlight, attach: .frame, end: 5)
+        let plainJSON = String(decoding: try StudioJSON.makeEncoder().encode(plain), as: UTF8.self)
+        XCTAssertFalse(plainJSON.contains("spotlightShape"))
+        XCTAssertFalse(plainJSON.contains("spotlightColor"))
+        XCTAssertFalse(plainJSON.contains("spotlightOpacity"))
+        XCTAssertFalse(plainJSON.contains("spotlightIncludeBackground"))
+
+        var styled = plain
+        styled.spotlightShape = .ellipse
+        styled.spotlightColor = "#1A2B3C"
+        styled.spotlightOpacity = 0.25
+        styled.spotlightIncludeBackground = false
+        let again = try StudioJSON.makeDecoder().decode(StudioAnnotation.self, from: StudioJSON.makeEncoder().encode(styled))
+        XCTAssertEqual(again, styled)
+
+        let odd = """
+        { "kind": "spotlight", "end": 5, "spotlightShape": "star", "spotlightColor": "blue", "spotlightOpacity": "lots", "spotlightIncludeBackground": 0 }
+        """
+        let lenient = try StudioJSON.makeDecoder().decode(StudioAnnotation.self, from: Data(odd.utf8))
+        XCTAssertEqual(lenient.spotlightShape, .rectangle)
+        XCTAssertEqual(lenient.spotlightColor, StudioAnnotation.defaultSpotlightColor)
+        XCTAssertEqual(lenient.spotlightOpacity, StudioAnnotation.defaultSpotlightOpacity)
+        XCTAssertTrue(lenient.spotlightIncludeBackground)
+    }
+
+    func testSpotlightsNeverOverlapWhenAddedPastedDuplicatedOrRetimed() throws {
+        var editor = model()
+        let first = try XCTUnwrap(editor.addAnnotation(kind: StudioAnnotationKind.spotlight, at: 1, events: nil).index)
+        let added = editor.project.overlays.annotations[first]
+        XCTAssertEqual(added.attach, .frame)
+        XCTAssertEqual(added.rotation, 0)
+        let before = editor.manifest
+
+        let refused = editor.addAnnotation(kind: StudioAnnotationKind.spotlight, at: 2, events: nil)
+        XCTAssertFalse(refused.changed)
+        XCTAssertTrue(refused.spotlightOverlap)
+        XCTAssertEqual(editor.manifest, before)
+
+        let duplicate = editor.duplicateAnnotation(at: first)
+        XCTAssertFalse(duplicate.changed)
+        XCTAssertTrue(duplicate.spotlightOverlap)
+        XCTAssertEqual(editor.manifest, before)
+
+        let transfer = try editor.annotationTransfer(at: first)
+        XCTAssertThrowsError(try editor.pasteAnnotation(transfer, at: 2)) { error in
+            XCTAssertEqual(error as? StudioAnnotationTransferError, .spotlightOverlap)
+        }
+        XCTAssertEqual(editor.manifest, before)
+
+        // Touching end to start is allowed.
+        let second = try XCTUnwrap(editor.addAnnotation(kind: StudioAnnotationKind.spotlight, at: added.end, events: nil).index)
+        XCTAssertEqual(editor.project.overlays.annotations[second].start, added.end, accuracy: 1e-9)
+        let pasted = try editor.pasteAnnotation(transfer, at: 20)
+        XCTAssertTrue(pasted.changed)
+
+        let timed = editor.project.overlays.annotations
+        let moved = editor.moveAnnotation(at: second, to: added.start + 0.5)
+        XCTAssertFalse(moved.changed)
+        XCTAssertTrue(moved.spotlightOverlap)
+        let earlier = editor.setAnnotationStart(at: second, to: added.end - 0.5)
+        XCTAssertFalse(earlier.changed)
+        XCTAssertTrue(earlier.spotlightOverlap)
+        XCTAssertEqual(editor.project.overlays.annotations, timed, "A refused retime keeps the timing it had")
+
+        XCTAssertFalse(StudioEditorModel.hasOverlappingSpotlights(editor.project.overlays.annotations))
+        XCTAssertTrue(StudioEditorModel.spotlightOverlaps(editor.project.overlays.annotations, start: added.start, end: added.end, excluding: nil))
+        XCTAssertFalse(StudioEditorModel.spotlightOverlaps(editor.project.overlays.annotations, start: added.start, end: added.end, excluding: first))
+    }
+
+    func testOnlyTheFirstShowingSpotlightIsDrawnUnderLensesAndTheRest() throws {
+        let arrow = StudioAnnotation(id: "a", kind: StudioAnnotationKind.arrow, attach: .frame, start: 0, end: 10)
+        let lens = StudioAnnotation(id: "l", kind: StudioAnnotationKind.magnify, attach: .frame, start: 0, end: 10)
+        let early = StudioAnnotation(id: "s1", kind: StudioAnnotationKind.spotlight, attach: .frame, start: 0, end: 10, x: 0.5, y: 0.5, width: 0.2, height: 0.2)
+        let later = StudioAnnotation(id: "s2", kind: StudioAnnotationKind.spotlight, attach: .frame, start: 0, end: 10, x: 0.5, y: 0.5, width: 0.2, height: 0.2)
+        let annotations = [arrow, lens, early, later]
+        XCTAssertEqual(StudioAnnotationGeometry.drawOrder(annotations), [2, 3, 1, 0])
+        XCTAssertTrue(StudioEditorModel.hasOverlappingSpotlights(annotations))
+
+        var input = try project(overlays: "{}")
+        input.overlays.annotations = annotations
+        let frame = StudioLayoutResolver.resolve(project: input, time: 1, canvasWidth: 1920, canvasHeight: 1080, events: nil)
+        let resolved = StudioAnnotationGeometry.resolveAll(project: input, frame: frame, time: 1, canvasWidth: 1920, canvasHeight: 1080)
+        XCTAssertEqual(resolved.filter { $0.kind == StudioAnnotationKind.spotlight }.map(\.index), [2])
+        XCTAssertEqual(resolved.first?.index, 2)
+    }
+
+    @MainActor
+    func testAgentSpotlightFieldsAndOverlapsAreValidatedAtomically() throws {
+        try AutomationCommandRouter.validateAnnotationLenses(in: ["overlays": ["annotations": [
+            ["kind": "spotlight", "start": 0, "end": 5, "spotlightShape": "ellipse", "spotlightColor": "#1a2b3c",
+             "spotlightOpacity": 0.4, "spotlightIncludeBackground": false],
+            ["kind": "spotlight", "start": 5, "end": 8]
+        ] as [[String: Any]]]])
+        let invalid: [[[String: Any]]] = [
+            [["kind": "spotlight", "spotlightShape": "triangle"]],
+            [["kind": "spotlight", "spotlightColor": "red"]],
+            [["kind": "spotlight", "spotlightOpacity": 1.5]],
+            [["kind": "spotlight", "spotlightOpacity": true]],
+            [["kind": "spotlight", "spotlightOpacity": NSNull()]],
+            [["kind": "spotlight", "spotlightIncludeBackground": 1]],
+            [["kind": "spotlight", "spotlightIncludeBackground": NSNull()]],
+            [["kind": "rectangle", "spotlightOpacity": 0.5]],
+            [["kind": "spotlight", "start": 0, "end": 5], ["kind": "spotlight", "start": 4, "end": 8]]
+        ]
+        for items in invalid {
+            XCTAssertThrowsError(try AutomationCommandRouter.validateAnnotationLenses(in: ["overlays": ["annotations": items]])) { error in
+                XCTAssertEqual((error as? AutomationError)?.code, .invalidParams)
+            }
+        }
+    }
+
     // MARK: - Helpers
 
     private func near(_ actual: Double, _ expected: Double, _ message: String) {
@@ -2016,8 +2141,8 @@ final class StudioAnnotationTests: XCTestCase {
             var index: Int
             var kind: String
             var opacity: Double
-            var fill: String
-            var textColor: String
+            var fill: String?
+            var textColor: String?
             var anchor: StudioAnnotationPoint
             var stroke: Double?
             var tail: StudioAnnotationPoint?
@@ -2052,6 +2177,10 @@ final class StudioAnnotationTests: XCTestCase {
             var turnedCorners: [StudioAnnotationPoint]?
             var turnedTail: StudioAnnotationPoint?
             var rotation: Double?
+            var spotlightShape: String?
+            var spotlightColor: String?
+            var spotlightOpacity: Double?
+            var spotlightIncludeBackground: Bool?
         }
     }
 }

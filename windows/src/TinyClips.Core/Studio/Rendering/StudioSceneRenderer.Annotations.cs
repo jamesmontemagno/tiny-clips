@@ -60,9 +60,12 @@ public sealed partial class StudioSceneRenderer
         _annotations.Clear();
         var hasLenses = false;
         var annotations = project.Overlays.Annotations;
+        var spotlight = StudioAnnotationGeometry.ActiveSpotlightIndex(annotations, time);
         for (var index = 0; index < annotations.Length; index++)
         {
             var annotation = annotations[index];
+            // Only the first spotlight on screen draws; a file with overlapping ones shows no more.
+            if (annotation.Kind == StudioAnnotationKinds.Spotlight && index != spotlight) continue;
             var fades = !(unfadedId is { Length: > 0 } && annotation.Id == unfadedId);
             // A fade at the very start or end leaves it resolved at opacity 0, which draws nothing.
             if (StudioAnnotationGeometry.TryResolve(annotation, index, frame, time, width, height, out var resolved, fades)
@@ -120,7 +123,7 @@ public sealed partial class StudioSceneRenderer
     {
         foreach (var resolved in _annotations)
         {
-            if (resolved.Kind == StudioAnnotationKinds.Magnify) continue;
+            if (resolved.Kind is StudioAnnotationKinds.Magnify or StudioAnnotationKinds.Spotlight) continue;
             if (resolved.Kind == StudioAnnotationKinds.Redact)
             {
                 DrawRedaction(resolved, target, width, height, ref began);

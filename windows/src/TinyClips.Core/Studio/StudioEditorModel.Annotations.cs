@@ -5,11 +5,13 @@ namespace TinyClips.Core.Studio;
 /// <summary>
 /// What an edit to an annotation did: whether the project changed, and where the annotation is in
 /// <see cref="StudioOverlays.Annotations"/> afterwards. The index is null when there is no such
-/// annotation, which is also the case once it has been deleted.
+/// annotation, which is also the case once it has been deleted. <paramref name="RefusedSpotlightOverlap"/>
+/// is true when nothing changed because a spotlight would have shared time with another one.
 /// </summary>
-public readonly record struct StudioAnnotationEditResult(bool Changed, int? Index);
+public readonly record struct StudioAnnotationEditResult(bool Changed, int? Index, bool RefusedSpotlightOverlap = false);
 
-// Annotations use source time and may overlap. List order is bottom first within lenses and markup.
+// Annotations use source time and may overlap, except spotlights, which never share time with one
+// another. List order is bottom first within spotlights, lenses and markup.
 public sealed partial class StudioEditorModel
 {
     /// <summary>The shortest annotation the editor makes, in seconds of the recording.</summary>
@@ -95,6 +97,10 @@ public sealed partial class StudioEditorModel
             return new(false, null);
         }
         var annotation = transfer.Annotation with { Id = Guid.NewGuid().ToString("D"), Start = start, End = end };
+        if (StudioAnnotationGeometry.OverlapsSpotlight(Project.Overlays.Annotations, annotation))
+        {
+            return new(false, null, true);
+        }
         Mutate(project => WithAnnotations(project, [.. project.Overlays.Annotations, annotation]));
         var index = Project.Overlays.Annotations.Length - 1;
         if (index < 0 || Project.Overlays.Annotations[index].Id != annotation.Id)
@@ -146,7 +152,8 @@ public sealed partial class StudioEditorModel
             ? Math.Clamp(time, 0, SourceDuration)
             : start;
         var frame = StudioLayoutResolver.Resolve(Project, events, sampleTime, canvas.Width, canvas.Height);
-        var attach = kind != StudioAnnotationKinds.Text && frame.Screen is not null
+        // A spotlight is fixed to the frame, as text is: its opening frames the whole picture.
+        var attach = kind is not (StudioAnnotationKinds.Text or StudioAnnotationKinds.Spotlight) && frame.Screen is not null
             && (kind != StudioAnnotationKinds.Magnify || frame.Screen.Value.Opacity > 0)
             ? StudioAnnotationAttach.Screen
             : StudioAnnotationAttach.Frame;
@@ -198,6 +205,10 @@ public sealed partial class StudioEditorModel
             PointerStyle = kind == StudioAnnotationKinds.Pointer && Enum.IsDefined(pointerStyle) ? pointerStyle : StudioPointerStyle.Arrow,
             Shadow = kind == StudioAnnotationKinds.Pointer,
         };
+        if (StudioAnnotationGeometry.OverlapsSpotlight(Project.Overlays.Annotations, annotation))
+        {
+            return new StudioAnnotationEditResult(false, null, true);
+        }
         Mutate(
             project => WithAnnotations(project, [.. project.Overlays.Annotations, project.Canvas.MarkDefaults?.ApplyTo(annotation) ?? annotation]),
             manifest => mediaSource is null ? manifest : WithOverlaySource(manifest, mediaSource));
@@ -328,6 +339,11 @@ public sealed partial class StudioEditorModel
             Y = Math.Clamp(original.Y + DuplicateNudge, 0, 1),
             ExtensionData = new Dictionary<string, System.Text.Json.JsonElement>(original.ExtensionData),
         };
+        // A copy keeps the timing, so a spotlight's copy always shares time with the original.
+        if (StudioAnnotationGeometry.OverlapsSpotlight(Project.Overlays.Annotations, copy))
+        {
+            return new StudioAnnotationEditResult(false, index, true);
+        }
         Mutate(project =>
         {
             var list = project.Overlays.Annotations.ToList();
@@ -359,12 +375,24 @@ public sealed partial class StudioEditorModel
         return (start, start + length);
     }
 
-    private StudioAnnotationEditResult RetimeAnnotation(int index, StudioLaneBlockPart part, double sourceTime) =>
-        !double.IsFinite(sourceTime) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation =>
+    /// <summary>Retimes an annotation. A spotlight that would share time with another keeps its timing.</summary>
+    private StudioAnnotationEditResult RetimeAnnotation(int index, StudioLaneBlockPart part, double sourceTime)
+    {
+        if (!double.IsFinite(sourceTime) || !HasAnnotation(index))
         {
-            var (start, end) = AnnotationTiming(annotation, part, sourceTime, SourceDuration);
-            return annotation with { Start = start, End = end };
-        });
+            return AnnotationUnchanged(index);
+        }
+
+        var annotations = Project.Overlays.Annotations;
+        var (start, end) = AnnotationTiming(annotations[index], part, sourceTime, SourceDuration);
+        var retimed = annotations[index] with { Start = start, End = end };
+        if (StudioAnnotationGeometry.OverlapsSpotlight(annotations, retimed, index))
+        {
+            return new StudioAnnotationEditResult(false, index, true);
+        }
+
+        return EditAnnotation(index, _ => retimed);
+    }
 
     public StudioAnnotationEditResult SetAnnotationStart(int index, double sourceTime) =>
         RetimeAnnotation(index, StudioLaneBlockPart.Start, sourceTime);
@@ -612,7 +640,8 @@ public sealed partial class StudioEditorModel
             2 when annotation.FillGradient is not null => null,
             0 => effective.Fill,
             1 => effective.Text,
-            _ => StudioAnnotationGeometry.GetCustomColor(annotation.ShapeFill),
+            2 => StudioAnnotationGeometry.GetCustomColor(annotation.ShapeFill),
+            _ => annotation.ResolvedSpotlightColor,
         };
         if (value == current)
         {
@@ -620,7 +649,7 @@ public sealed partial class StudioEditorModel
         }
 
         var after = apply(annotation, value);
-        var marker = (index * 3) + part;
+        var marker = (index * 4) + part;
         StudioProject Changed(StudioProject project)
         {
             var list = (StudioAnnotation[])project.Overlays.Annotations.Clone();
@@ -640,6 +669,42 @@ public sealed partial class StudioEditorModel
         _choosingColorInAnnotation = marker;
         return new StudioAnnotationEditResult(true, index);
     }
+
+    /// <summary>The shape of a spotlight's opening. Other kinds are left as they are.</summary>
+    public StudioAnnotationEditResult SetAnnotationSpotlightShape(int index, StudioSpotlightShape shape) =>
+        !Enum.IsDefined(shape) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation.Kind == StudioAnnotationKinds.Spotlight
+            ? annotation with { SpotlightShape = shape }
+            : annotation);
+
+    /// <summary>
+    /// A spotlight's tint, as <c>#RRGGBB</c>, with colors chosen one after another as one undo step
+    /// like <see cref="SetAnnotationFill"/>. Black is stored as no value. Other kinds are left as they are.
+    /// </summary>
+    public StudioAnnotationEditResult SetAnnotationSpotlightColor(int index, string color)
+    {
+        ArgumentNullException.ThrowIfNull(color);
+        return HasAnnotation(index) && Project.Overlays.Annotations[index].Kind == StudioAnnotationKinds.Spotlight
+            ? SetAnnotationColor(index, 3, color, static (annotation, value) => annotation with
+            {
+                SpotlightColor = value == StudioAnnotation.DefaultSpotlightColor ? null : value,
+            })
+            : AnnotationUnchanged(index);
+    }
+
+    /// <summary>How opaque a spotlight's tint is, 0 to 1. The default is stored as no value. Other kinds are left as they are.</summary>
+    public StudioAnnotationEditResult SetAnnotationSpotlightOpacity(int index, double opacity) =>
+        !double.IsFinite(opacity) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation.Kind == StudioAnnotationKinds.Spotlight
+            ? annotation with
+            {
+                SpotlightOpacity = Math.Clamp(opacity, 0, 1) is var clamped && clamped == StudioAnnotation.DefaultSpotlightOpacity ? null : clamped,
+            }
+            : annotation);
+
+    /// <summary>Whether a spotlight tints the background too. On is stored as no value. Other kinds are left as they are.</summary>
+    public StudioAnnotationEditResult SetAnnotationSpotlightIncludeBackground(int index, bool includesBackground) =>
+        EditAnnotation(index, annotation => annotation.Kind == StudioAnnotationKinds.Spotlight
+            ? annotation with { SpotlightIncludeBackground = includesBackground ? null : false }
+            : annotation);
 
     /// <summary>A color has been chosen: the next one is another undo step.</summary>
     public void EndAnnotationColorChoice() => _choosingColorInAnnotation = null;
@@ -668,10 +733,9 @@ public sealed partial class StudioEditorModel
             annotation.Kind == StudioAnnotationKinds.Arrow ? annotation with { ArrowBend = Math.Clamp(bend, -1, 1) } : annotation);
 
     public StudioAnnotationEditResult SetAnnotationRotation(int index, double rotation) =>
-        !double.IsFinite(rotation) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation with
-        {
-            Rotation = StudioAnnotationGeometry.NormalizeRotation(rotation),
-        });
+        !double.IsFinite(rotation) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation.Kind == StudioAnnotationKinds.Spotlight
+            ? annotation
+            : annotation with { Rotation = StudioAnnotationGeometry.NormalizeRotation(rotation) });
 
     /// <summary>Where a drag on the preview leaves an annotation.</summary>
     public StudioAnnotationEditResult MoveAnnotation(int index, StudioAnnotationMove move) =>

@@ -236,7 +236,7 @@ public sealed record ScreenshotLookTools(LookStrokes Strokes, ShapeOptions Shape
     /// a recipe's text metrics, arrow options, badge scale or privacy settings onto existing marks.</summary>
     public bool Restyle(ScreenshotAnnotation mark, bool apply)
     {
-        if (mark.Tool is EditTool.Redact or EditTool.Magnify or EditTool.Emoji or EditTool.Pointer) return false;
+        if (mark.Tool is EditTool.Redact or EditTool.Magnify or EditTool.Spotlight or EditTool.Emoji or EditTool.Pointer) return false;
         var stroke = Strokes.For(mark.Tool, mark.Shape);
         var text = Labels.For(mark.TextShape);
         var ink = mark.Tool switch

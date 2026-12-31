@@ -180,7 +180,7 @@ struct ScreenshotLookMarks: Equatable {
             result.color = paint.color
             result.textBoxStyle = paint.style
             result.textThemeOverrides = paint.overrides
-        case .blur, .magnify, .emoji, .pointer, .move, .crop, .background:
+        case .blur, .magnify, .spotlight, .emoji, .pointer, .move, .crop, .background:
             return nil
         }
         return result
@@ -198,7 +198,7 @@ enum ScreenshotStyleSlot: Equatable {
         case .rectangle, .circle, .arrow, .line, .pencil: self = .stroke(tool.settingID)
         case .text, .callout: self = .text(callout?.rawValue ?? "plain")
         case .number: self = .number
-        case .move, .crop, .background, .pointer, .emoji, .blur, .magnify: self = .other
+        case .move, .crop, .background, .pointer, .emoji, .blur, .magnify, .spotlight: self = .other
         }
     }
 }

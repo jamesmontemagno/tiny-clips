@@ -180,16 +180,20 @@ public sealed partial class StudioPreviewOverlay
                 Anchor: handle.Tip, HandlePoint: point), pixelsPerDip, StudioAnnotationKinds.IsShape(handle.Kind));
         }
 
-        var top = StudioAnnotationGeometry.Rotate(new(box.X + box.Width / 2, box.Y), handle.Tip, handle.Rotation);
-        var rotate = StudioAnnotationGeometry.Rotate(new(box.X + box.Width / 2, box.Y - 28 * pixelsPerDip), handle.Tip, handle.Rotation);
-        var stem = NextVisual(() => new Line { StrokeThickness = 1.5, IsHitTestVisible = false }, isGrip: false);
-        stem.X1 = top.X / pixelsPerDip;
-        stem.Y1 = top.Y / pixelsPerDip;
-        stem.X2 = rotate.X / pixelsPerDip;
-        stem.Y2 = rotate.Y / pixelsPerDip;
-        stem.Stroke = AnnotationGuideVertical.Fill;
-        UpdateGrip(rotate, new AnnotationGrip(handle.Index, StudioAnnotationPart.Rotate,
-            Anchor: handle.Tip, HandlePoint: rotate), pixelsPerDip);
+        // A spotlight's opening is never turned, so it has no rotate grip.
+        if (handle.Kind != StudioAnnotationKinds.Spotlight)
+        {
+            var top = StudioAnnotationGeometry.Rotate(new(box.X + box.Width / 2, box.Y), handle.Tip, handle.Rotation);
+            var rotate = StudioAnnotationGeometry.Rotate(new(box.X + box.Width / 2, box.Y - 28 * pixelsPerDip), handle.Tip, handle.Rotation);
+            var stem = NextVisual(() => new Line { StrokeThickness = 1.5, IsHitTestVisible = false }, isGrip: false);
+            stem.X1 = top.X / pixelsPerDip;
+            stem.Y1 = top.Y / pixelsPerDip;
+            stem.X2 = rotate.X / pixelsPerDip;
+            stem.Y2 = rotate.Y / pixelsPerDip;
+            stem.Stroke = AnnotationGuideVertical.Fill;
+            UpdateGrip(rotate, new AnnotationGrip(handle.Index, StudioAnnotationPart.Rotate,
+                Anchor: handle.Tip, HandlePoint: rotate), pixelsPerDip);
+        }
 
         if (handle.Kind is StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Line or StudioAnnotationKinds.Callout)
         {

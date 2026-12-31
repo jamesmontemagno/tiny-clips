@@ -148,6 +148,7 @@ public static class AutomationStudioTimeline
     public static void ValidateAnnotationLenses(JsonObject patch)
     {
         if (patch["overlays"] is not JsonObject overlays || overlays["annotations"] is not JsonArray items) return;
+        var spotlights = new List<(double Start, double End)>();
         foreach (var item in items.OfType<JsonObject>())
         {
             var kind = item["kind"] is JsonValue value && value.TryGetValue<string>(out var name) ? name : StudioAnnotationKinds.Arrow;
@@ -155,6 +156,24 @@ public static class AutomationStudioTimeline
             Editing.AnnotationGradient.ReadInput(item, "fillGradient", "annotation", StudioAnnotationKinds.IsFillable(kind), Invalid, canClear: true);
             if (!StudioAnnotationKinds.IsKnown(kind)) continue;
             ValidateShapeOptions(item, kind);
+            if (kind == StudioAnnotationKinds.Spotlight)
+            {
+                ValidateSpotlight(item);
+            }
+            else if (item.ContainsKey("spotlightShape") || item.ContainsKey("spotlightColor")
+                || item.ContainsKey("spotlightOpacity") || item.ContainsKey("spotlightIncludeBackground"))
+            {
+                throw Invalid("Spotlight fields are only used by spotlight.");
+            }
+            if (kind == StudioAnnotationKinds.Spotlight)
+            {
+                var defaults = new StudioAnnotation();
+                var start = item.ContainsKey("start") ? Number(item, "start") : defaults.Start;
+                var end = item.ContainsKey("end") ? Number(item, "end") : defaults.End;
+                if (spotlights.Any(other => start < other.End && other.Start < end))
+                    throw Invalid("Spotlights can't overlap in time. Move or shorten the other spotlight first.");
+                spotlights.Add((start, end));
+            }
             if (!item.ContainsKey("zoom") && !item.ContainsKey("diameter") && !item.ContainsKey("glassOptics")) continue;
             if (kind != StudioAnnotationKinds.Magnify) throw Invalid("zoom, diameter and glassOptics are only used by magnify.");
             if (item.ContainsKey("zoom") && Number(item, "zoom") is < Editing.MagnifyLens.MinimumZoom or > Editing.MagnifyLens.MaximumZoom)
@@ -164,6 +183,22 @@ public static class AutomationStudioTimeline
             if (item.ContainsKey("glassOptics") && item["glassOptics"]?.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False))
                 throw Invalid("glassOptics must be true or false.");
         }
+    }
+
+    // Checked on every kind, so that a bad value is never kept, but only a spotlight uses them.
+    private static void ValidateSpotlight(JsonObject item)
+    {
+        if (item.ContainsKey("spotlightShape")
+            && (item["spotlightShape"] is not JsonValue shape || !shape.TryGetValue<string>(out var shapeName) || shapeName is not ("rectangle" or "ellipse")))
+            throw Invalid("spotlightShape must be rectangle or ellipse.");
+        if (item.ContainsKey("spotlightColor")
+            && (item["spotlightColor"] is not JsonValue color || !color.TryGetValue<string>(out var colorText)
+                || StudioAnnotationGeometry.GetCustomColor(colorText) is null))
+            throw Invalid("spotlightColor must be a #RRGGBB color.");
+        if (item.ContainsKey("spotlightOpacity") && Number(item, "spotlightOpacity") is < 0 or > 1)
+            throw Invalid("spotlightOpacity must be a number from 0 to 1.");
+        if (item.ContainsKey("spotlightIncludeBackground") && item["spotlightIncludeBackground"]?.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False))
+            throw Invalid("spotlightIncludeBackground must be true or false.");
     }
 
     private static void ValidateShapeOptions(JsonObject item, string kind)

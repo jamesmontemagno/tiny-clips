@@ -2665,6 +2665,54 @@ Non enregistré</value>
   <data name="EditorMagnify" xml:space="preserve">
     <value>Loupe</value>
   </data>
+  <data name="EditorSpotlight" xml:space="preserve">
+    <value>Projecteur</value>
+  </data>
+  <data name="EditorSpotlightRail.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Projecteur : assombrir tout en dehors d’une zone</value>
+  </data>
+  <data name="EditorSpotlightHint" xml:space="preserve">
+    <value>Faites glisser pour choisir la zone qui reste éclairée. Tout le reste est assombri. Maintenez Maj enfoncée pour obtenir un carré ou un cercle.</value>
+  </data>
+  <data name="EditorSpotlightAdjust" xml:space="preserve">
+    <value>Faites glisser l’ouverture pour la déplacer, ou une poignée d’angle pour la redimensionner. Les touches de direction la décalent.</value>
+  </data>
+  <data name="EditorSpotlightOnlyOne" xml:space="preserve">
+    <value>Une capture ne peut avoir qu’un seul projecteur. Modifiez plutôt le projecteur sélectionné.</value>
+  </data>
+  <data name="EditorSpotlightDescription" xml:space="preserve">
+    <value>Ouverture du projecteur à {0:0}, {1:0}. {2:0} sur {3:0} pixels.</value>
+  </data>
+  <data name="EditorSpotlightShapeText.Text" xml:space="preserve">
+    <value>Forme</value>
+  </data>
+  <data name="EditorSpotlightShapeName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Forme du projecteur</value>
+  </data>
+  <data name="EditorSpotlightRectangleContent.Content" xml:space="preserve">
+    <value>Rectangle</value>
+  </data>
+  <data name="EditorSpotlightEllipseContent.Content" xml:space="preserve">
+    <value>Ellipse</value>
+  </data>
+  <data name="EditorSpotlightTintText.Text" xml:space="preserve">
+    <value>Teinte</value>
+  </data>
+  <data name="EditorSpotlightTintName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Teinte du projecteur</value>
+  </data>
+  <data name="EditorSpotlightOpacityName.Header" xml:space="preserve">
+    <value>Opacité</value>
+  </data>
+  <data name="EditorSpotlightOpacityName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Opacité du projecteur</value>
+  </data>
+  <data name="EditorSpotlightIncludeBackgroundName.Header" xml:space="preserve">
+    <value>Inclure l’arrière-plan</value>
+  </data>
+  <data name="EditorSpotlightIncludeBackgroundName.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Inclure l’arrière-plan</value>
+  </data>
   <data name="EditorManageButton.Content" xml:space="preserve">
     <value>Gérer les styles…</value>
   </data>
@@ -13422,6 +13470,54 @@ Réglez la vitesse pour lire confortablement.</value>
   </data>
   <data name="StudioSpeechWithoutCaptions" xml:space="preserve">
     <value>Exporter sans sous-titres</value>
+  </data>
+  <data name="StudioSpotlight" xml:space="preserve">
+    <value>Projecteur</value>
+  </data>
+  <data name="StudioSpotlightAddButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Ajouter un projecteur</value>
+  </data>
+  <data name="StudioSpotlightAddButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Assombrir tout sauf une zone à la tête de lecture</value>
+  </data>
+  <data name="StudioSpotlightIncludeBackgroundToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Inclure l’arrière-plan</value>
+  </data>
+  <data name="StudioSpotlightIncludeBackgroundToggle.Header" xml:space="preserve">
+    <value>Inclure l’arrière-plan</value>
+  </data>
+  <data name="StudioSpotlightIncludeBackgroundToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Assombrir aussi l’arrière-plan autour de l’enregistrement. Désactivez pour n’assombrir que l’écran et la caméra.</value>
+  </data>
+  <data name="StudioSpotlightLabel.Text" xml:space="preserve">
+    <value>Projecteur</value>
+  </data>
+  <data name="StudioSpotlightOpacitySlider.AccessibleName" xml:space="preserve">
+    <value>Opacité du projecteur</value>
+  </data>
+  <data name="StudioSpotlightOpacitySlider.Title" xml:space="preserve">
+    <value>Opacité</value>
+  </data>
+  <data name="StudioSpotlightOverlap" xml:space="preserve">
+    <value>Les projecteurs ne peuvent pas se chevaucher dans le temps. Déplacez ou raccourcissez d’abord l’autre projecteur.</value>
+  </data>
+  <data name="StudioSpotlightShapeChoice.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Forme du projecteur</value>
+  </data>
+  <data name="StudioSpotlightShapeEllipse.Content" xml:space="preserve">
+    <value>Ellipse</value>
+  </data>
+  <data name="StudioSpotlightShapeLabel.Text" xml:space="preserve">
+    <value>Forme</value>
+  </data>
+  <data name="StudioSpotlightShapeRectangle.Content" xml:space="preserve">
+    <value>Rectangle</value>
+  </data>
+  <data name="StudioSpotlightTintLabel.Text" xml:space="preserve">
+    <value>Teinte</value>
+  </data>
+  <data name="StudioSpotlightTintPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Couleur de teinte du projecteur</value>
   </data>
   <data name="StudioSquare.Text" xml:space="preserve">
     <value>Carré</value>

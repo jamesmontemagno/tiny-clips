@@ -15,6 +15,7 @@ enum AutomationAnnotations {
         "lineWidth", "fontSize", "redactionLevel", "redactionStyle", "emoji",
         "pointerStyle", "opacity", "shadow", "calloutShape", "pointerWidth", "cornerRadius", "padding", "zoom", "glassOptics",
         "starPoints", "starInnerRatio", "polygonSides", "style", "strokeGradient", "fillGradient",
+        "spotlightShape", "spotlightColor", "spotlightOpacity", "spotlightIncludeBackground",
     ]
 
     /// Validates every annotation against `imagePixelSize` and returns editor annotations in
@@ -30,12 +31,16 @@ enum AutomationAnnotations {
             throw AutomationError(.invalidParams, "annotations can have at most \(maximumCount) items.")
         }
         var nextNumber = 1
-        return try items.enumerated().map { index, item in
+        let annotations: [ScreenshotAnnotation] = try items.enumerated().map { index, item in
             guard let object = item as? [String: Any] else {
                 throw AutomationError(.invalidParams, "annotations[\(index)] must be an object.")
             }
             return try parseAnnotation(object, index: index, imagePixelSize: imagePixelSize, nextNumber: &nextNumber)
         }
+        if annotations.filter({ $0.tool == .spotlight }).count > 1 {
+            throw AutomationError(.invalidParams, "annotations can have at most one spotlight.")
+        }
+        return annotations
     }
 
     static func gradient(_ object: [String: Any], _ key: String, in path: String,
@@ -80,9 +85,10 @@ enum AutomationAnnotations {
         case "redact": tool = .blur
         case "pointer": tool = .pointer
         case "magnify": tool = .magnify
+        case "spotlight": tool = .spotlight
         case "star", "triangle", "diamond", "polygon", "heart", "checkmark", "xmark": tool = .shape
         default:
-            throw fail("type must be rectangle, ellipse, star, triangle, diamond, polygon, heart, checkmark, xmark, arrow, line, pen, text, callout, number, emoji, redact, pointer, or magnify.")
+            throw fail("type must be rectangle, ellipse, star, triangle, diamond, polygon, heart, checkmark, xmark, arrow, line, pen, text, callout, number, emoji, redact, pointer, magnify, or spotlight.")
         }
 
         let bounds = try parseBounds(object["bounds"], imagePixelSize: size, label: label)
@@ -209,6 +215,44 @@ enum AutomationAnnotations {
             annotation.lineWidth = 0
         } else if object["zoom"] != nil || object["glassOptics"] != nil {
             throw fail("zoom and glassOptics are only used by magnify.")
+        }
+        let spotlightKeys = ["spotlightShape", "spotlightColor", "spotlightOpacity", "spotlightIncludeBackground"]
+        if tool == .spotlight {
+            if let key = object.keys.sorted().first(where: { !(["type", "bounds"] + spotlightKeys).contains($0) }) {
+                throw fail("\(key) is not used by spotlight.")
+            }
+            var style = SpotlightStyle()
+            if let value = object["spotlightShape"] {
+                guard let name = value as? String, let shape = SpotlightShape(rawValue: name) else {
+                    throw fail("spotlightShape must be rectangle or ellipse.")
+                }
+                style.shape = shape
+            }
+            if let value = object["spotlightColor"] {
+                guard let hex = value as? String, let rgb = SpotlightGeometry.channels(hex) else {
+                    throw fail("spotlightColor must be #RRGGBB.")
+                }
+                style.tint = Color(nsColor: NSColor(srgbRed: CGFloat(rgb[0]) / 255, green: CGFloat(rgb[1]) / 255,
+                                                    blue: CGFloat(rgb[2]) / 255, alpha: 1))
+            }
+            if let value = object["spotlightOpacity"] {
+                guard let opacity = AutomationValue.double(value), opacity.isFinite, (0...1).contains(opacity) else {
+                    throw fail("spotlightOpacity must be a number from 0 to 1.")
+                }
+                style.opacity = CGFloat(opacity)
+            }
+            if let value = object["spotlightIncludeBackground"] {
+                guard let enabled = AutomationValue.bool(value) else {
+                    throw fail("spotlightIncludeBackground must be true or false.")
+                }
+                style.includesBackground = enabled
+            }
+            annotation.spotlight = style
+            annotation.color = .clear
+            annotation.fillColor = .clear
+            annotation.lineWidth = 0
+        } else if let key = spotlightKeys.first(where: { object[$0] != nil }) {
+            throw fail("\(key) is only used by spotlight.")
         }
 
         let text = try optionalString(object["text"], key: "text", label: label)

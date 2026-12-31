@@ -815,4 +815,25 @@ public sealed class StudioEditorModelAnnotationTests
         var annotation = editor.Project.Overlays.Annotations[0];
         Assert.Equal([0.1, 0.2, 0.3, 0.4], [annotation.X, annotation.Y, annotation.OffsetX, annotation.OffsetY]);
     }
+
+    [Fact]
+    public void Spotlights_NeverShareTime_OnAddRetimePasteOrDuplicate()
+    {
+        var model = Model([new StudioAnnotation { Kind = StudioAnnotationKinds.Spotlight, Attach = StudioAnnotationAttach.Frame, Start = 10, End = 20 }]);
+
+        Assert.True(model.AddAnnotation(StudioAnnotationKinds.Spotlight, 15, null).RefusedSpotlightOverlap);
+        Assert.Single(List(model));
+        Assert.True(model.AddAnnotation(StudioAnnotationKinds.Spotlight, 20, null).Changed);
+        Assert.Equal(StudioAnnotationAttach.Frame, List(model)[1].Attach);
+
+        var second = List(model)[1];
+        Assert.True(model.SetAnnotationStart(1, 15).RefusedSpotlightOverlap);
+        Assert.True(model.MoveAnnotation(1, 12).RefusedSpotlightOverlap);
+        Assert.Equal((second.Start, second.End), (List(model)[1].Start, List(model)[1].End));
+
+        Assert.True(model.DuplicateAnnotation(0).RefusedSpotlightOverlap);
+        Assert.True(model.PasteAnnotation(model.CopyAnnotation(0), 12).RefusedSpotlightOverlap);
+        Assert.Equal(2, List(model).Length);
+        Assert.True(model.AddAnnotation(StudioAnnotationKinds.Arrow, 15, null).Changed);
+    }
 }

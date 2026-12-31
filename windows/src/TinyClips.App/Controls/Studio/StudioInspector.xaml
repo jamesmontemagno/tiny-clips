@@ -1952,6 +1952,19 @@
                                     <TextBlock FontSize="12" x:Uid="InspectorVideoLabel" />
                                 </StackPanel>
                             </Button>
+                            <Button
+                                Grid.Row="2"
+                                Grid.Column="2"
+                                AutomationProperties.AutomationId="StudioAddSpotlightButton"
+                                x:Uid="StudioSpotlightAddButton"
+                                Click="{x:Bind ViewModel.AddSpotlightAtPlayhead}"
+                                IsEnabled="{x:Bind ViewModel.CanAddAnnotation, Mode=OneWay}"
+                                Style="{StaticResource StudioAnnotationToolTileStyle}">
+                                <StackPanel Spacing="4">
+                                    <FontIcon FontSize="16" Glyph="{x:Bind editing:StudioGlyphs.AddSpotlight}" />
+                                    <TextBlock FontSize="12" x:Uid="StudioSpotlightLabel" />
+                                </StackPanel>
+                            </Button>
                         </Grid>
 
                         <StackPanel Spacing="8">
@@ -2167,6 +2180,46 @@
                                     AutomationProperties.AutomationId="StudioAnnotationLensOpticsToggle"
                                     x:Uid="InspectorAnnotationLensOpticsToggle"
                                     IsOn="{x:Bind ViewModel.AnnotationGlassOptics, Mode=TwoWay}" />
+                            </StackPanel>
+
+                            <!--  A spotlight tints everything but its opening.  -->
+                            <StackPanel Spacing="12" Visibility="{x:Bind ViewModel.HasAnnotationSpotlight, Mode=OneWay}">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" x:Uid="StudioSpotlightShapeLabel" />
+                                    <local:StudioSegmented
+                                        HorizontalAlignment="Stretch"
+                                        local:StudioSegmentedChoice.KeepsLatestChoice="True"
+                                        AutomationProperties.AutomationId="StudioAnnotationSpotlightShapeChoice"
+                                        x:Uid="StudioSpotlightShapeChoice"
+                                        SelectedIndex="{x:Bind ViewModel.AnnotationSpotlightShapeIndex, Mode=TwoWay}">
+                                        <controls:SegmentedItem AutomationProperties.AutomationId="StudioAnnotationSpotlightShapeRectangle" x:Uid="StudioSpotlightShapeRectangle" />
+                                        <controls:SegmentedItem AutomationProperties.AutomationId="StudioAnnotationSpotlightShapeEllipse" x:Uid="StudioSpotlightShapeEllipse" />
+                                    </local:StudioSegmented>
+                                </StackPanel>
+                                <StackPanel Spacing="4">
+                                    <TextBlock Style="{StaticResource StudioCaptionStyle}" x:Uid="StudioSpotlightTintLabel" />
+                                    <color:SwatchColorPicker
+                                        x:Name="AnnotationSpotlightColorPicker"
+                                        AutomationProperties.AutomationId="StudioAnnotationSpotlightColorPicker"
+                                        x:Uid="StudioSpotlightTintPicker"
+                                        Color="{x:Bind ViewModel.AnnotationSpotlightColor, Mode=OneWay}"
+                                        ColorChanged="OnAnnotationSpotlightColorChanged"
+                                        ColorChoiceEnded="OnAnnotationColorChoiceEnded" />
+                                </StackPanel>
+                                <local:StudioSliderRow
+                                    x:Uid="StudioSpotlightOpacitySlider"
+                                    GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                    GestureStarted="{x:Bind ViewModel.BeginGesture}"
+                                    Maximum="1"
+                                    Minimum="0"
+                                    SliderAutomationId="StudioAnnotationSpotlightOpacitySlider"
+                                    Step="0.05"
+                                    ValueText="{x:Bind ViewModel.AnnotationSpotlightOpacityText, Mode=OneWay}"
+                                    Value="{x:Bind ViewModel.AnnotationSpotlightOpacity, Mode=TwoWay}" />
+                                <ToggleSwitch
+                                    AutomationProperties.AutomationId="StudioAnnotationSpotlightBackgroundToggle"
+                                    x:Uid="StudioSpotlightIncludeBackgroundToggle"
+                                    IsOn="{x:Bind ViewModel.AnnotationSpotlightIncludeBackground, Mode=TwoWay}" />
                             </StackPanel>
 
                             <StackPanel Spacing="12" Visibility="{x:Bind ViewModel.HasAnnotationStyle, Mode=OneWay}">

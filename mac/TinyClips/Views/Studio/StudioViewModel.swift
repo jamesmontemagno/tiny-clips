@@ -39,6 +39,7 @@ extension Error {
             case .tooLarge: L10n.text("ProjectClipboardLimit")
             case .noPlayback: L10n.text("ProjectNoPlayback")
             case .noRoom: L10n.text("ProjectUIAnnotationNoRoom")
+            case .spotlightOverlap: L10n.text("StudioSpotlightOverlap")
             }
         case let problem as StudioBackgroundImageError:
             switch problem {
@@ -4003,10 +4004,18 @@ final class StudioViewModel: ObservableObject {
         case StudioAnnotationKind.redact: return L10n.text("MarkUIRedaction")
         case StudioAnnotationKind.emoji: return L10n.text("StudioLabelEmoji")
         case StudioAnnotationKind.magnify: return L10n.text("EditorMagnify")
+        case StudioAnnotationKind.spotlight: return L10n.text("StudioSpotlight")
         case StudioAnnotationKind.image: return L10n.text("StudioLabelImage")
         case StudioAnnotationKind.video: return L10n.text("LibraryVideo")
         default: return L10n.text("MarkUIAnnotation")
         }
+    }
+
+    /// Says why a spotlight was not added, moved or copied: another one shows at that time.
+    private func reportSpotlightOverlap() {
+        let message = L10n.text("StudioSpotlightOverlap")
+        annotationClipboardNotice = message
+        announce(message)
     }
 
     /// Adds an annotation at the playhead, on top of the others, and selects it. The playhead stays.
@@ -4022,6 +4031,10 @@ final class StudioViewModel: ObservableObject {
                 return .annotation(index)
             }
             return .follow
+        }
+        if result.spotlightOverlap {
+            reportSpotlightOverlap()
+            return
         }
         announce(result.changed ? L10n.format("ProjectUIAnnotationAdded", spokenAnnotationName(kind)) : L10n.text("ProjectUIAnnotationNoRoom"))
     }
@@ -4368,6 +4381,28 @@ final class StudioViewModel: ObservableObject {
         editAnnotationGesture(at: index) { $0.setAnnotationMediaOpacity(at: index, to: opacity) }
     }
 
+    func setSelectedSpotlightShape(_ shape: StudioSpotlightShape) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotation(at: index) { $0.setAnnotationSpotlightShape(at: index, to: shape) }
+    }
+
+    func setSelectedSpotlightColor(_ color: Color) {
+        guard let index = selectedAnnotationIndex else { return }
+        let hex = Self.hexString(for: color)
+        editAnnotation(at: index) { $0.setAnnotationSpotlightColor(at: index, to: hex) }
+    }
+
+    /// How strongly the selected spotlight tints. A slider drags it on the gesture path.
+    func setSelectedSpotlightOpacity(_ opacity: Double) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotationGesture(at: index) { $0.setAnnotationSpotlightOpacity(at: index, to: opacity) }
+    }
+
+    func setSelectedSpotlightIncludeBackground(_ includes: Bool) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotation(at: index) { $0.setAnnotationSpotlightIncludeBackground(at: index, to: includes) }
+    }
+
     /// How long the selected annotation fades in, in seconds; 0 is no fade. A slider drags it on
     /// the gesture path, and a switch sets it in one edit.
     func setSelectedAnnotationFadeIn(_ seconds: Double) {
@@ -4582,6 +4617,8 @@ final class StudioViewModel: ObservableObject {
         }
         if result.changed {
             announce(L10n.format("ProjectUIDuplicated", spokenAnnotationName(annotation.kind)))
+        } else if result.spotlightOverlap {
+            reportSpotlightOverlap()
         }
     }
 
@@ -4700,6 +4737,7 @@ final class StudioViewModel: ObservableObject {
             result = change(&model)
             return isSelected && result.changed ? .annotation(result.index) : .follow
         }
+        if result.spotlightOverlap { reportSpotlightOverlap() }
         return result
     }
 

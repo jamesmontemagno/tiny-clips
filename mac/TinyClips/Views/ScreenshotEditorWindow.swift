@@ -2402,6 +2402,44 @@ extension ScreenshotPropertyInspector {
         }
     }
 
+    private var spotlightControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            segmentedPicker(L10n.text("EditorSpotlightShape"), selection: Binding(
+                get: { viewModel.spotlightForInspector.shape },
+                set: { shape in
+                    var spotlight = viewModel.spotlightForInspector
+                    spotlight.shape = shape
+                    viewModel.updateSpotlight(spotlight)
+                }), options: SpotlightShape.allCases, label: \.label)
+            SwatchColorPicker(label: L10n.text("EditorSpotlightTint"), color: Binding(
+                get: { viewModel.spotlightForInspector.tint },
+                set: { tint in
+                    var spotlight = viewModel.spotlightForInspector
+                    spotlight.tint = tint
+                    viewModel.updateSpotlight(spotlight)
+                }), supportsOpacity: false)
+            annotationSlider(L10n.text("EditorSpotlightOpacity"), value: Binding(
+                get: { viewModel.spotlightForInspector.opacity },
+                set: { value in
+                    var spotlight = viewModel.spotlightForInspector
+                    spotlight.opacity = (value * 100).rounded() / 100
+                    viewModel.updateSpotlight(spotlight)
+                }), range: 0...1, step: 0.01,
+                displayValue: L10n.format("ShotToolsPercent", Int((viewModel.spotlightForInspector.opacity * 100).rounded())),
+                onEditingChanged: viewModel.setAdjustingSpotlight)
+            Toggle(L10n.text("EditorSpotlightIncludeBackground"), isOn: Binding(
+                get: { viewModel.spotlightForInspector.includesBackground },
+                set: { enabled in
+                    var spotlight = viewModel.spotlightForInspector
+                    spotlight.includesBackground = enabled
+                    viewModel.updateSpotlight(spotlight)
+                }))
+                .toggleStyle(.switch)
+            Text(L10n.text("EditorSpotlightOnlyOne"))
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
     private var startCapTitle: String {
         viewModel.inspectorShapeKind != nil ? L10n.text("ShotToolsEnds") : L10n.text("ShotToolsStart")
     }
@@ -2504,6 +2542,7 @@ extension ScreenshotPropertyInspector {
     private var styleControls: some View {
         VStack(alignment: .leading, spacing: 10) {
             if inspectorTool == .magnify { lensControls }
+            if inspectorTool == .spotlight { spotlightControls }
             if inspectorTool == .pointer {
                 segmentedPicker(L10n.text("ShotToolsPointerStyle"), selection: pointerBinding(\.style), options: PointerAnnotationStyle.allCases, label: \.editorLabel)
                 let range = viewModel.pointerSizeRange

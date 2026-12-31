@@ -154,7 +154,7 @@ public sealed class StudioAnnotationTests
         var frame = StudioLayoutResolver.Resolve(project, time, width, height);
 
         var actual = new List<StudioResolvedAnnotation>();
-        foreach (var index in StudioAnnotationGeometry.DrawOrder(project.Overlays.Annotations))
+        foreach (var index in StudioAnnotationGeometry.DrawOrder(project.Overlays.Annotations, time))
         {
             if (StudioAnnotationGeometry.TryResolve(project.Overlays.Annotations[index], index, frame, time, width, height, out var resolved))
             {
@@ -172,10 +172,19 @@ public sealed class StudioAnnotationTests
             var label = $"{where} item {i}";
             Assert.True(entry["index"]!.GetValue<int>() == item.Index, $"{label} index");
             Assert.True(entry["kind"]!.GetValue<string>() == item.Kind, $"{label} kind");
-            Assert.True(entry["fill"]!.GetValue<string>() == item.Fill, $"{label} fill");
-            Assert.True(entry["textColor"]!.GetValue<string>() == item.TextColor, $"{label} textColor");
             Near(label, "opacity", entry["opacity"], item.Opacity);
             NearPoint(label, "anchor", entry["anchor"], item.Anchor);
+            if (item.IsSpotlight)
+            {
+                NearRect(label, "rect", entry["rect"], item.Rect);
+                Assert.True(entry["spotlightShape"]!.GetValue<string>() == item.SpotlightShape.ToString().ToLowerInvariant(), $"{label} spotlightShape");
+                Assert.True(entry["spotlightColor"]!.GetValue<string>() == item.SpotlightColor, $"{label} spotlightColor");
+                Near(label, "spotlightOpacity", entry["spotlightOpacity"], item.SpotlightOpacity);
+                Assert.True(entry["spotlightIncludeBackground"]!.GetValue<bool>() == item.SpotlightIncludeBackground, $"{label} spotlightIncludeBackground");
+                continue;
+            }
+            Assert.True(entry["fill"]!.GetValue<string>() == item.Fill, $"{label} fill");
+            Assert.True(entry["textColor"]!.GetValue<string>() == item.TextColor, $"{label} textColor");
             if (item.Kind == StudioAnnotationKinds.Magnify)
             {
                 NearRect(label, "rect", entry["rect"], item.Rect);
@@ -523,6 +532,11 @@ public sealed class StudioAnnotationTests
     [InlineData("""{"kind":"pointer","starPoints":6}""")]
     [InlineData("""{"kind":"callout","calloutShape":"hexagon"}""")]
     [InlineData("""{"kind":"callout","calloutShape":2}""")]
+    [InlineData("""{"kind":"spotlight","spotlightShape":"triangle"}""")]
+    [InlineData("""{"kind":"spotlight","spotlightColor":"red"}""")]
+    [InlineData("""{"kind":"spotlight","spotlightOpacity":1.5}""")]
+    [InlineData("""{"kind":"spotlight","spotlightIncludeBackground":"no"}""")]
+    [InlineData("""{"kind":"arrow","spotlightOpacity":0.4}""")]
     public void AgentRejectsInvalidLensValues(string json)
     {
         var patch = new JsonObject { ["overlays"] = new JsonObject { ["annotations"] = new JsonArray(JsonNode.Parse(json)) } };
@@ -678,6 +692,11 @@ public sealed class StudioAnnotationTests
         var largest = StudioAnnotationGeometry.GetAreaMoved(star, StudioAnnotationPart.BottomRight, 2000, 0, frame, 1000, 500, keepsSidesEqual: true)!.Value;
         Assert.Equal(0.5, largest.Width!.Value, 6);
         Assert.Equal(1.0, largest.Height!.Value, 6);
+
+        // A spotlight's opening becomes a square or a circle the same way.
+        var spotlight = StudioAnnotationGeometry.GetAreaMoved(star with { Kind = StudioAnnotationKinds.Spotlight },
+            StudioAnnotationPart.BottomRight, 100, 0, frame, 1000, 500, keepsSidesEqual: true)!.Value;
+        Assert.Equal((0.3, 0.45, 0.3, 0.6), (spotlight.X, spotlight.Y, spotlight.Width!.Value, spotlight.Height!.Value), new TupleComparer());
     }
 
     [Fact]
@@ -769,5 +788,42 @@ public sealed class StudioAnnotationTests
         Near(label, field + ".y", expected["y"], actual.Y);
         Near(label, field + ".width", expected["width"], actual.Width);
         Near(label, field + ".height", expected["height"], actual.Height);
+    }
+
+    [Fact]
+    public void AgentRejectsOverlappingSpotlights_ButAllowsTouchingOnes()
+    {
+        static JsonObject Patch(params string[] items) => new()
+        {
+            ["overlays"] = new JsonObject { ["annotations"] = new JsonArray([.. items.Select(item => JsonNode.Parse(item))]) },
+        };
+
+        AutomationStudioTimeline.ValidateAnnotationLenses(Patch(
+            """{"kind":"spotlight","start":0,"end":5}""", """{"kind":"spotlight","start":5,"end":8}"""));
+        var error = Assert.Throws<AutomationException>(() => AutomationStudioTimeline.ValidateAnnotationLenses(Patch(
+            """{"kind":"spotlight","start":0,"end":5}""", """{"kind":"spotlight","start":4,"end":8,"spotlightShape":"ellipse"}""")));
+        Assert.Equal(AutomationErrorCodes.InvalidParams, error.Code);
+    }
+
+    [Fact]
+    public void SpotlightFields_RoundTripAndDefaultsAreNotWritten()
+    {
+        var project = StudioProjectJson.ReadProject(MinimalProject.Replace("OVERLAYS", """
+            { "annotations": [
+              { "id": "a", "kind": "spotlight", "start": 0, "end": 4 },
+              { "id": "b", "kind": "spotlight", "start": 4, "end": 8, "spotlightShape": "ellipse", "spotlightColor": "#1a2b3c", "spotlightOpacity": 0.25, "spotlightIncludeBackground": false }
+            ] }
+            """));
+        var saved = JsonNode.Parse(StudioProjectJson.WriteProject(project))!["overlays"]!["annotations"]!.AsArray();
+        var plain = saved[0]!.AsObject();
+        foreach (var key in new[] { "spotlightShape", "spotlightColor", "spotlightOpacity", "spotlightIncludeBackground" })
+            Assert.False(plain.ContainsKey(key), key);
+        var styled = saved[1]!.AsObject();
+        Assert.Equal("ellipse", styled["spotlightShape"]!.GetValue<string>());
+        Assert.Equal(0.25, styled["spotlightOpacity"]!.GetValue<double>());
+        Assert.False(styled["spotlightIncludeBackground"]!.GetValue<bool>());
+        var copy = StudioAnnotationClipboard.Decode(StudioAnnotationClipboard.Encode(new(project.Overlays.Annotations[1], 4))).Annotation;
+        Assert.Equal((StudioSpotlightShape.Ellipse, "#1A2B3C", 0.25, false),
+            (copy.ResolvedSpotlightShape, copy.ResolvedSpotlightColor, copy.ResolvedSpotlightOpacity, copy.ResolvedSpotlightIncludeBackground));
     }
 }

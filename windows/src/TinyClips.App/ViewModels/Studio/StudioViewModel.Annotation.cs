@@ -35,6 +35,12 @@ public sealed partial class StudioViewModel
         nameof(AnnotationLensDiameter),
         nameof(AnnotationLensDiameterText),
         nameof(AnnotationGlassOptics),
+        nameof(HasAnnotationSpotlight),
+        nameof(AnnotationSpotlightShapeIndex),
+        nameof(AnnotationSpotlightColor),
+        nameof(AnnotationSpotlightOpacity),
+        nameof(AnnotationSpotlightOpacityText),
+        nameof(AnnotationSpotlightIncludeBackground),
         nameof(HasAnnotationOffset),
         nameof(IsAnnotationNotDrawn),
         nameof(AnnotationOffsetXTitle),
@@ -257,6 +263,7 @@ public sealed partial class StudioViewModel
         StudioAnnotationKinds.Redact => AppText.Get("OverlayUIRedaction"),
         StudioAnnotationKinds.Emoji => AppText.Get("EditorEmoji"),
         StudioAnnotationKinds.Magnify => AppText.Get("EditorMagnify"),
+        StudioAnnotationKinds.Spotlight => AppText.Get("StudioSpotlight"),
         StudioAnnotationKinds.Image => AppText.Get("InspectorImageLabel.Text"),
         StudioAnnotationKinds.Video => AppText.Get("InspectorVideoLabel.Text"),
         _ => AppText.Get("DetailVMAnnotation"),
@@ -304,7 +311,11 @@ public sealed partial class StudioViewModel
 
     public bool HasAnnotationLens => SelectedAnnotation?.Kind == StudioAnnotationKinds.Magnify;
 
-    public bool HasAnnotationStyle => IsSelectedKnown && !HasAnnotationLens;
+    /// <summary>A spotlight: its opening's shape, its tint, how dark the tint is and whether the background is tinted too.</summary>
+    public bool HasAnnotationSpotlight => SelectedAnnotation?.Kind == StudioAnnotationKinds.Spotlight;
+
+    public bool HasAnnotationStyle => IsSelectedKnown && !HasAnnotationLens && !HasAnnotationSpotlight;
+
 
     public bool IsAnnotationNotDrawn => HasSelectedAnnotation && !IsSelectedKnown;
 
@@ -345,6 +356,63 @@ public sealed partial class StudioViewModel
     public bool HasNonMediaAnnotationArea => HasAnnotationArea && !HasAnnotationMedia;
 
     public bool HasAnnotationCornerRadius => SelectedAnnotation?.Kind is StudioAnnotationKinds.Rectangle || HasAnnotationMedia;
+
+    /// <summary>The selected spotlight's opening: 0 a rectangle, 1 an ellipse. -1 without a spotlight.</summary>
+    public int AnnotationSpotlightShapeIndex
+    {
+        get => HasAnnotationSpotlight ? (int)SelectedAnnotation!.ResolvedSpotlightShape : -1;
+        set
+        {
+            if (HasAnnotationSpotlight && value is 0 or 1 && value != AnnotationSpotlightShapeIndex && SelectedAnnotationIndex is { } index)
+            {
+                _session.SetAnnotationSpotlightShape(index, (StudioSpotlightShape)value);
+            }
+
+            ResyncIfDifferent(value, AnnotationSpotlightShapeIndex);
+        }
+    }
+
+    /// <summary>The selected spotlight's tint.</summary>
+    public Color AnnotationSpotlightColor =>
+        ParseBackgroundColor(SelectedAnnotation?.ResolvedSpotlightColor ?? StudioAnnotation.DefaultSpotlightColor);
+
+    public void SetAnnotationSpotlightColor(Color color)
+    {
+        if (HasAnnotationSpotlight && SelectedAnnotationIndex is { } index)
+        {
+            _session.SetAnnotationSpotlightColor(index, ToHex(color));
+        }
+    }
+
+    /// <summary>How dark the tint is, from 0 to 1. A slider drag takes the live-edit path and is one undo step.</summary>
+    public double AnnotationSpotlightOpacity
+    {
+        get => SelectedAnnotation?.ResolvedSpotlightOpacity ?? StudioAnnotation.DefaultSpotlightOpacity;
+        set
+        {
+            if (HasAnnotationSpotlight && SelectedAnnotationIndex is { } index && IsRequest(value, AnnotationSpotlightOpacity))
+            {
+                _session.SetAnnotationSpotlightOpacity(index, value);
+            }
+        }
+    }
+
+    public string AnnotationSpotlightOpacityText => PercentText(AnnotationSpotlightOpacity);
+
+    /// <summary>Whether the tint covers the whole picture, or only the screen and the camera.</summary>
+    public bool AnnotationSpotlightIncludeBackground
+    {
+        get => SelectedAnnotation?.ResolvedSpotlightIncludeBackground ?? true;
+        set
+        {
+            if (HasAnnotationSpotlight && SelectedAnnotationIndex is { } index && value != AnnotationSpotlightIncludeBackground)
+            {
+                _session.SetAnnotationSpotlightIncludeBackground(index, value);
+            }
+
+            ResyncIfDifferent(value, AnnotationSpotlightIncludeBackground);
+        }
+    }
 
     public double AnnotationWidthMaximum => MediaNormalizedHeightPerWidth is { } ratio
         ? StudioEditorModel.MediaWidthMaximum(ratio)
@@ -746,6 +814,7 @@ public sealed partial class StudioViewModel
         Notify(before.MediaStart != after.MediaStart, nameof(AnnotationMediaStartPosition), nameof(AnnotationMediaStartText), false);
         Notify(before.FadeIn != after.FadeIn, nameof(AnnotationFadeIn), nameof(AnnotationFadeInText), false);
         Notify(before.FadeOut != after.FadeOut, nameof(AnnotationFadeOut), nameof(AnnotationFadeOutText), false);
+        Notify(before.SpotlightOpacity != after.SpotlightOpacity, nameof(AnnotationSpotlightOpacity), nameof(AnnotationSpotlightOpacityText), false);
         if (handlesChanged) OnPropertyChanged(nameof(AnnotationHandles));
     }
 
@@ -1258,6 +1327,8 @@ public sealed partial class StudioViewModel
 
     public void AddMagnifyAtPlayhead() => AddAnnotationAtPlayhead(StudioAnnotationKinds.Magnify);
 
+    public void AddSpotlightAtPlayhead() => AddAnnotationAtPlayhead(StudioAnnotationKinds.Spotlight);
+
     /// <summary>Copies the selected annotation a little right and down, above it, and selects the copy.</summary>
     public void DuplicateSelectedAnnotation()
     {
@@ -1266,9 +1337,14 @@ public sealed partial class StudioViewModel
             return;
         }
 
-        if (_session.DuplicateSelectedAnnotation().Changed)
+        var result = _session.DuplicateSelectedAnnotation();
+        if (result.Changed)
         {
             Announce(AppText.Format("DetailVMAnnotationDuplicated", AnnotationKindName(annotation.Kind)), AnnotationActivityId, StudioAnnouncementKind.Completed);
+        }
+        else
+        {
+            ShowSpotlightOverlap(result);
         }
     }
 
@@ -1297,11 +1373,22 @@ public sealed partial class StudioViewModel
     }
 
     /// <summary>Moves a whole annotation so it starts at a source time, for a drag on the lane.</summary>
-    public StudioAnnotationEditResult MoveAnnotation(int index, double sourceTime) => _session.MoveAnnotation(index, sourceTime);
+    public StudioAnnotationEditResult MoveAnnotation(int index, double sourceTime) => ShowSpotlightOverlap(_session.MoveAnnotation(index, sourceTime));
 
-    public StudioAnnotationEditResult SetAnnotationStart(int index, double sourceTime) => _session.SetAnnotationStart(index, sourceTime);
+    public StudioAnnotationEditResult SetAnnotationStart(int index, double sourceTime) => ShowSpotlightOverlap(_session.SetAnnotationStart(index, sourceTime));
 
-    public StudioAnnotationEditResult SetAnnotationEnd(int index, double sourceTime) => _session.SetAnnotationEnd(index, sourceTime);
+    public StudioAnnotationEditResult SetAnnotationEnd(int index, double sourceTime) => ShowSpotlightOverlap(_session.SetAnnotationEnd(index, sourceTime));
+
+    /// <summary>Says why an edit that would make two spotlights share time was refused. The timing stays as it was.</summary>
+    private StudioAnnotationEditResult ShowSpotlightOverlap(StudioAnnotationEditResult result)
+    {
+        if (result.RefusedSpotlightOverlap)
+        {
+            ShowError(AppText.Get("StudioSpotlightOverlap"));
+        }
+
+        return result;
+    }
 
     public void StepAnnotationStartEarlier() => StepAnnotationStart(-AnnotationTimeStep);
 
@@ -1315,7 +1402,7 @@ public sealed partial class StudioViewModel
     {
         if (SelectedAnnotationIndex is { } index)
         {
-            _session.SetAnnotationStartAtPlayhead(index);
+            if (ShowSpotlightOverlap(_session.SetAnnotationStartAtPlayhead(index)).RefusedSpotlightOverlap) return;
             AnnounceAnnotationTime(AnnotationStartAccessibleName);
         }
     }
@@ -1324,7 +1411,7 @@ public sealed partial class StudioViewModel
     {
         if (SelectedAnnotationIndex is { } index)
         {
-            _session.SetAnnotationEndAtPlayhead(index);
+            if (ShowSpotlightOverlap(_session.SetAnnotationEndAtPlayhead(index)).RefusedSpotlightOverlap) return;
             AnnounceAnnotationTime(AnnotationEndAccessibleName);
         }
     }
@@ -1336,8 +1423,15 @@ public sealed partial class StudioViewModel
             return;
         }
 
+        var result = _session.AddAnnotationAtPlayhead(kind, pointerStyle);
+        if (result.RefusedSpotlightOverlap)
+        {
+            ShowSpotlightOverlap(result);
+            return;
+        }
+
         Announce(
-            _session.AddAnnotationAtPlayhead(kind, pointerStyle).Changed
+            result.Changed
                 ? AppText.Format("DetailVMAnnotationAdded", AnnotationKindName(kind))
                 : AppText.Get("DetailVMAnnotationNoRoom"),
             AnnotationActivityId,
@@ -1348,7 +1442,7 @@ public sealed partial class StudioViewModel
     {
         if (SelectedAnnotationIndex is { } index && SelectedAnnotation is { } annotation)
         {
-            _session.SetAnnotationStart(index, annotation.Start + seconds);
+            if (ShowSpotlightOverlap(_session.SetAnnotationStart(index, annotation.Start + seconds)).RefusedSpotlightOverlap) return;
             AnnounceAnnotationTime(AnnotationStartAccessibleName);
         }
     }
@@ -1357,7 +1451,7 @@ public sealed partial class StudioViewModel
     {
         if (SelectedAnnotationIndex is { } index && SelectedAnnotation is { } annotation)
         {
-            _session.SetAnnotationEnd(index, annotation.End + seconds);
+            if (ShowSpotlightOverlap(_session.SetAnnotationEnd(index, annotation.End + seconds)).RefusedSpotlightOverlap) return;
             AnnounceAnnotationTime(AnnotationEndAccessibleName);
         }
     }

@@ -401,6 +401,19 @@ public sealed partial class StudioEditorSession
     public StudioAnnotationEditResult SetAnnotationPointerStyle(int index, StudioPointerStyle style) =>
         EditAnnotation(index, model => model.SetAnnotationPointerStyle(index, style));
 
+    public StudioAnnotationEditResult SetAnnotationSpotlightShape(int index, StudioSpotlightShape shape) =>
+        EditAnnotation(index, model => model.SetAnnotationSpotlightShape(index, shape));
+
+    public StudioAnnotationEditResult SetAnnotationSpotlightColor(int index, string color) =>
+        EditAnnotation(index, model => model.SetAnnotationSpotlightColor(index, color));
+
+    /// <summary>A spotlight's tint opacity from the inspector's slider, as one gesture with a single undo step and save on release.</summary>
+    public StudioAnnotationEditResult SetAnnotationSpotlightOpacity(int index, double opacity) =>
+        EditAnnotationSlider(index, model => model.SetAnnotationSpotlightOpacity(index, opacity));
+
+    public StudioAnnotationEditResult SetAnnotationSpotlightIncludeBackground(int index, bool includesBackground) =>
+        EditAnnotation(index, model => model.SetAnnotationSpotlightIncludeBackground(index, includesBackground));
+
     /// <summary>
     /// Makes a text box a callout or a callout a text box, with its box where it is at the playhead.
     /// A callout has <paramref name="shape"/>, or keeps the one it has when that is null.
@@ -425,7 +438,7 @@ public sealed partial class StudioEditorSession
         var project = model.Project;
         var frame = StudioLayoutResolver.Resolve(project, _events, Playhead, canvasWidth, canvasHeight);
         var handles = new List<StudioAnnotationHandle>();
-        foreach (var index in StudioAnnotationGeometry.DrawOrder(project.Overlays.Annotations))
+        foreach (var index in StudioAnnotationGeometry.DrawOrder(project.Overlays.Annotations, Playhead))
         {
             if (!StudioAnnotationGeometry.TryResolve(project.Overlays.Annotations[index], index, frame, Playhead, canvasWidth, canvasHeight, out var resolved))
             {

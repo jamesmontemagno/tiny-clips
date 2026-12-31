@@ -23,6 +23,7 @@ public enum EditTool
     Callout,
     Magnify,
     Shape,
+    Spotlight,
 }
 
 public enum RedactionLevel
@@ -301,6 +302,7 @@ public class ScreenshotAnnotation
     public double OutlineWidth { get; set; }
     public PointerAppearance Pointer { get; set; } = PointerAppearance.Default;
     public MagnifyLens Lens { get; set; } = MagnifyLens.Default;
+    public SpotlightStyle Spotlight { get; set; } = SpotlightStyle.Default;
     /// <summary>Width of the callout pointer base in source-image pixels.</summary>
     public double PointerWidth { get; set; } = 24;
     public bool HasExplicitCalloutPointerWidth { get; set; }
@@ -340,6 +342,7 @@ public class ScreenshotAnnotation
         StrokeGradient = StrokeGradient,
         FillGradient = FillGradient,
         Lens = Lens,
+        Spotlight = Spotlight,
         Shape = Shape,
         ShapeOptions = ShapeOptions,
         CornerRadius = CornerRadius,
@@ -380,6 +383,7 @@ public class ScreenshotAnnotation
         StrokeGradient = snapshot.StrokeGradient;
         FillGradient = snapshot.FillGradient;
         Lens = snapshot.Lens;
+        Spotlight = snapshot.Spotlight;
         Shape = snapshot.Shape;
         ShapeOptions = snapshot.ShapeOptions;
         CornerRadius = snapshot.CornerRadius;
@@ -435,6 +439,7 @@ public sealed record AnnotationSnapshot(
     public AnnotationGradient? StrokeGradient { get; init; }
     public AnnotationGradient? FillGradient { get; init; }
     public MagnifyLens Lens { get; init; } = MagnifyLens.Default;
+    public SpotlightStyle Spotlight { get; init; } = SpotlightStyle.Default;
     public ShapeKind Shape { get; init; } = ShapeKind.Star;
     public ShapeOptions ShapeOptions { get; init; } = ShapeOptions.Default;
     public double CornerRadius { get; init; }

@@ -668,11 +668,11 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         marks.fill = ScreenshotLookColor(.green.opacity(0.5))
         marks.outlineWidth = 3
         marks.outline = ScreenshotLookColor(.white)
-        let tools: [EditTool] = [.rectangle, .circle, .shape, .arrow, .line, .pencil, .blur, .pointer, .emoji, .magnify]
+        let tools: [EditTool] = [.rectangle, .circle, .shape, .arrow, .line, .pencil, .blur, .pointer, .emoji, .magnify, .spotlight]
         for tool in tools {
             let mark = ScreenshotAnnotation(tool: tool, rect: .zero, color: .red, lineWidth: 4, text: "",
                                             points: [.zero, CGPoint(x: 0.5, y: 0.7)], shapeKind: .checkmark, rotation: 0.5)
-            if [.blur, .pointer, .emoji, .magnify].contains(tool) {
+            if [.blur, .pointer, .emoji, .magnify, .spotlight].contains(tool) {
                 XCTAssertNil(marks.restyled(mark, imageWidth: 400))
                 continue
             }
@@ -1519,6 +1519,77 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         editor.expandsCanvasForAnnotations = false
         XCTAssertEqual(editor.annotationOverflow, .zero)
         XCTAssertLessThan(editor.lensHandle(editor.annotations[0].rect).x, 1)
+    }
+
+    @MainActor
+    func testSpotlightIsOnePerScreenshotDrawsFirstAndGroupsSliderEdits() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.selectedTool = .rectangle
+        editor.handleDrag(start: CGPoint(x: 0.1, y: 0.1), current: CGPoint(x: 0.3, y: 0.3))
+        editor.handleDragEnd(start: CGPoint(x: 0.1, y: 0.1), end: CGPoint(x: 0.3, y: 0.3))
+
+        editor.selectedTool = .spotlight
+        let start = CGPoint(x: 0.4, y: 0.4), end = CGPoint(x: 0.8, y: 0.7)
+        editor.handleDrag(start: start, current: end)
+        editor.handleDragEnd(start: start, end: end)
+        XCTAssertEqual(editor.annotations.map(\.tool), [.rectangle, .spotlight])
+        XCTAssertEqual(editor.annotations.drawOrderIndices.first, 1)
+        let spotlight = editor.annotations[1]
+        XCTAssertEqual(spotlight.spotlight, SpotlightStyle())
+
+        // Outside the opening, the tool never draws a second spotlight.
+        editor.handleDrag(start: CGPoint(x: 0.05, y: 0.8), current: CGPoint(x: 0.2, y: 0.95))
+        editor.handleDragEnd(start: CGPoint(x: 0.05, y: 0.8), end: CGPoint(x: 0.2, y: 0.95))
+        XCTAssertEqual(editor.annotations.count, 2)
+
+        // Dragging the opening moves it, and it stays on the image.
+        editor.handleDrag(start: CGPoint(x: 0.6, y: 0.55), current: CGPoint(x: 0.9, y: 0.55))
+        editor.handleDragEnd(start: CGPoint(x: 0.6, y: 0.55), end: CGPoint(x: 0.9, y: 0.55))
+        XCTAssertEqual(editor.annotations[1].rect.maxX, 1, accuracy: 1e-8)
+        XCTAssertEqual(editor.annotations[1].rect.width, spotlight.rect.width, accuracy: 1e-8)
+
+        editor.selectedTool = .rectangle
+        editor.selectedTool = .spotlight
+        XCTAssertEqual(editor.selectedAnnotationIndex, 1)
+        editor.setAdjustingSpotlight(true)
+        var style = editor.spotlightForInspector
+        style.opacity = 0.3
+        editor.updateSpotlight(style)
+        style.opacity = 0.2
+        editor.updateSpotlight(style)
+        editor.setAdjustingSpotlight(false)
+        XCTAssertEqual(editor.annotations[1].spotlight.opacity, 0.2, accuracy: 1e-8)
+        editor.undo()
+        XCTAssertEqual(editor.annotations[1].spotlight.opacity, SpotlightStyle.defaultOpacity, accuracy: 1e-8)
+    }
+
+    @MainActor
+    func testShiftDrawsAndResizesASpotlightWithEqualSides() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let pixels = editor.imagePixelSize
+        editor.selectedTool = .spotlight
+        let start = CGPoint(x: 0.2, y: 0.2), end = CGPoint(x: 0.6, y: 0.3)
+        editor.handleDrag(start: start, current: end, isAspectLocked: true, displaySize: pixels)
+        editor.handleDragEnd(start: start, end: end, isAspectLocked: true, displaySize: pixels)
+        let index = try XCTUnwrap(editor.annotations.firstIndex { $0.tool == .spotlight })
+        let drawn = editor.annotations[index].rect
+        XCTAssertEqual(drawn.width * pixels.width, drawn.height * pixels.height, accuracy: 1e-6)
+        XCTAssertEqual(drawn.minX, 0.2, accuracy: 1e-8)
+        XCTAssertEqual(drawn.minY, 0.2, accuracy: 1e-8)
+
+        // Dragging a corner with Shift keeps the opening square.
+        editor.selectedAnnotationIndex = index
+        let corner = CGPoint(x: drawn.maxX, y: drawn.maxY)
+        let target = CGPoint(x: corner.x + 0.05, y: corner.y + 0.2)
+        editor.handleDrag(start: corner, current: target, isAspectLocked: true, displaySize: pixels)
+        editor.handleDragEnd(start: corner, end: target, isAspectLocked: true, displaySize: pixels)
+        let resized = editor.annotations[index].rect
+        XCTAssertNotEqual(resized, drawn)
+        XCTAssertEqual(resized.width * pixels.width, resized.height * pixels.height, accuracy: 1e-6)
+        XCTAssertEqual(resized.minX, drawn.minX, accuracy: 1e-8)
+        XCTAssertEqual(resized.minY, drawn.minY, accuracy: 1e-8)
     }
 
     @MainActor
