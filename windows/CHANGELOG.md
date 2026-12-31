@@ -26,6 +26,7 @@ own `CHANGELOG.md` at the repository root.
 - Recording controls stay where you drag them. Video, GIF, and Studio screen recordings reuse the spot when you restart or start a new take, and camera-only takes remember their own spot. The spot lasts until you quit Tiny Clips. Without a drag, the controls open in their usual place. After a resolution, scaling, or taskbar change, or after displays are rearranged, the controls go back to the same place on their display and stay fully visible. If that display is disconnected, they use their usual place. They also refit when displays change during a recording, stay out of the capture, and still make room for the teleprompter. (#878)
 
 ### Fixed
+- Windows startup timings retain the trace metadata Sentry requires while stripping private context.
 - After changing a selected emoji in the screenshot editor, the next sticker uses the emoji shown in the picker.
 - Studio no longer shows Style presets, Fill color, or the ineffective Size slider for image and video overlays. Use Width to resize them without stretching.
 - Agent Control setup commands wrap below their instructions so long commands no longer squeeze the text on the left.

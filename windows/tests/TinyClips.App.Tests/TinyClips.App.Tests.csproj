@@ -15,6 +15,7 @@
     <Compile Include="..\AppText.cs" Link="AppText.cs" />
     <Compile Include="..\..\src\TinyClips.App\Services\AppText.Count.cs" Link="AppText.Count.cs" />
     <Compile Include="..\..\src\TinyClips.App\Settings\AppLanguage.cs" Link="Settings\AppLanguage.cs" />
+    <Compile Include="..\..\src\TinyClips.App\Settings\DiagnosticReporting.cs" Link="Settings\DiagnosticReporting.cs" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Strings\en-US\Resources.resw" LogicalName="English.resw" WithCulture="false" />
     <!-- Compile the shipping view model without launching a packaged XAML application. -->
     <Compile Include="..\..\src\TinyClips.App\ViewModels\SettingsViewModel.cs" Link="SettingsViewModel.cs" />
@@ -167,6 +168,7 @@
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.0" />
     <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
+    <PackageReference Include="Sentry" Version="7.1.1" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

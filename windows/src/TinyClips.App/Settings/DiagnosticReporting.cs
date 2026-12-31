@@ -192,14 +192,15 @@ internal static class DiagnosticReporting
 
         transaction.User = new SentryUser();
         transaction.Request = new SentryRequest();
-        transaction.Contexts = OsContextOnly(transaction.Contexts);
+        // Sentry rejects transactions without these trace fields. Do not copy arbitrary trace data.
+        var contexts = OsContextOnly(transaction.Contexts);
+        contexts.Trace.TraceId = transaction.TraceId;
+        contexts.Trace.SpanId = transaction.SpanId;
+        contexts.Trace.Operation = transaction.Operation;
+        transaction.Contexts = contexts;
         foreach (var key in transaction.Tags.Keys.ToArray())
         {
             transaction.UnsetTag(key);
-        }
-        foreach (var key in transaction.Extra.Keys.ToArray())
-        {
-            transaction.SetExtra(key, null);
         }
         return transaction;
     }
