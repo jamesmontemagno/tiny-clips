@@ -4,6 +4,26 @@ import XCTest
 final class SettingsSearchTests: XCTestCase {
     private let index = SettingsSearchCatalog.shared
 
+    func testDiagnosticReportingIsSearchableUnderAbout() throws {
+        let result = try XCTUnwrap(index.search("send diagnostic reports").first)
+        XCTAssertEqual(result.entry.destination, .tab(.about))
+        XCTAssertEqual(result.entry.title, "Send diagnostic reports")
+        XCTAssertEqual(result.entry.location, "About › Privacy")
+    }
+
+    func testDiagnosticReportingPreferenceHonorsOptOut() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertTrue(DiagnosticReporting.isEnabled(in: defaults))
+
+        defaults.set(false, forKey: DiagnosticReporting.preferenceKey)
+        XCTAssertFalse(DiagnosticReporting.isEnabled(in: defaults))
+
+        defaults.set("invalid", forKey: DiagnosticReporting.preferenceKey)
+        XCTAssertFalse(DiagnosticReporting.isEnabled(in: defaults))
+    }
+
     func testConfirmDeleteFindsTheClipsLibrarySetting() throws {
         for query in ["confirm delete", "Confirm Delete", "always confirm"] {
             let top = try XCTUnwrap(index.search(query).first, query)

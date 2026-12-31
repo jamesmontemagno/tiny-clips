@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using TinyClips.App.Controls;
@@ -42,11 +43,26 @@ public sealed partial class AboutSettingsSection : UserControl
         _realizationScope = viewModel.BeginSectionRealization(SettingsSectionKind.About);
         _updateService = App.Services.GetRequiredService<IAppUpdateService>();
         InitializeComponent();
+        AutomationProperties.SetName(DiagnosticReportingToggle, AppText.Get("ExtraPrefSendDiagnostics.Header"));
+        AutomationProperties.SetHelpText(DiagnosticReportingToggle, AppText.Get("ExtraPrefSendDiagnostics.Description"));
+        DiagnosticReportingToggle.IsOn = DiagnosticReporting.IsEnabled;
+        DiagnosticReportingToggle.Toggled += OnDiagnosticReportingToggled;
         SectionLifecycle.HookFirstLoad(this, viewModel, _realizationScope);
 
         ApplyBuildFlavorVisibility();
         UpdateAboutInfo();
         ApplyUpdateCheckResult(_updateService.LastResult);
+    }
+
+    private void OnDiagnosticReportingToggled(object sender, RoutedEventArgs e)
+    {
+        if (DiagnosticReportingToggle.IsOn == DiagnosticReporting.IsEnabled)
+        {
+            return;
+        }
+
+        DiagnosticReportingError.IsOpen = !DiagnosticReporting.TrySetEnabled(DiagnosticReportingToggle.IsOn);
+        DiagnosticReportingToggle.IsOn = DiagnosticReporting.IsEnabled;
     }
 
     private void ApplyBuildFlavorVisibility()

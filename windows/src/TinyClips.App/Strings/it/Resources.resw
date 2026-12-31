@@ -3148,6 +3148,9 @@ Non registrato</value>
   <data name="ExtraPrefDeleteWarning" xml:space="preserve">
     <value>“{0}” e le relative registrazioni verranno rimossi. L’azione è irreversibile.</value>
   </data>
+  <data name="ExtraPrefDiagnosticsError.Message" xml:space="preserve">
+    <value>Impossibile salvare la preferenza per i rapporti di diagnostica. Riprova.</value>
+  </data>
   <data name="ExtraPrefDirectDetail.Text" xml:space="preserve">
     <value>Le installazioni MSIX stabili ricevono aggiornamenti firmati automaticamente in background e al riavvio di Tiny Clips. Puoi anche usare winget.</value>
   </data>
@@ -3633,6 +3636,12 @@ Non registrato</value>
   </data>
   <data name="ExtraPrefStorageWarning.Text" xml:space="preserve">
     <value>I progetti sono salvati con l’app. Disinstallando Tiny Clips o reimpostandola nelle Impostazioni di Windows elimini tutti i progetti, bozze incluse. Per conservarne uno, salvalo come cartella con Salva progetto nell’editor.</value>
+  </data>
+  <data name="ExtraPrefSendDiagnostics.Description" xml:space="preserve">
+    <value>Sentry riceve tipi di errore, tracce dello stack, versioni dell’app e del sistema operativo e un campione dei tempi di avvio. I rapporti non includono indirizzi IP, ID di account o dispositivo, messaggi di errore o contenuti acquisiti. Sentry vede l’IP della connessione per ricevere i rapporti, ma è configurato per non conservarlo negli eventi.</value>
+  </data>
+  <data name="ExtraPrefSendDiagnostics.Header" xml:space="preserve">
+    <value>Invia rapporti di diagnostica</value>
   </data>
   <data name="ExtraPrefStoreUpdates.Description" xml:space="preserve">
     <value>Gli aggiornamenti vengono installati automaticamente tramite Microsoft Store.</value>

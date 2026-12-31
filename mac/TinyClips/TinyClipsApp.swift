@@ -1,9 +1,139 @@
 import AppKit
 import Darwin
 import ImageIO
-import SwiftUI
 import Sentry
+import SwiftUI
 import UniformTypeIdentifiers
+
+enum DiagnosticReporting {
+    static let preferenceKey = "SendDiagnosticReports"
+
+    static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        guard let stored = defaults.object(forKey: preferenceKey) else { return true }
+        return (stored as? Bool) == true
+    }
+
+    // Don't replay envelopes created before client-side scrubbing was added.
+    private static let cache = URL.cachesDirectory
+        .appending(path: Bundle.main.bundleIdentifier ?? "TinyClips", directoryHint: .isDirectory)
+        .appending(path: "DiagnosticReporting", directoryHint: .isDirectory)
+    @MainActor private static var transportSession: URLSession?
+
+    @MainActor
+    static func start() {
+        guard isEnabled(), !SentrySDK.isEnabled else { return }
+        let session = URLSession(configuration: .ephemeral)
+        transportSession = session
+        SentrySDK.start { options in
+            options.dsn = ProcessInfo.processInfo.environment["SENTRY_DSN"]
+                ?? "https://c15b401eac9d6c42508245ba11ec5b5d@o4512545015726080.ingest.us.sentry.io/4512696997969920"
+            options.cacheDirectoryPath = cache.path
+            options.urlSession = session
+            options.shutdownTimeInterval = 0
+            options.sendDefaultPii = false
+            options.enableUncaughtNSExceptionReporting = true
+            options.enableAutoSessionTracking = false
+            options.enableScopePersistence = false
+            options.enableAutoBreadcrumbTracking = false
+            options.enableNetworkBreadcrumbs = false
+            options.maxBreadcrumbs = 0
+            options.enableAutoPerformanceTracing = false
+            options.enableNetworkTracking = false
+            options.enableCaptureFailedRequests = false
+            options.enableFileIOTracing = false
+            options.enableCoreDataTracing = false
+            options.tracePropagationTargets = []
+            options.enableLogs = false
+            options.enableMetrics = false
+            options.sendClientReports = false
+            options.beforeSend = { event in
+                guard isEnabled() else { return nil }
+                if let transaction = event as? Sentry.Transaction {
+                    guard transaction.transaction == "Tiny Clips Startup", transaction.spans.isEmpty else { return nil }
+                } else if event.exceptions?.isEmpty != false {
+                    return nil
+                }
+                return scrub(event)
+            }
+#if DEBUG
+            options.environment = ProcessInfo.processInfo.environment["SENTRY_ENVIRONMENT"] ?? "development"
+            options.tracesSampleRate = 1.0
+#else
+            options.environment = ProcessInfo.processInfo.environment["SENTRY_ENVIRONMENT"] ?? "production"
+            options.tracesSampleRate = 0.1
+#endif
+        }
+    }
+
+    @MainActor
+    static func setEnabled(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: preferenceKey)
+        if enabled {
+            start()
+        } else {
+            transportSession?.invalidateAndCancel()
+            transportSession = nil
+            if SentrySDK.isEnabled {
+                SentrySDK.close()
+            }
+            do {
+                try FileManager.default.removeItem(at: cache)
+            } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileNoSuchFileError {
+                // No cached reports to discard.
+            } catch {
+                NSLog("Could not discard cached diagnostic reports: \(error)")
+            }
+        }
+    }
+
+    static func scrub(_ event: Event) -> Event {
+        // Cocoa adds a per-install user ID even when sendDefaultPii is false.
+        event.user = nil
+        event.request = nil
+        event.serverName = nil
+        event.message = nil
+        event.error = nil
+        event.logger = nil
+        event.extra = nil
+        event.tags = nil
+        event.breadcrumbs = nil
+        event.modules = nil
+        event.context = event.context?["os"].map { os in
+            ["os": os.filter { $0.key == "name" || $0.key == "version" }]
+        }
+
+        func scrubStack(_ stack: SentryStacktrace?) {
+            stack?.registers = [:]
+            for frame in stack?.frames ?? [] {
+                frame.fileName = frame.fileName.map { ($0 as NSString).lastPathComponent }
+                frame.package = frame.package.map { ($0 as NSString).lastPathComponent }
+                frame.module = frame.module.map { ($0 as NSString).lastPathComponent }
+                frame.vars = nil
+                frame.contextLine = nil
+                frame.preContext = nil
+                frame.postContext = nil
+            }
+        }
+
+        for exception in event.exceptions ?? [] {
+            exception.value = nil
+            exception.module = exception.module.map { ($0 as NSString).lastPathComponent }
+            exception.mechanism?.desc = nil
+            exception.mechanism?.data = nil
+            exception.mechanism?.meta = nil
+            scrubStack(exception.stacktrace)
+        }
+        for thread in event.threads ?? [] {
+            thread.name = nil
+            scrubStack(thread.stacktrace)
+        }
+        scrubStack(event.stacktrace)
+        for image in event.debugMeta ?? [] {
+            image.codeFile = image.codeFile.map { ($0 as NSString).lastPathComponent }
+        }
+        return event
+    }
+}
 
 enum TinyClipsRuntime {
     static var isRunningUnitTests: Bool {
@@ -208,28 +338,16 @@ struct TinyClipsApp: App {
             exit(EXIT_FAILURE)
         }
 
-        SentrySDK.start { options in
-            options.dsn = ProcessInfo.processInfo.environment["SENTRY_DSN"]
-                ?? "https://c15b401eac9d6c42508245ba11ec5b5d@o4512545015726080.ingest.us.sentry.io/4512696997969920"
-            options.sendDefaultPii = false
-            options.enableUncaughtNSExceptionReporting = true
-#if DEBUG
-            options.environment = ProcessInfo.processInfo.environment["SENTRY_ENVIRONMENT"] ?? "development"
-            options.tracesSampleRate = 1.0
-#else
-            options.environment = ProcessInfo.processInfo.environment["SENTRY_ENVIRONMENT"] ?? "production"
-            options.tracesSampleRate = 0.1
-#endif
-        }
-        let startupTransaction = SentrySDK.startTransaction(
+        DiagnosticReporting.start()
+        let startupTransaction = SentrySDK.isEnabled ? SentrySDK.startTransaction(
             name: "Tiny Clips Startup",
             operation: "app.startup",
             bindToScope: true
-        )
+        ) : nil
         let captureManager = CaptureManager()
         AutomationController.shared.activate(captureManager: captureManager)
         _captureManager = StateObject(wrappedValue: captureManager)
-        startupTransaction.finish()
+        startupTransaction?.finish()
     }
 
     var body: some Scene {

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct AboutSettingsSection: View {
+    @AppStorage(DiagnosticReporting.preferenceKey) private var sendDiagnosticReports = true
     @ObservedObject var sparkleController: SparkleController
     let reportIssueURL: URL
     let onFileBug: () -> Void
@@ -59,6 +60,22 @@ struct AboutSettingsSection: View {
             }
             .padding(.vertical, 8)
             .settingsSearchAnchor("ExtraPrefVersionLabel")
+        }
+
+        SettingsFormSection(
+            L10n.text("ExtraPrefDiagnostics"),
+            searchID: "ExtraPrefDiagnostics",
+            icon: "hand.raised",
+            footer: L10n.text("ExtraPrefDiagnosticsDetail")
+        ) {
+            SettingsToggleRow(
+                title: L10n.text("ExtraPrefSendDiagnostics"),
+                searchID: "ExtraPrefSendDiagnostics",
+                isOn: Binding(get: { sendDiagnosticReports }, set: {
+                    DiagnosticReporting.setEnabled($0)
+                }),
+                accessibilityHint: L10n.text("ExtraPrefDiagnosticsDetail")
+            )
         }
 
         SettingsFormSection(L10n.text("ExtraPrefResources"), searchID: "ExtraPrefResources", icon: "link") {

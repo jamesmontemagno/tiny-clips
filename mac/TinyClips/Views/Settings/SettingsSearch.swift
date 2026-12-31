@@ -579,6 +579,7 @@ enum SettingsSearchCatalog {
             ]
         case .about:
             let resources = [
+                localized(.about, "ExtraPrefDiagnostics", "ExtraPrefSendDiagnostics", "ExtraPrefDiagnosticsDetail"),
                 localized(.about, "ExtraPrefResources", "ExtraPrefFeedback", "ExtraPrefFeedbackDetail", keywords: ["bug", "issue", "github"]),
             ]
 #if APPSTORE

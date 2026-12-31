@@ -3148,6 +3148,9 @@ CLI / MCP</value>
   <data name="ExtraPrefDeleteWarning" xml:space="preserve">
     <value>「{0}」とその録画が削除されます。この操作は取り消せません。</value>
   </data>
+  <data name="ExtraPrefDiagnosticsError.Message" xml:space="preserve">
+    <value>診断レポートの設定を保存できませんでした。もう一度お試しください。</value>
+  </data>
   <data name="ExtraPrefDirectDetail.Text" xml:space="preserve">
     <value>正式版の MSIX ではバックグラウンドと Tiny Clips の再起動時に署名済みの更新を自動で受け取ります。winget でも更新できます。</value>
   </data>
@@ -3633,6 +3636,12 @@ CLI / MCP</value>
   </data>
   <data name="ExtraPrefStorageWarning.Text" xml:space="preserve">
     <value>プロジェクトはアプリ内に保存されます。Tiny Clips をアンインストールするか Windows の設定でリセットすると、下書きも含めすべて削除されます。残すには事前にエディターの「プロジェクトの保存」でフォルダーとして保存してください。</value>
+  </data>
+  <data name="ExtraPrefSendDiagnostics.Description" xml:space="preserve">
+    <value>Sentry には、エラーの種類、スタックトレース、アプリと OS のバージョン、および一部の起動時間が送信されます。レポートには IP アドレス、アカウント ID やデバイス ID、エラーメッセージ、キャプチャ内容は含まれません。Sentry はレポートの受信時に接続元の IP アドレスを認識しますが、イベントには保存しないよう設定されています。</value>
+  </data>
+  <data name="ExtraPrefSendDiagnostics.Header" xml:space="preserve">
+    <value>診断レポートを送信</value>
   </data>
   <data name="ExtraPrefStoreUpdates.Description" xml:space="preserve">
     <value>更新は Microsoft Store から自動的にインストールされます。</value>

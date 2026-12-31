@@ -3148,6 +3148,9 @@ Excluded from capture</value>
   <data name="ExtraPrefDeleteWarning" xml:space="preserve">
     <value>“{0}” and its recordings will be removed. This cannot be undone.</value>
   </data>
+  <data name="ExtraPrefDiagnosticsError.Message" xml:space="preserve">
+    <value>Could not save the diagnostic reporting preference. Try again.</value>
+  </data>
   <data name="ExtraPrefDirectDetail.Text" xml:space="preserve">
     <value>Release MSIX installs receive signed updates automatically in the background and when Tiny Clips restarts. You can also update through winget.</value>
   </data>
@@ -3633,6 +3636,12 @@ Excluded from capture</value>
   </data>
   <data name="ExtraPrefStorageWarning.Text" xml:space="preserve">
     <value>Projects are stored with the app. Uninstalling Tiny Clips, or resetting it in Windows Settings, deletes all of them, drafts included. To keep one past that, save it as a folder with Save project in the editor.</value>
+  </data>
+  <data name="ExtraPrefSendDiagnostics.Description" xml:space="preserve">
+    <value>Sentry receives error types, stack traces, app and OS versions, and sampled startup times. Reports omit IP addresses, account or device IDs, error messages, and capture content. Sentry sees the connection IP to receive reports but is configured not to store it in events.</value>
+  </data>
+  <data name="ExtraPrefSendDiagnostics.Header" xml:space="preserve">
+    <value>Send diagnostic reports</value>
   </data>
   <data name="ExtraPrefStoreUpdates.Description" xml:space="preserve">
     <value>Updates are installed automatically through Microsoft Store.</value>
