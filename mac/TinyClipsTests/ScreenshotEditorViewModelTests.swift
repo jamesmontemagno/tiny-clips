@@ -658,12 +658,14 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         draft.selectedTool = .arrow
         draft.arrowShape = .tapered
         draft.setRedactMode(.pixelate)
-        for tool in EditTool.toolbarTools where tool != .crop && tool != .move {
+        for tool in EditTool.toolbarTools where tool != .crop && tool != .move && tool != .spotlight {
             let sample = ScreenshotEditorViewModel(style: draft.lookStyle)
             XCTAssertNotNil(sample.renderStyleSample(on: window, tool: tool), tool.label)
             if tool == .arrow { XCTAssertEqual(sample.annotations.first?.arrow, .tapered) }
             if tool == .blur { XCTAssertTrue(sample.annotations.first?.isPixelatedRedaction == true) }
         }
+        // Settings offers no Spotlight style sample; it has no stored look to preview.
+        XCTAssertNil(ScreenshotEditorViewModel(style: draft.lookStyle).renderStyleSample(on: window, tool: .spotlight))
         draft.selectedTool = .text
         draft.setCalloutShape(.oval)
         draft.applyTextBoxPreset(.solid)
@@ -1819,14 +1821,16 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         defer { cleanup() }
         let pixels = editor.imagePixelSize
         editor.selectedTool = .spotlight
-        let start = CGPoint(x: 0.2, y: 0.2), end = CGPoint(x: 0.6, y: 0.3)
+        // Small enough that a Shift resize still has room inside the 400 × 200 image.
+        let start = CGPoint(x: 0.1, y: 0.1), end = CGPoint(x: 0.3, y: 0.15)
         editor.handleDrag(start: start, current: end, isAspectLocked: true, displaySize: pixels)
         editor.handleDragEnd(start: start, end: end, isAspectLocked: true, displaySize: pixels)
         let index = try XCTUnwrap(editor.annotations.firstIndex { $0.tool == .spotlight })
         let drawn = editor.annotations[index].rect
         XCTAssertEqual(drawn.width * pixels.width, drawn.height * pixels.height, accuracy: 1e-6)
-        XCTAssertEqual(drawn.minX, 0.2, accuracy: 1e-8)
-        XCTAssertEqual(drawn.minY, 0.2, accuracy: 1e-8)
+        XCTAssertEqual(drawn.minX, 0.1, accuracy: 1e-8)
+        XCTAssertEqual(drawn.minY, 0.1, accuracy: 1e-8)
+        XCTAssertLessThan(drawn.maxY, 1)
 
         // Dragging a corner with Shift keeps the opening square.
         editor.selectedAnnotationIndex = index
