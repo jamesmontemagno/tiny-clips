@@ -336,6 +336,8 @@ A nightly is published only when something that ships in that app or package cha
 
 Nightlies are Developer ID signed and notarized on macOS and signed with Azure Artifact Signing on Windows, like the release builds. **Settings → About** shows the commit a nightly was built from, and bug reports from it name the commit. To point the Agent CLI at a nightly, see [Use a nightly app with the CLI](docs/agent-integration.md#use-a-nightly-app-with-the-cli).
 
+Desktop nightly builds upload debug symbols to Sentry before publishing: dSYMs from the macOS archive and portable PDBs for the Windows x64 and ARM64 packages.
+
 ## Usage
 
 1. Click the Tiny Clips icon in the menu bar (macOS) or system tray (Windows)
