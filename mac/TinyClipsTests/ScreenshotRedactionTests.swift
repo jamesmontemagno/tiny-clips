@@ -1178,7 +1178,7 @@ final class ScreenshotRedactionTests: XCTestCase {
     }
 
     @MainActor
-    func testChoosingEmojiAfterPlacementChangesOnlyThePlacedSticker() throws {
+    func testNextStickerUsesTheSelectedEmojiWithoutChangingTheDefault() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }
         let key = "screenshotEditor.recentEmoji"
@@ -1193,7 +1193,13 @@ final class ScreenshotRedactionTests: XCTestCase {
         XCTAssertEqual(UserDefaults.standard.stringArray(forKey: key)?.first, "😀")
         let elsewhere = CGPoint(x: 0.8, y: 0.8)
         editor.handleDragEnd(start: elsewhere, end: elsewhere)
-        XCTAssertEqual(editor.annotations.map(\.text), ["🥳", "😀"])
+        XCTAssertEqual(editor.annotations.map(\.text), ["🥳", "🥳"])
+        XCTAssertEqual(UserDefaults.standard.stringArray(forKey: key)?.first, "🥳")
+
+        XCTAssertTrue(editor.clearAnnotationSelection())
+        let fresh = CGPoint(x: 0.2, y: 0.2)
+        editor.handleDragEnd(start: fresh, end: fresh)
+        XCTAssertEqual(editor.annotations.map(\.text), ["🥳", "🥳", "😀"])
     }
 
     @MainActor

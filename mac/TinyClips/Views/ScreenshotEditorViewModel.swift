@@ -1045,6 +1045,7 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     func placeEmojiAnnotation(at position: CGPoint) {
         guard imagePixelSize.width > 0, imagePixelSize.height > 0 else { return }
+        let emoji = selectedEmojiValue() ?? selectedEmoji
         let side = EmojiAnnotationMath.defaultSidePixels(forImageSize: imagePixelSize)
         let rect = EmojiAnnotationMath.normalizedRect(centeredAt: position, sidePixels: side, imageSize: imagePixelSize)
         commitAnnotation(ScreenshotAnnotation(
@@ -1052,10 +1053,10 @@ class ScreenshotEditorViewModel: ObservableObject {
             rect: rect,
             color: selectedColor,
             lineWidth: lineWidth,
-            text: selectedEmoji,
+            text: emoji,
             points: []
         ))
-        rememberRecentEmoji(selectedEmoji)
+        rememberRecentEmoji(emoji)
     }
 
     func placeImageAnnotation(_ pixels: CGImage) {
@@ -1402,8 +1403,9 @@ class ScreenshotEditorViewModel: ObservableObject {
     // MARK: - Screenshot Looks
 
     var canApplyLook: Bool {
+        // A press reserves its gesture target, but isn't an edit until it crosses the drag threshold.
         originalImage != nil && !hasCropDraftChanges && !isAdjustingCropSelection && !isEditingText
-            && canvasDrag == nil && currentAnnotation == nil && pendingDragHistoryState == nil
+            && !crossedDragThreshold && currentAnnotation == nil && pendingDragHistoryState == nil
             && !isGroupingTextStyleEdit && !isAdjustingSelectedLineWidth && !isAdjustingSelectedPaint
             && !isAdjustingSelectedArrowShape && !isAdjustingPointer && !isAdjustingLens && !isAdjustingSpotlight
     }
@@ -2632,11 +2634,12 @@ class ScreenshotEditorViewModel: ObservableObject {
         }
         guard acceptsPress(at: point, for: selectedTool) else { return }
         if selectedTool == .move {
-            selectedAnnotationIndex = annotationIndex(at: point)
+            let index = annotationIndex(at: point)
+            if selectedAnnotationIndex != index { selectedAnnotationIndex = index }
             return
         }
         if selectedTool == .magnify || selectedTool == .spotlight || selectedTool == .image, case .edit(let index, _) = canvasDrag {
-            selectedAnnotationIndex = index
+            if selectedAnnotationIndex != index { selectedAnnotationIndex = index }
             return
         }
         guard case .tool(let tool) = canvasDrag else { return }
@@ -2648,7 +2651,8 @@ class ScreenshotEditorViewModel: ObservableObject {
         case .emoji: placeEmojiAnnotation(at: point)
         case .pointer: placePointerAnnotation(at: point)
         case .crop: handleCropTap(at: point, displaySize: displaySize)
-        default: selectedAnnotationIndex = nil
+        default:
+            if selectedAnnotationIndex != nil { selectedAnnotationIndex = nil }
         }
     }
 
@@ -2671,13 +2675,13 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     func handleDrag(start: CGPoint, current: CGPoint, isAspectLocked: Bool = false, displaySize: CGSize = .zero) {
         if canvasDrag == nil {
-            frozenAnnotationOverflow = annotationOverflow
             canvasDrag = dragOwner(at: start, displaySize: displaySize)
         }
         if !crossedDragThreshold {
             let size = displaySize.width > 0 && displaySize.height > 0 ? displaySize : hitTestImageSize
             guard hypot((current.x - start.x) * size.width, (current.y - start.y) * size.height) >= 1 else { return }
             crossedDragThreshold = true
+            frozenAnnotationOverflow = annotationOverflow
             if case .edit(let index, _) = canvasDrag { beginEditingAnnotation(at: index) }
             if case .tool(.move) = canvasDrag { selectedAnnotationIndex = nil }
         }
@@ -2794,7 +2798,7 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     func handleDragEnd(start: CGPoint, end: CGPoint, isAspectLocked: Bool = false, displaySize: CGSize = .zero) {
         handleDrag(start: start, current: end, isAspectLocked: isAspectLocked, displaySize: displaySize)
-        defer { canvasDrag = nil; crossedDragThreshold = false; frozenAnnotationOverflow = nil }
+        defer { resetCanvasDrag() }
         guard crossedDragThreshold else {
             finishTap(at: start, displaySize: displaySize)
             return
@@ -2859,9 +2863,13 @@ class ScreenshotEditorViewModel: ObservableObject {
         } else {
             cancelAnnotationDrag()
         }
+        resetCanvasDrag()
+    }
+
+    private func resetCanvasDrag() {
         canvasDrag = nil
         crossedDragThreshold = false
-        frozenAnnotationOverflow = nil
+        if frozenAnnotationOverflow != nil { frozenAnnotationOverflow = nil }
     }
 
     private func moveAnnotation(at index: Int, dx: CGFloat, dy: CGFloat) {

@@ -442,6 +442,12 @@ internal sealed partial class WindowChecks
         _report.Check("new lens, pointer, emoji and badge use independent sizes and appearance",
             editor.Annotations[^1].Bounds.Width == 108 && editor.AddPointerAnnotation(point).Bounds.Width == 90
             && editor.AddEmojiAnnotation(point).Text == "🚀" && editor.AddCounterAnnotation(point).SizeScale == 2);
+        editor.SetTool(EditTool.Emoji);
+        var sticker = editor.AddEmojiAnnotation(point);
+        editor.SetEmoji("⭐");
+        var nextSticker = editor.AddEmojiAnnotation(new Point(point.X + 100, point.Y));
+        _report.Check("placing another emoji uses the updated selected glyph without changing the saved default",
+            sticker.Text == "⭐" && nextSticker.Text == sticker.Text && editor.EmojiDefault == "🚀");
         _report.Check("drawing and switching tools do not modify the recipe", !editor.IsModified(saved));
         editor.SetTool(EditTool.Pen);
         editor.SetStrokeThickness(19);
