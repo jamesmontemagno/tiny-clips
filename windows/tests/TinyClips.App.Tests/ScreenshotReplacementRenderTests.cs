@@ -143,8 +143,10 @@ public sealed class ScreenshotReplacementRenderTests
         Assert.True(Pixel(310, 96).B > Pixel(310, 83).B + 45);
     }
 
-    [Fact]
-    public async Task MovedFieldMustBeCoveredAtItsNewPositionBeforeTheLensSamplesIt()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MovedFieldMustBeCoveredAtItsNewPositionBeforeTheLensSamplesIt(bool overlappingBlur)
     {
         var mask = new ScreenshotAnnotation { Tool = EditTool.Redact, RedactStyle = RedactionStyle.Solid, Bounds = new Rect(10, 37, 5, 6) };
         var lens = new ScreenshotAnnotation { Tool = EditTool.Magnify, Bounds = new Rect(25, 15, 50, 50), Lens = new(2, false) };
@@ -163,10 +165,12 @@ public sealed class ScreenshotReplacementRenderTests
         Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(preview, 126));
         var repaired = proposed.Marks.SetItem(1, proposed.Marks[1] with { Bounds = new Rect(110, 74, 10, 12) });
         var tiny = proposed.Marks[1] with { Bounds = new Rect(-0.2, 79.8, 0.8, 0.6) };
-        var flat = await RenderAsync(repaired.Add(tiny));
+        var marks = repaired.Add(tiny);
+        if (overlappingBlur) marks = marks.Add(repaired[1] with { RedactStyle = RedactionStyle.Blur, Bounds = new Rect(110, 74, 6, 12) });
+        var flat = await RenderAsync(marks);
         var black = new byte[] { 0, 0, 0, 255 };
         Assert.Equal(black, Pixel(flat, 0));   // subpixel, partly outside
-        Assert.Equal(black, Pixel(flat, 113)); // repaired mask
+        Assert.Equal(black, Pixel(flat, 117)); // repaired mask, outside the blur
         Assert.Equal(black, Pixel(flat, 126)); // outside the mask, inside the lens
         Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(source, 113));
 

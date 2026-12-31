@@ -2615,6 +2615,11 @@ final class StudioAnnotationDrawingTests: XCTestCase {
                 }
             }
         }
+
+        mask.redactStyle = .blur
+        let withoutTint = try compositor.drawLenses([lens, mask], over: marker, renderSize: size)
+        let overTint = try compositor.drawLenses([lens, mask], over: background, source: marker, renderSize: size)
+        assertColor(overTint, 440, 350, pixels(withoutTint, x: 440, y: 350)[0], "spotlight tint is not sampled")
     }
 
     func testARectangleHasItsOutlineOverItsInsideFill() {

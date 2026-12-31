@@ -4497,7 +4497,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         let adjusting = frozenAnnotationOverflow != nil && selectedLensIndex.map { annotations[$0].id } == annotation.id
         let limit = preview ? (adjusting ? Self.inlineLensPreviewSide : 2048) : Int.max
         return MagnifyRaster(bounds: bounds, lens: annotation.lens,
-                             masks: redactions.map { lensRedaction($0) },
+                             masks: redactions.drawOrderIndices.map { lensRedaction(redactions[$0]) },
                              side: min(limit, Int(ceil(MagnifyLens.visualBounds(bounds).width))),
                              sourceBounds: replacementID == nil ? appliedCropPixelRect : visiblePixelRect)
     }

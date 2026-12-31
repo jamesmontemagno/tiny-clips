@@ -3420,7 +3420,9 @@ internal sealed partial class EditorController : IDisposable
             ds.Clear(Colors.Transparent);
             ds.Transform = Matrix3x2.CreateTranslation((float)-region.X, (float)-region.Y);
             ds.DrawImage(source, region, region);
-            foreach (var redaction in touching) DrawRedaction(ds, source, redaction);
+            // An effect reads the original bitmap; it must not paint over a solid cover in the lens.
+            foreach (var redaction in touching.OrderBy(r => r.Style == RedactionStyle.Solid))
+                DrawRedaction(ds, source, redaction);
         }
         token.ThrowIfCancellationRequested();
         return lens.Render(target.GetPixelBytes(), region, bounds, side, token);

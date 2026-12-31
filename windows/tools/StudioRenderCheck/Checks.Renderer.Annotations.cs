@@ -119,6 +119,17 @@ internal static partial class RendererChecks
             }
         }
         ExpectColor(context, Render([lens, mask], 2), 440, 350, "#FF0000", "expired mask");
+
+        var spotlight = new StudioAnnotation
+        {
+            Kind = StudioAnnotationKinds.Spotlight, Attach = StudioAnnotationAttach.Frame, End = 2,
+            X = 0.15, Y = 0.15, Width = 0.1, Height = 0.1, SpotlightOpacity = 1,
+        };
+        mask = mask with { RedactStyle = StudioRedactStyle.Blur };
+        var untinted = Render([lens, mask]);
+        var withSpotlight = Render([lens, mask, spotlight]);
+        ExpectColor(context, withSpotlight, 600, 350, "#000000", "spotlight dims the picture outside the lens");
+        ExpectUnchanged(context, withSpotlight, untinted, 440, 350, "lens samples the redacted picture without spotlight tint");
     }
 
     /// <summary>A frame arrow: where section 6.10 says, only while it lasts, and over the camera.</summary>

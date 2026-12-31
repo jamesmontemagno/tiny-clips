@@ -412,7 +412,9 @@ final class ScreenshotRedactionTests: XCTestCase {
 
         let mask = ScreenshotAnnotation(tool: .blur, rect: CGRect(x: 0.48, y: 0.23, width: 0.015, height: 0.04),
                                         color: .black, lineWidth: 0, text: "", points: [], isOpaqueRedaction: true)
-        for order in [[lens, mask], [mask, lens]] {
+        let overlappingBlur = ScreenshotAnnotation(tool: .blur, rect: mask.rect,
+                                                   color: .black, lineWidth: 0, text: "", points: [])
+        for order in [[lens, mask], [mask, overlappingBlur, lens]] {
             editor.annotations = order
             let patch = try XCTUnwrap(editor.lensRaster(for: lens, preview: true).render(source: source))
             let preview = NSBitmapImageRep(cgImage: patch)
