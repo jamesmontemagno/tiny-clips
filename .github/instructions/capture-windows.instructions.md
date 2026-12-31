@@ -84,7 +84,7 @@ Keep SwiftUI views as `private struct` inside the window file.
 
 Panels that need keyboard input must:
 - Override `var canBecomeKey: Bool { true }`
-- Call `NSApp.activate()` after `makeKeyAndOrderFront`
+- Keep screenshot acquisition panels nonactivating. Make the panel key without calling `NSApp.activate()`, which raises open editors and can cover the capture target. For per-display overlays, order the panels front and make one key.
 - Install local + global event monitors (`NSEvent.addLocalMonitorForEvents` / `addGlobalMonitorForEvents`)
 - Remove monitors in the completion/cancel path
 

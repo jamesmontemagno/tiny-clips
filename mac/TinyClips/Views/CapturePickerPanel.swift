@@ -358,6 +358,7 @@ struct CapturePanelDragArea: NSViewRepresentable {
 @MainActor
 class CapturePickerPanel: CaptureBarPanel {
     private var didComplete = false
+    private var localMonitor: Any?
     private var globalMonitor: Any?
     private var onCapture: ((CapturePickerMode, Bool, Int, Int) -> Void)?
     private var onCancel: (() -> Void)?
@@ -401,6 +402,7 @@ class CapturePickerPanel: CaptureBarPanel {
         self.onCapture = onCapture
         self.onCancel = onCancel
         self.isReleasedWhenClosed = false
+        self.hidesOnDeactivate = false
         self.level = .floating
         self.isOpaque = false
         self.backgroundColor = .clear
@@ -431,7 +433,6 @@ class CapturePickerPanel: CaptureBarPanel {
     func show(at position: FloatingPanelPosition? = nil) {
         place(at: position)
         makeKeyAndOrderFront(nil)
-        NSApp.activate()
         installKeyboardMonitors()
     }
 
@@ -444,12 +445,20 @@ class CapturePickerPanel: CaptureBarPanel {
     private func installKeyboardMonitors() {
         removeKeyboardMonitors()
 
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, event.window === self else { return event }
+            return self.handleKeyDown(event) ? nil : event
+        }
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             _ = self?.handleKeyDown(event)
         }
     }
 
     private func removeKeyboardMonitors() {
+        if let localMonitor {
+            NSEvent.removeMonitor(localMonitor)
+            self.localMonitor = nil
+        }
         if let globalMonitor {
             NSEvent.removeMonitor(globalMonitor)
             self.globalMonitor = nil
@@ -464,7 +473,8 @@ class CapturePickerPanel: CaptureBarPanel {
             return true
         }
 
-        guard let key = event.charactersIgnoringModifiers?.lowercased() else {
+        guard event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+              let key = event.charactersIgnoringModifiers?.lowercased() else {
             return false
         }
 

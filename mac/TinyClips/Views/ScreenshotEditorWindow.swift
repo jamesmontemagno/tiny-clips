@@ -2209,13 +2209,14 @@ extension ScreenshotEditorView {
 
     private var toolRail: some View {
         GeometryReader { geometry in
+            // Leave room for all full-size tiles, their spacing, and the two group dividers.
+            let size: CGFloat = geometry.size.height < 680 ? 34 : 40
             ScrollView(.vertical) {
                 VStack(spacing: 2) {
                     ForEach(EditTool.toolbarTools, id: \.self) { tool in
                         if tool == .shape || tool == .blur {
                             Divider().frame(width: 24).padding(.vertical, 4)
                         }
-                        let size: CGFloat = geometry.size.height < 600 ? 34 : 40
                         if tool == .image { imageMenu(size: size) }
                         else { toolButton(tool, size: size) }
                     }
