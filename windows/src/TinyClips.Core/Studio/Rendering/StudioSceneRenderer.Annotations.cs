@@ -952,7 +952,8 @@ public sealed partial class StudioSceneRenderer
     /// that read nothing outside the area: its edges are repeated outward before it is blurred or
     /// made into cells.
     /// </summary>
-    private void DrawRedaction(in StudioResolvedAnnotation redaction, ID2D1Bitmap1 target, int width, int height, ref bool began)
+    private void DrawRedaction(in StudioResolvedAnnotation redaction, ID2D1Bitmap1 target, int width, int height,
+        ref bool began, bool opaqueFill = false)
     {
         var rect = redaction.Rect;
         var anchor = redaction.Anchor;
@@ -983,7 +984,8 @@ public sealed partial class StudioSceneRenderer
         var clip = new RawRectF((float)rect.X, (float)rect.Y, (float)(rect.X + rect.Width), (float)(rect.Y + rect.Height));
         if (redaction.RedactStyle == StudioRedactStyle.Solid || !(redaction.RedactAmount > 0))
         {
-            _brush.Color = ParseColor(redaction.Fill, Black);
+            var fill = ParseColor(redaction.Fill, Black);
+            _brush.Color = opaqueFill ? OverBlack(fill) : fill;
             var solid = BeginFade((float)redaction.Opacity, rect, null);
             try
             {

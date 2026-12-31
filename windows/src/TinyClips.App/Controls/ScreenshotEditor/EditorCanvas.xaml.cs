@@ -1082,7 +1082,7 @@ public sealed partial class EditorCanvas : UserControl
         {
             if (ReferenceEquals(list[i], ann))
             {
-                if (ann.Tool == EditTool.Redact && ann.RedactStyle == RedactionStyle.Solid && list.Any(a => a.Tool == EditTool.Image))
+                if (ann.Tool == EditTool.Redact && ann.RedactStyle == RedactionStyle.Solid)
                     return i + list.Count + 1;
                 return ann.Tool switch
                 {
@@ -1655,10 +1655,14 @@ public sealed partial class EditorCanvas : UserControl
             return;
         }
         visual.LensPausedForRedactionDrag = false;
-        if (previous is not null && previous.SameSource(next))
+        if (previous is not null && (previous.SameSource(next) || previous.SameSampleRedactions(next)))
         {
             if (previous.Bounds == next.Bounds && previous.Lens == next.Lens && previous.Side == next.Side
-                && previous.IsInteractive == next.IsInteractive) return;
+                && previous.IsInteractive == next.IsInteractive && (!visual.RenderingLens || previous.SameSource(next)))
+            {
+                if (!visual.RenderingLens) visual.LensRequest = next;
+                return;
+            }
         }
         else
         {

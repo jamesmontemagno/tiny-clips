@@ -463,6 +463,37 @@ final class ScreenshotRedactionTests: XCTestCase {
     }
 
     @MainActor
+    func testLensBlurCannotReadPixelsUnderASolidCover() throws {
+        func source(withMarker: Bool) throws -> CGImage {
+            let context = try XCTUnwrap(CGContext(data: nil, width: 200, height: 100, bitsPerComponent: 8,
+                                                bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.setFillColor(gray: 1, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: 200, height: 100))
+            if withMarker {
+                context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+                context.fill(CGRect(x: 108, y: 65, width: 4, height: 20))
+            }
+            return try XCTUnwrap(context.makeImage())
+        }
+        let baseline = try source(withMarker: false)
+        let (editor, cleanup) = try makeEditor(source: baseline)
+        defer { cleanup() }
+        editor.selectedTool = .magnify
+        editor.updateLens(MagnifyLens(), sizePercent: 80)
+        editor.placeLens(at: CGPoint(x: 0.45, y: 0.25))
+        let lens = try XCTUnwrap(editor.annotations.first)
+        editor.annotations.append(ScreenshotAnnotation(tool: .blur, rect: CGRect(x: 0.48, y: 0.15, width: 0.08, height: 0.2),
+                                                       color: .black, lineWidth: 0, text: "", points: []))
+        editor.annotations.append(ScreenshotAnnotation(tool: .blur, rect: CGRect(x: 0.54, y: 0.15, width: 0.02, height: 0.2),
+                                                       color: .black, lineWidth: 0, text: "", points: [], isOpaqueRedaction: true))
+        let raster = editor.lensRaster(for: lens, preview: true)
+        let clean = try XCTUnwrap(raster.render(source: baseline))
+        let marked = try XCTUnwrap(raster.render(source: source(withMarker: true)))
+        XCTAssertEqual(marked.dataProvider?.data as Data?, clean.dataProvider?.data as Data?)
+    }
+
+    @MainActor
     func testMovedFieldNeedsFreshReviewAndIsMaskedBeforeMagnificationInSavedCopy() throws {
         func field(at x: Int, scale: Int) throws -> CGImage {
             let ctx = try XCTUnwrap(CGContext(data: nil, width: 200 * scale, height: 100 * scale,
@@ -730,6 +761,33 @@ final class ScreenshotRedactionTests: XCTestCase {
         _ = editor.lensPreview(for: moved)
         await fulfillment(of: [rendered], timeout: 10)
         XCTAssertEqual(shown, [expected.dataProvider?.data as Data?])
+    }
+
+    @MainActor
+    func testLargeLensPreviewSurvivesRedactionPatchEviction() async throws {
+        let source = try makeColorQuadrants(width: 800, height: 800)
+        let (editor, cleanup) = try makeEditor(source: source)
+        defer { cleanup() }
+        editor.selectedTool = .magnify
+        editor.updateLens(MagnifyLens(), sizePercent: 80)
+        editor.placeLens(at: CGPoint(x: 0.5, y: 0.5))
+        let lens = try XCTUnwrap(editor.annotations.first)
+        let blur = ScreenshotAnnotation(tool: .blur, rect: CGRect(x: 0.4, y: 0.4, width: 0.2, height: 0.2),
+                                        color: .black, lineWidth: 0, text: "", points: [])
+        editor.annotations.append(blur)
+        let first = try XCTUnwrap(editor.redactionPatch(for: blur))
+        let ready = expectation(description: "large lens frame with unchanged redaction")
+        let subscription = editor.objectWillChange.sink {
+            if editor.lensPreview(for: lens) != nil { ready.fulfill() }
+        }
+        defer { subscription.cancel() }
+        XCTAssertNil(editor.lensPreview(for: lens))
+
+        editor.evictRedactionPatches()
+        let replacement = try XCTUnwrap(editor.redactionPatch(for: blur))
+        XCTAssertFalse(first.image === replacement.image)
+        await fulfillment(of: [ready], timeout: 10)
+        XCTAssertNotNil(editor.lensPreview(for: lens))
     }
 
     @MainActor

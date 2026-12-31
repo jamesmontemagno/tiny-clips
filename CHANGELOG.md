@@ -24,7 +24,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 - Long Agent Control setup commands wrap within Settings and the Guide without changing the copied command.
-- A magnifier over a blur or pixelate redaction now shows the blurred or pixelated pixels instead of a black block, in the screenshot editor and Studio. It still never shows what the redaction hides.
+- A magnifier over a blur or pixelate redaction now shows the blurred or pixelated pixels instead of a black block, in the screenshot editor and Studio. Overlapping effects respect solid covers, and Studio magnifiers protect rotated redaction edges.
 
 ## v3.0.0.0-mac - 2026-12-27
 

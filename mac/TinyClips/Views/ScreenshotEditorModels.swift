@@ -1796,7 +1796,7 @@ enum EmojiPalette {
     static let maximumRecent = 12
 }
 
-enum RedactionBlurPreset: String, CaseIterable, Identifiable {
+enum RedactionBlurPreset: String, CaseIterable, Identifiable, Sendable {
     case light
     case medium
     case heavy

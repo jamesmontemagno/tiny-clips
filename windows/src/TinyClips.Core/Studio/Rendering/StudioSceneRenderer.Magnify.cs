@@ -96,8 +96,7 @@ public sealed partial class StudioSceneRenderer
     }
 
     /// <summary>
-    /// Draws every active redaction into the lens input exactly as the picture shows it (solid,
-    /// blurred, or pixelated), whatever the annotation order, so a lens never magnifies what a redaction hides.
+    /// Covers solid areas before effects can read them, then restores solids above those effects.
     /// </summary>
     private void RedactLensSource(ID2D1Bitmap1 lensPicture, int width, int height)
     {
@@ -108,9 +107,19 @@ public sealed partial class StudioSceneRenderer
             _context.BeginDraw();
             began = true;
             _context.Transform = Matrix3x2.Identity;
-            foreach (var area in _annotations)
+            for (var pass = 0; pass < 3; pass++)
             {
-                if (area.Kind == StudioAnnotationKinds.Redact) DrawRedaction(area, lensPicture, width, height, ref began);
+                foreach (var area in _annotations)
+                {
+                    if (area.Kind != StudioAnnotationKinds.Redact) continue;
+                    var isSolid = area.RedactStyle == StudioRedactStyle.Solid || !(area.RedactAmount > 0);
+                    var drawSolids = pass != 1;
+                    if (isSolid != drawSolids) continue;
+                    var r = area.Rect;
+                    // Pad fractional and rotated edges so every touched source texel is covered.
+                    var bounds = new StudioFrameRect(r.X - 2, r.Y - 2, r.Width + 4, r.Height + 4);
+                    DrawRedaction(area with { Opacity = 1, Rect = bounds }, lensPicture, width, height, ref began, opaqueFill: true);
+                }
             }
             _context.EndDraw().CheckError();
             began = false;

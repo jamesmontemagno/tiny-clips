@@ -2593,9 +2593,11 @@ final class StudioAnnotationDrawingTests: XCTestCase {
         mask.redactAmount = 6
         for style in [StudioRedactStyle.blur, .pixelate, .solid] {
             mask.redactStyle = style
-            // The lens enlarges the redaction as the frame shows it, whatever the order: never a black stand-in.
+            // The lens enlarges the redaction with a two-pixel safety margin, whatever the order.
             // Bilinear sampling can blend neighbouring pixelate cells, so allow the range of nearby redacted pixels.
-            let redactedPicture = compositor.drawAnnotations([mask], over: marker, renderSize: size)
+            var padded = mask
+            padded.rect = StudioRect(x: 386, y: 309, width: 48, height: 12)
+            let redactedPicture = compositor.drawAnnotations([padded], over: marker, renderSize: size)
             let nearby = (324...326).flatMap { pixels(redactedPicture, x: 419, y: $0, width: 3) }
             let redacted = nearby[4]
             if style != .solid {
@@ -2615,6 +2617,14 @@ final class StudioAnnotationDrawingTests: XCTestCase {
                 }
             }
         }
+
+        var fadingCover = mask
+        fadingCover.redactStyle = .solid
+        fadingCover.opacity = 0.25
+        fadingCover.fill = "#00000040"
+        let protectedFrame = try compositor.drawLenses([lens, fadingCover], over: marker, renderSize: size)
+        assertColor(protectedFrame, 440, 350, black, "the lens never samples through a partially opaque cover")
+        assertColor(protectedFrame, 440, 361, black, "the lens never samples through the rotated edge")
 
         mask.redactStyle = .blur
         let withoutTint = try compositor.drawLenses([lens, mask], over: marker, renderSize: size)

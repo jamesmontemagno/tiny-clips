@@ -120,6 +120,9 @@ internal static partial class RendererChecks
         }
         ExpectColor(context, Render([lens, mask], 2), 440, 350, "#FF0000", "expired mask");
 
+        var protectedFrame = Render([lens, mask with { RedactStyle = StudioRedactStyle.Solid, Fill = "#000000" }]);
+        ExpectColor(context, protectedFrame, 440, 361, "#000000", "the lens cannot sample through an antialiased rotated edge");
+
         var spotlight = new StudioAnnotation
         {
             Kind = StudioAnnotationKinds.Spotlight, Attach = StudioAnnotationAttach.Frame, End = 2,
