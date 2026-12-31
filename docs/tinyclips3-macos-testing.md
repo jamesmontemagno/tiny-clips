@@ -28,7 +28,9 @@ In [Xcode](../CONTRIBUTING.md#project-setup), run **TinyClips** (Cmd-R). Allow s
    expanded Caption style controls. The last choice and each button label should fit without
    horizontal scrolling. Choose a long font name in the screenshot editor and a long narration
    name in Studio's Audio panel. Both should wrap, and the menu should still identify the
-   selected item. Restore the original scrollbar preference.
+   selected item. With **Background** selected, click the screenshot several times. The photo
+   icon should stay steadily selected without flashing, and should still reopen the sidebar
+   when clicked directly. Restore the original scrollbar preference.
 3. For GIF, video, and Studio, use **W** on a sample window. Move it and overlap it with another
    sample window. Only the selected window should appear. Repeat with **Window → Window area**:
    expect the original screen bounds, including overlaps. Close the target during countdown and

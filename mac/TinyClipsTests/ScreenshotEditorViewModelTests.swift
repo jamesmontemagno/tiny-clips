@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import XCTest
 @testable import TinyClips
@@ -1847,6 +1848,24 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         let olderOnly = CGPoint(x: 0.15, y: 0.15)
         editor.handleDragEnd(start: olderOnly, end: olderOnly)
         XCTAssertEqual(editor.selectedAnnotationIndex, 0)
+    }
+
+    @MainActor
+    func testBlankCanvasClickDoesNotRefreshTheEditorWithBackgroundOrMoveSelected() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let point = CGPoint(x: 0.5, y: 0.5)
+
+        for tool in [EditTool.background, .move] {
+            editor.selectedTool = tool
+            var refreshCount = 0
+            let observation = editor.objectWillChange.sink { refreshCount += 1 }
+            editor.handleDrag(start: point, current: point)
+            editor.handleDragEnd(start: point, end: point)
+            editor.finishCancelledGesture()
+            XCTAssertEqual(refreshCount, 0, "Blank canvas click with \(tool) selected")
+            observation.cancel()
+        }
     }
 
     @MainActor
