@@ -16,6 +16,7 @@ struct ScreenshotEditorCommandActions {
     let revealInFinder: () -> Void
     let undo: () -> Void
     let redo: () -> Void
+    let duplicateAnnotation: () -> Void
     let deleteSelectedAnnotation: () -> Void
     let clearAnnotations: () -> Void
     let applyCrop: () -> Void
@@ -28,6 +29,7 @@ struct ScreenshotEditorCommandActions {
     let nativeSizeZoom: () -> Void
     let canUndo: Bool
     let canRedo: Bool
+    let canDuplicateAnnotation: Bool
     let canDeleteSelectedAnnotation: Bool
     let hasAnnotations: Bool
     let canApplyCrop: Bool
@@ -153,6 +155,12 @@ private struct ScreenshotEditorMenuCommands: Commands {
         }
 
         CommandGroup(after: .pasteboard) {
+            Button(L10n.text("EditorDuplicateAnnotation")) {
+                editor?.duplicateAnnotation()
+            }
+            .disabled(editor?.canDuplicateAnnotation != true)
+            .keyboardShortcut("d", modifiers: .command)
+
             Button(L10n.text("EditorDeleteAnnotation"), role: .destructive) {
                 editor?.deleteSelectedAnnotation()
             }

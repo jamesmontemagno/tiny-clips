@@ -91,6 +91,32 @@ public sealed class ScreenshotCropFrameTests
         Assert.False(ScreenshotCropFrame.IsVisible(redaction.CaptureSnapshot(), 400, 200));
     }
 
+    [Fact]
+    public void DuplicateOffsetUsesVisualExtentsAndMovesLineEndpointsTogether()
+    {
+        var line = new ScreenshotAnnotation { Tool = EditTool.Line, Thickness = 20, Bounds = new Rect(160, 90, 35, 15) };
+        line.Points.AddRange([new(160, 90), new(195, 105)]);
+        var original = line.CaptureSnapshot();
+
+        var (dx, dy) = ScreenshotCropFrame.DuplicateOffset(original, new Rect(0, 0, 200, 200));
+        Assert.Equal((-16, 16), (dx, dy));
+        var copy = new ScreenshotAnnotation();
+        copy.RestoreSnapshot(ScreenshotCropFrame.Translate(original, dx, dy));
+        Assert.Equal(new Rect(144, 106, 35, 15), copy.Bounds);
+        Assert.Equal([new Vector2(144, 106), new Vector2(179, 121)], copy.Points);
+        copy.Points[0] = Vector2.Zero;
+        Assert.Equal(new Vector2(160, 90), line.Points[0]);
+    }
+
+    [Fact]
+    public void DuplicateOffsetUsesAvailableSpaceWithoutMakingExistingClippingWorse()
+    {
+        var mask = new ScreenshotAnnotation { Tool = EditTool.Redact, Bounds = new Rect(-2, 2, 25, 16) };
+        var limits = new Rect(0, 0, 20, 20);
+
+        Assert.Equal((0, 2), ScreenshotCropFrame.DuplicateOffset(mask.CaptureSnapshot(), limits));
+    }
+
     [Theory]
     [InlineData(500, 50)]
     [InlineData(-150, -150)]

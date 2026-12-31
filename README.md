@@ -263,6 +263,14 @@ On macOS, focus the image on the canvas. **Return** selects the next image and
 with the arrows to resize. Hold **Shift** for 10-pixel steps. VoiceOver offers the
 same selection, movement and sizing actions.
 
+## Duplicate an annotation
+
+Select a mark in the screenshot editor, then choose **Duplicate Annotation** on macOS or
+**Duplicate** beside **Delete** on Windows. You can also press **⌘D** on macOS or **Ctrl+D**
+on Windows. The editor selects the copy and places it slightly away from the original when
+there's room. A duplicate numbered badge takes the next number. Undo removes the copy in
+one step. A screenshot can have only one spotlight, so Spotlight can't be duplicated.
+
 ## Screenshot Styles
 
 Create, edit, rename and delete styles in **Settings → Styles → Screenshot**. From a screenshot,

@@ -56,6 +56,20 @@ public static class ScreenshotCropFrame
 
     public static Rect Translate(Rect rect, int dx, int dy) => new(rect.X + dx, rect.Y + dy, rect.Width, rect.Height);
 
+    public static (int Dx, int Dy) DuplicateOffset(AnnotationSnapshot snapshot, Rect limits)
+    {
+        var bounds = VisualBounds(snapshot);
+        return (OffsetOnAxis(bounds.Left, bounds.Right, limits.Left, limits.Right),
+            OffsetOnAxis(bounds.Top, bounds.Bottom, limits.Top, limits.Bottom));
+
+        static int OffsetOnAxis(double start, double end, double lower, double upper)
+        {
+            var forward = Math.Max(0, Math.Min(16, Math.Floor(upper - end)));
+            var backward = Math.Max(0, Math.Min(16, Math.Floor(start - lower)));
+            return (int)(forward >= backward ? forward : -backward);
+        }
+    }
+
     /// <summary>
     /// Whether any part of an annotation draws inside a <paramref name="width"/> ×
     /// <paramref name="height"/> frame. Uses visual extents (tails, strokes, rotation); redactions
