@@ -24,6 +24,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 - Clicking the screenshot canvas no longer briefly dims the **Image** annotation button on macOS.
+- After changing a selected emoji in the macOS screenshot editor, the next sticker uses the emoji shown in the picker.
 - Long Agent Control setup commands wrap within Settings and the Guide without changing the copied command.
 - A magnifier over a blur or pixelate redaction now shows the blurred or pixelated pixels instead of a black block, in the screenshot editor and Studio. Overlapping effects respect solid covers, and Studio magnifiers protect rotated redaction edges.
 

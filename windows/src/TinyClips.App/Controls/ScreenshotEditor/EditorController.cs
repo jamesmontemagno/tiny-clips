@@ -1494,10 +1494,11 @@ internal sealed partial class EditorController : IDisposable
 
     public Annotation AddEmojiAnnotation(Point pixelCenter)
     {
-        var ann = NewEmoji(EmojiDefault, pixelCenter, _bitmap?.PixelWidth ?? 1000, _bitmap?.PixelHeight ?? 1000);
-        if (!IsStyleDraft) s_recentEmoji = EmojiAnnotationMath.PushRecent(s_recentEmoji, EmojiDefault);
+        var emoji = SelectedAnnotation is { Tool: EditTool.Emoji } selected ? selected.Text : EmojiDefault;
+        var ann = NewEmoji(emoji, pixelCenter, _bitmap?.PixelWidth ?? 1000, _bitmap?.PixelHeight ?? 1000);
+        if (!IsStyleDraft) s_recentEmoji = EmojiAnnotationMath.PushRecent(s_recentEmoji, emoji);
         CommitManualAnnotation(ann);
-        EmojiChanged?.Invoke(this, EmojiDefault);
+        EmojiChanged?.Invoke(this, emoji);
         return ann;
     }
 

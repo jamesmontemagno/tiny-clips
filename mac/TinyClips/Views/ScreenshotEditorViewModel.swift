@@ -1045,6 +1045,7 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     func placeEmojiAnnotation(at position: CGPoint) {
         guard imagePixelSize.width > 0, imagePixelSize.height > 0 else { return }
+        let emoji = selectedEmojiValue() ?? selectedEmoji
         let side = EmojiAnnotationMath.defaultSidePixels(forImageSize: imagePixelSize)
         let rect = EmojiAnnotationMath.normalizedRect(centeredAt: position, sidePixels: side, imageSize: imagePixelSize)
         commitAnnotation(ScreenshotAnnotation(
@@ -1052,10 +1053,10 @@ class ScreenshotEditorViewModel: ObservableObject {
             rect: rect,
             color: selectedColor,
             lineWidth: lineWidth,
-            text: selectedEmoji,
+            text: emoji,
             points: []
         ))
-        rememberRecentEmoji(selectedEmoji)
+        rememberRecentEmoji(emoji)
     }
 
     func placeImageAnnotation(_ pixels: CGImage) {
