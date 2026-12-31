@@ -23,6 +23,7 @@ All notable changes to this project will be documented in this file.
 - **Agent Control setup:** Settings now explains that you can ask your agent to pair and approve its request in Tiny Clips, and that manual MCP setups can add `"--toolsets", "essentials"` to give the agent fewer tools. The manual MCP step no longer says workflow Skills need the plugin, because the MCP server now offers them to agents that support MCP Skills. These notes describe the next Agent release.
 
 ### Fixed
+- Fixed a macOS crash when a gradient angle edit finished after an annotation's gradient was cleared in the screenshot editor or Studio.
 - Clicking the screenshot canvas no longer briefly dims the **Image** annotation button on macOS.
 - After changing a selected emoji in the macOS screenshot editor, the next sticker uses the emoji shown in the picker.
 - Long Agent Control setup commands wrap within Settings and the Guide without changing the copied command.
