@@ -25,6 +25,7 @@ All notable changes to this project will be documented in this file.
 - **Agent Control setup:** Settings now explains that you can ask your agent to pair and approve its request in Tiny Clips, and that manual MCP setups can add `"--toolsets", "essentials"` to give the agent fewer tools. The manual MCP step no longer says workflow Skills need the plugin, because the MCP server now offers them to agents that support MCP Skills. These notes describe the next Agent release.
 
 ### Fixed
+- Adjacent narration and music clips in Studio no longer jump to a separate row because of tiny timing rounding errors. Clips that actually overlap still use separate rows. (#915)
 - The macOS screenshot editor opens taller so all annotation tools fit without scrolling at the default size. Starting another capture no longer raises an existing editor over the capture target.
 - macOS diagnostics strip unrecognized error types even from nested errors, include Studio recording finalization failures, and time startup before early app initialization.
 - Fixed a macOS crash when a gradient angle edit finished after an annotation's gradient was cleared in the screenshot editor or Studio.

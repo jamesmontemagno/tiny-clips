@@ -192,10 +192,12 @@ enum StudioTimelineSound {
         return ranges
     }
 
-    static func rows(_ clips: [StudioAudioClip]) -> [[StudioAudioClip]] {
+    static func rows(_ clips: [StudioAudioClip], forDisplay: Bool = false) -> [[StudioAudioClip]] {
+        // Composition tracks still require strictly non-overlapping clips.
+        let adjacencyTolerance = forDisplay ? 1e-9 : 0
         var rows: [[StudioAudioClip]] = []
         for clip in clips.sorted(by: { $0.projectStart < $1.projectStart }) {
-            if let row = rows.firstIndex(where: { ($0.last?.projectEnd ?? 0) <= clip.projectStart }) {
+            if let row = rows.firstIndex(where: { ($0.last?.projectEnd ?? 0) - clip.projectStart <= adjacencyTolerance }) {
                 rows[row].append(clip)
             } else {
                 rows.append([clip])

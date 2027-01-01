@@ -229,6 +229,50 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         await CloseAsync(vm);
     }
 
+    [Theory]
+    [InlineData(17.333333333333332, true)]
+    [InlineData(17.333333333333336, true)]
+    [InlineData(17.333333333333332 - 1.0 / 48_000, false)]
+    public async Task AudioRowsTreatRoundingAsAdjacencyButKeepSampleOverlap(double nextStart, bool adjacent)
+    {
+        var id = CreateProject(project =>
+        {
+            var root = StudioTimelineEditing.ToTimelineProject(project with
+            {
+                Sources = project.Sources with { Screen = project.Sources.Screen with { Duration = 24, FrameRate = 24 } },
+            });
+            var first = new StudioAudioClip { Id = "a", SourceId = "voice", ProjectStart = 13.583333333333334, SourceEnd = 3.75 };
+            var second = new StudioAudioClip { Id = "b", SourceId = "voice", ProjectStart = nextStart, SourceEnd = 2.2083333333333335 };
+            return root with
+            {
+                SchemaVersion = 3,
+                Timeline = root.Timeline! with
+                {
+                    AudioSources = [new() { Id = "voice", File = "narration-voice.wav", Duration = 4 }],
+                    AudioClips =
+                    [
+                        first, second,
+                        first with { Id = "music-a", Music = new() },
+                        second with { Id = "music-b", Music = new() },
+                    ],
+                },
+            };
+        }, camera: false);
+        var vm = await OpenAsync(id, _controls);
+
+        var rows = vm.NarrationRows;
+        Assert.Equal(adjacent ? 1 : 2, vm.MusicRowStart);
+        Assert.Equal(adjacent ? 2 : 4, rows.Count);
+        Assert.Equal(adjacent ? ["a", "b"] : new[] { "a" }, rows[0].Select(clip => clip.Id));
+        Assert.Equal(adjacent ? ["music-a", "music-b"] : new[] { "music-a" }, rows[vm.MusicRowStart].Select(clip => clip.Id));
+        if (!adjacent)
+        {
+            Assert.Equal("b", Assert.Single(rows[1]).Id);
+            Assert.Equal("music-b", Assert.Single(rows[3]).Id);
+        }
+        await CloseAsync(vm);
+    }
+
     [Fact]
     public async Task MusicVolumeDragRefreshesOnlyGainAndReadout()
     {
