@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" Version="4.152.1" />
+    <EmbeddedResource Include="../sensitive-text-patterns.json" LogicalName="TinyClips.Core.Editing.sensitive-text-patterns.json" />
+    <InternalsVisibleTo Include="TinyClips.Photo" />
+    <InternalsVisibleTo Include="TinyClips.Photo.Tests" />
+  </ItemGroup>
+</Project>

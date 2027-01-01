@@ -50,6 +50,7 @@ jobs:
               - 'Directory.Build.props'
               - 'Directory.Build.targets'
               - 'Directory.Packages.props'
+              - 'shared/screenshot/TinyClips.Editing/**'
               - 'shared/screenshot/fixtures/**'
               - 'shared/screenshot/sensitive-text-*.json'
               - '.github/workflows/windows-build.yml'

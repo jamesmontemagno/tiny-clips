@@ -1,8 +1,5 @@
 namespace TinyClips.Core.Capture;
 
-/// <summary>A rectangle in physical pixels, relative to a monitor's top-left.</summary>
-public readonly record struct PixelRect(int X, int Y, int Width, int Height);
-
 public interface IScreenCaptureService
 {
     /// <summary>

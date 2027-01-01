@@ -1,0 +1,281 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <data name="ActionFailed" xml:space="preserve"><value>Impossibile completare l’azione. Riprova.</value></data>
+  <data name="Add" xml:space="preserve"><value>Aggiungi</value></data>
+  <data name="Adjust" xml:space="preserve"><value>Regola</value></data>
+  <data name="Alignment" xml:space="preserve"><value>Posizione tratto</value></data>
+  <data name="Angle" xml:space="preserve"><value>Angolo</value></data>
+  <data name="Apply" xml:space="preserve"><value>Applica</value></data>
+  <data name="ApplyMasks" xml:space="preserve"><value>Applica oscuramenti approvati</value></data>
+  <data name="Approve" xml:space="preserve"><value>Approva</value></data>
+  <data name="ApproveAll" xml:space="preserve"><value>Approva i rimanenti</value></data>
+  <data name="Approved" xml:space="preserve"><value>Approvato</value></data>
+  <data name="ArrowPreset_Classic" xml:space="preserve"><value>Classica</value></data>
+  <data name="ArrowPreset_Custom" xml:space="preserve"><value>Personalizzato</value></data>
+  <data name="ArrowPreset_Tapered" xml:space="preserve"><value>Affusolata</value></data>
+  <data name="Back" xml:space="preserve"><value>Indietro</value></data>
+  <data name="BackgroundImagePlacement_Fill" xml:space="preserve"><value>Riempimento</value></data>
+  <data name="BackgroundImagePlacement_Fit" xml:space="preserve"><value>Adatta</value></data>
+  <data name="Bend" xml:space="preserve"><value>Curvatura della freccia</value></data>
+  <data name="Blur" xml:space="preserve"><value>Sfoca</value></data>
+  <data name="Bold" xml:space="preserve"><value>Grassetto</value></data>
+  <data name="BringIn" xml:space="preserve"><value>Porta nella cornice</value></data>
+  <data name="CalloutShape_Oval" xml:space="preserve"><value>Ovale</value></data>
+  <data name="CalloutShape_Rectangle" xml:space="preserve"><value>Rettangolo</value></data>
+  <data name="CalloutShape_Thought" xml:space="preserve"><value>Pensiero</value></data>
+  <data name="Camera" xml:space="preserve"><value>Videocamera</value></data>
+  <data name="Cancel" xml:space="preserve"><value>Annulla</value></data>
+  <data name="Canvas" xml:space="preserve"><value>Tela</value></data>
+  <data name="CheckedImage" xml:space="preserve"><value>Ho controllato l’immagine</value></data>
+  <data name="ChooseImage" xml:space="preserve"><value>Scegli immagine</value></data>
+  <data name="ClippedCrop" xml:space="preserve"><value>Il ritaglio è limitato ai bordi della nuova immagine.</value></data>
+  <data name="Color" xml:space="preserve"><value>Colore</value></data>
+  <data name="Copied" xml:space="preserve"><value>Copiato</value></data>
+  <data name="Copy" xml:space="preserve"><value>Copia</value></data>
+  <data name="CopyImage" xml:space="preserve"><value>Copia immagine (PNG)</value></data>
+  <data name="CopyText" xml:space="preserve"><value>Copia testo</value></data>
+  <data name="Corners" xml:space="preserve"><value>Raggio angoli</value></data>
+  <data name="Custom" xml:space="preserve"><value>Personalizzato</value></data>
+  <data name="Default" xml:space="preserve"><value>Predefinito</value></data>
+  <data name="Delete" xml:space="preserve"><value>Elimina</value></data>
+  <data name="DeleteDraft" xml:space="preserve"><value>Eliminare questa bozza e i suoi livelli? L’originale e le copie esportate non cambieranno.</value></data>
+  <data name="Denied" xml:space="preserve"><value>Accesso negato. Controlla le autorizzazioni nelle impostazioni o scegli un’altra opzione.</value></data>
+  <data name="Discard" xml:space="preserve"><value>Scarta</value></data>
+  <data name="DiscardIncoming" xml:space="preserve"><value>Rimuovere questa copia dalla posta in arrivo? L’originale rimane dov’è.</value></data>
+  <data name="Dismiss" xml:space="preserve"><value>Chiudi</value></data>
+  <data name="Dismissed" xml:space="preserve"><value>Ignorato</value></data>
+  <data name="Download" xml:space="preserve"><value>Scarica</value></data>
+  <data name="DraftHint" xml:space="preserve"><value>Le bozze conservano l’originale, compresi i dettagli nascosti, su questo dispositivo. Usa Modifica rapida per non salvare una bozza.</value></data>
+  <data name="Drafts" xml:space="preserve"><value>Bozze</value></data>
+  <data name="Duplicate" xml:space="preserve"><value>Duplica</value></data>
+  <data name="EditTool_Arrow" xml:space="preserve"><value>Freccia</value></data>
+  <data name="EditTool_Background" xml:space="preserve"><value>Sfondo</value></data>
+  <data name="EditTool_Callout" xml:space="preserve"><value>Fumetto</value></data>
+  <data name="EditTool_Counter" xml:space="preserve"><value>Numero</value></data>
+  <data name="EditTool_Crop" xml:space="preserve"><value>Ritaglia</value></data>
+  <data name="EditTool_Ellipse" xml:space="preserve"><value>Ellisse</value></data>
+  <data name="EditTool_Emoji" xml:space="preserve"><value>Emoji</value></data>
+  <data name="EditTool_Image" xml:space="preserve"><value>Sovrapponi immagine</value></data>
+  <data name="EditTool_Line" xml:space="preserve"><value>Linea</value></data>
+  <data name="EditTool_Magnify" xml:space="preserve"><value>Ingrandisci</value></data>
+  <data name="EditTool_Pen" xml:space="preserve"><value>Penna</value></data>
+  <data name="EditTool_Pointer" xml:space="preserve"><value>Puntatore</value></data>
+  <data name="EditTool_Rectangle" xml:space="preserve"><value>Rettangolo</value></data>
+  <data name="EditTool_Redact" xml:space="preserve"><value>Oscura</value></data>
+  <data name="EditTool_Select" xml:space="preserve"><value>Seleziona</value></data>
+  <data name="EditTool_Shape" xml:space="preserve"><value>Forma</value></data>
+  <data name="EditTool_Spotlight" xml:space="preserve"><value>Riflettore</value></data>
+  <data name="EditTool_Text" xml:space="preserve"><value>Testo</value></data>
+  <data name="Editor" xml:space="preserve"><value>Editor di immagini</value></data>
+  <data name="EmptyClipboard" xml:space="preserve"><value>Non ci sono immagini negli appunti. Copia un’immagine e riprova.</value></data>
+  <data name="EmptyCrop" xml:space="preserve"><value>Il ritaglio è fuori dall’immagine. Cambia il posizionamento oppure annulla e regola il ritaglio.</value></data>
+  <data name="End" xml:space="preserve"><value>Fine</value></data>
+  <data name="EnterName" xml:space="preserve"><value>Inserisci un nome su una sola riga.</value></data>
+  <data name="Expand" xml:space="preserve"><value>Espandi la tela per includere le annotazioni</value></data>
+  <data name="Export" xml:space="preserve"><value>Esporta</value></data>
+  <data name="ExportFailed" xml:space="preserve"><value>Esportazione non riuscita. Libera spazio o prova un altro formato o una diversa destinazione.</value></data>
+  <data name="ExportFramePreset_LandscapeFourByThree" xml:space="preserve"><value>4:3</value></data>
+  <data name="ExportFramePreset_LandscapeSixteenByNine" xml:space="preserve"><value>16:9</value></data>
+  <data name="ExportFramePreset_Original" xml:space="preserve"><value>Originale</value></data>
+  <data name="ExportFramePreset_PortraitNineBySixteen" xml:space="preserve"><value>9:16</value></data>
+  <data name="ExportFramePreset_PortraitThreeByFour" xml:space="preserve"><value>3:4</value></data>
+  <data name="ExportFramePreset_Square" xml:space="preserve"><value>1:1</value></data>
+  <data name="ExportHorizontalAlignment_Center" xml:space="preserve"><value>Centro</value></data>
+  <data name="ExportHorizontalAlignment_Left" xml:space="preserve"><value>Sinistra</value></data>
+  <data name="ExportHorizontalAlignment_Right" xml:space="preserve"><value>Destra</value></data>
+  <data name="ExportVerticalAlignment_Bottom" xml:space="preserve"><value>Basso</value></data>
+  <data name="ExportVerticalAlignment_Center" xml:space="preserve"><value>Centro</value></data>
+  <data name="ExportVerticalAlignment_Top" xml:space="preserve"><value>Alto</value></data>
+  <data name="Files" xml:space="preserve"><value>File</value></data>
+  <data name="Fill" xml:space="preserve"><value>Riempimento</value></data>
+  <data name="FillGradient" xml:space="preserve"><value>Riempimento sfumato</value></data>
+  <data name="Fit" xml:space="preserve"><value>Adatta</value></data>
+  <data name="Focus" xml:space="preserve"><value>Punto focale</value></data>
+  <data name="Font" xml:space="preserve"><value>Carattere</value></data>
+  <data name="FontSize" xml:space="preserve"><value>Dimensione carattere</value></data>
+  <data name="Format" xml:space="preserve"><value>Formato</value></data>
+  <data name="Frame" xml:space="preserve"><value>Cornice</value></data>
+  <data name="Gallery" xml:space="preserve"><value>Galleria</value></data>
+  <data name="Gallery_apricot-dunes" xml:space="preserve"><value>Dune albicocca</value></data>
+  <data name="Gallery_arctic-tide" xml:space="preserve"><value>Marea artica</value></data>
+  <data name="Gallery_cobalt-silk" xml:space="preserve"><value>Seta cobalto</value></data>
+  <data name="Gallery_jade-glass" xml:space="preserve"><value>Vetro di giada</value></data>
+  <data name="Gallery_lavender-mist" xml:space="preserve"><value>Nebbia di lavanda</value></data>
+  <data name="Gallery_midnight-aurora" xml:space="preserve"><value>Aurora di mezzanotte</value></data>
+  <data name="Gallery_obsidian-flow" xml:space="preserve"><value>Flusso di ossidiana</value></data>
+  <data name="Gallery_porcelain-fold" xml:space="preserve"><value>Piega di porcellana</value></data>
+  <data name="Gallery_prism-bloom" xml:space="preserve"><value>Fiore prismatico</value></data>
+  <data name="Gallery_rose-petal" xml:space="preserve"><value>Petalo di rosa</value></data>
+  <data name="Gallery_sage-linen" xml:space="preserve"><value>Lino salvia</value></data>
+  <data name="Glass" xml:space="preserve"><value>Effetto vetro</value></data>
+  <data name="Gradient" xml:space="preserve"><value>Sfumatura</value></data>
+  <data name="HeadSize" xml:space="preserve"><value>Dimensioni punta</value></data>
+  <data name="Height" xml:space="preserve"><value>Altezza</value></data>
+  <data name="Horizontal" xml:space="preserve"><value>Orizzontale</value></data>
+  <data name="ImportFailed" xml:space="preserve"><value>Impossibile aprire l’immagine. Prova con un’immagine statica PNG, JPEG o WebP.</value></data>
+  <data name="InboxFailed" xml:space="preserve"><value>Posta in arrivo non disponibile. Riprova</value></data>
+  <data name="InboxSaved" xml:space="preserve"><value>Apri Tiny Clips per modificare o scartare l’immagine. Fino ad allora, rimarrà nella posta in arrivo privata su questo dispositivo.</value></data>
+  <data name="IncludeBackground" xml:space="preserve"><value>Includi sfondo</value></data>
+  <data name="Incoming" xml:space="preserve"><value>Apri immagine condivisa</value></data>
+  <data name="InnerRadius" xml:space="preserve"><value>Raggio interno</value></data>
+  <data name="Italic" xml:space="preserve"><value>Corsivo</value></data>
+  <data name="Join" xml:space="preserve"><value>Giunzione</value></data>
+  <data name="Layers" xml:space="preserve"><value>Livelli</value></data>
+  <data name="LeaveQuick" xml:space="preserve"><value>Scartare le modifiche? Non verrà conservata alcuna bozza.</value></data>
+  <data name="LibraryFailed" xml:space="preserve"><value>Impossibile accedere alle bozze. Controlla lo spazio libero e riprova.</value></data>
+  <data name="LockAspect" xml:space="preserve"><value>Blocca proporzioni</value></data>
+  <data name="LookBackdrop_Gradient" xml:space="preserve"><value>Sfumatura</value></data>
+  <data name="LookBackdrop_Keep" xml:space="preserve"><value>Immagine</value></data>
+  <data name="LookBackdrop_None" xml:space="preserve"><value>Trasparente</value></data>
+  <data name="LookBackdrop_Solid" xml:space="preserve"><value>Tinta unita</value></data>
+  <data name="MarkOverflow_Outside" xml:space="preserve"><value>Esterno</value></data>
+  <data name="MarkOverflow_Partial" xml:space="preserve"><value>Parzialmente fuori</value></data>
+  <data name="Markup" xml:space="preserve"><value>Annotazioni</value></data>
+  <data name="Matte" xml:space="preserve"><value>Colore di sfondo</value></data>
+  <data name="Mono" xml:space="preserve"><value>Monospazio</value></data>
+  <data name="More" xml:space="preserve"><value>Altro</value></data>
+  <data name="MoveDown" xml:space="preserve"><value>Sposta in basso</value></data>
+  <data name="MoveLeft" xml:space="preserve"><value>Sposta a sinistra</value></data>
+  <data name="MoveRight" xml:space="preserve"><value>Sposta a destra</value></data>
+  <data name="MoveUp" xml:space="preserve"><value>Sposta in alto</value></data>
+  <data name="Name" xml:space="preserve"><value>Nome</value></data>
+  <data name="NameTaken" xml:space="preserve"><value>Questo nome di stile è già in uso. Scegline un altro.</value></data>
+  <data name="New" xml:space="preserve"><value>Apri immagine</value></data>
+  <data name="Next" xml:space="preserve"><value>Avanti</value></data>
+  <data name="NoMarks" xml:space="preserve"><value>Nessuna annotazione</value></data>
+  <data name="NoMatches" xml:space="preserve"><value>Nessuna corrispondenza. Prova una frase più breve o oscura il testo manualmente.</value></data>
+  <data name="NoSensitive" xml:space="preserve"><value>Nessun testo potenzialmente sensibile trovato. Controlla l’immagine manualmente.</value></data>
+  <data name="NoText" xml:space="preserve"><value>Nessun testo trovato nell’area selezionata.</value></data>
+  <data name="Number" xml:space="preserve"><value>Numero</value></data>
+  <data name="OcrFailed" xml:space="preserve"><value>Impossibile cercare il testo sensibile. Riprova oppure oscura il testo manualmente.</value></data>
+  <data name="OcrWarning" xml:space="preserve"><value>L’OCR sul dispositivo può non rilevare del testo, incluse le frasi su più righe. Controlla tutta l’immagine prima di condividerla.</value></data>
+  <data name="Ocr_Card" xml:space="preserve"><value>Carta di pagamento</value></data>
+  <data name="Ocr_Email" xml:space="preserve"><value>Indirizzo email</value></data>
+  <data name="Ocr_IP" xml:space="preserve"><value>Indirizzo IP</value></data>
+  <data name="Ocr_Key" xml:space="preserve"><value>Chiave API o token</value></data>
+  <data name="Ocr_Phone" xml:space="preserve"><value>Numero di telefono</value></data>
+  <data name="OffsetX" xml:space="preserve"><value>Spostamento orizzontale</value></data>
+  <data name="OffsetY" xml:space="preserve"><value>Spostamento verticale</value></data>
+  <data name="Ok" xml:space="preserve"><value>OK</value></data>
+  <data name="OkButton" xml:space="preserve"><value>OK</value></data>
+  <data name="Opacity" xml:space="preserve"><value>Opacità</value></data>
+  <data name="Outline" xml:space="preserve"><value>Contorno</value></data>
+  <data name="OutlineWidth" xml:space="preserve"><value>Spessore contorno</value></data>
+  <data name="OutputHint" xml:space="preserve"><value>Le copie esportate non contengono livelli né metadati originali.</value></data>
+  <data name="Padding" xml:space="preserve"><value>Margine</value></data>
+  <data name="Paste" xml:space="preserve"><value>Incolla</value></data>
+  <data name="Photos" xml:space="preserve"><value>Foto</value></data>
+  <data name="Phrase" xml:space="preserve"><value>Nome o frase</value></data>
+  <data name="Placement" xml:space="preserve"><value>Posizionamento</value></data>
+  <data name="PointerStyle_Arrow" xml:space="preserve"><value>Freccia</value></data>
+  <data name="PointerStyle_Hand" xml:space="preserve"><value>Mano</value></data>
+  <data name="PointerStyle_Text" xml:space="preserve"><value>Testo</value></data>
+  <data name="Points" xml:space="preserve"><value>Punte</value></data>
+  <data name="Position" xml:space="preserve"><value>Posizione</value></data>
+  <data name="PositionX" xml:space="preserve"><value>X</value></data>
+  <data name="PositionY" xml:space="preserve"><value>Y</value></data>
+  <data name="Previous" xml:space="preserve"><value>Precedente</value></data>
+  <data name="Quality" xml:space="preserve"><value>Qualità</value></data>
+  <data name="Quick" xml:space="preserve"><value>Modifica rapida</value></data>
+  <data name="QuickHint" xml:space="preserve"><value>Modifica senza salvare una bozza. Esporta una copia per conservare il lavoro.</value></data>
+  <data name="Range" xml:space="preserve"><value>Inserisci un numero tra {0} e {1}.</value></data>
+  <data name="ReceiveFailed" xml:space="preserve"><value>Impossibile ricevere l’immagine. Apri le immagini in sospeso o prova un file più piccolo.</value></data>
+  <data name="Recognize" xml:space="preserve"><value>Riconosci testo</value></data>
+  <data name="Recognized" xml:space="preserve"><value>Testo riconosciuto</value></data>
+  <data name="RedactionLevel_Heavy" xml:space="preserve"><value>Forte</value></data>
+  <data name="RedactionLevel_Light" xml:space="preserve"><value>Leggera</value></data>
+  <data name="RedactionLevel_Medium" xml:space="preserve"><value>Media</value></data>
+  <data name="RedactionStyle_Blur" xml:space="preserve"><value>Sfoca</value></data>
+  <data name="RedactionStyle_Pixelate" xml:space="preserve"><value>Effetto pixel</value></data>
+  <data name="RedactionStyle_Solid" xml:space="preserve"><value>Tinta unita</value></data>
+  <data name="Redo" xml:space="preserve"><value>Ripristina</value></data>
+  <data name="Rename" xml:space="preserve"><value>Rinomina</value></data>
+  <data name="Replace" xml:space="preserve"><value>Sostituisci immagine</value></data>
+  <data name="ReplaceWarning" xml:space="preserve"><value>Controlla l’immagine sostitutiva prima di copiarla o salvarla.</value></data>
+  <data name="ReplacementPlacement_FitAndCenter" xml:space="preserve"><value>Adatta e centra</value></data>
+  <data name="ReplacementPlacement_KeepPixels" xml:space="preserve"><value>Mantieni dimensioni e posizioni in pixel</value></data>
+  <data name="Reset" xml:space="preserve"><value>Reimposta</value></data>
+  <data name="ResetEdit" xml:space="preserve"><value>Rimuovere annotazioni, ritaglio e sfondo? Puoi annullare l’azione.</value></data>
+  <data name="Restyle" xml:space="preserve"><value>Cambia stile delle annotazioni</value></data>
+  <data name="Retry" xml:space="preserve"><value>Riprova</value></data>
+  <data name="RetryDraft" xml:space="preserve"><value>Bozza non salvata. Riprova</value></data>
+  <data name="Review" xml:space="preserve"><value>Verifica privacy</value></data>
+  <data name="ReviewHint" xml:space="preserve"><value>I dati sensibili potrebbero essersi spostati. Controlla tutta l’immagine, comprese lenti e sovrapposizioni.</value></data>
+  <data name="ReviewRequired" xml:space="preserve"><value>Verifica richiesta</value></data>
+  <data name="Rotation" xml:space="preserve"><value>Rotazione</value></data>
+  <data name="Save" xml:space="preserve"><value>Salva</value></data>
+  <data name="SaveFailed" xml:space="preserve"><value>Impossibile salvare le ultime modifiche. Libera spazio e riprova oppure scarta le modifiche non salvate.</value></data>
+  <data name="SaveFiles" xml:space="preserve"><value>Salva in File</value></data>
+  <data name="SavePhotos" xml:space="preserve"><value>Salva in Foto</value></data>
+  <data name="SaveStyle" xml:space="preserve"><value>Salva stile</value></data>
+  <data name="Saved" xml:space="preserve"><value>Salvato</value></data>
+  <data name="Scale" xml:space="preserve"><value>Scala</value></data>
+  <data name="Scan" xml:space="preserve"><value>Trova e oscura testo</value></data>
+  <data name="Search" xml:space="preserve"><value>Cerca</value></data>
+  <data name="Selected" xml:space="preserve"><value>{0}, selezionato</value></data>
+  <data name="Serif" xml:space="preserve"><value>Con grazie</value></data>
+  <data name="Shadow" xml:space="preserve"><value>Ombra</value></data>
+  <data name="ShadowOpacity" xml:space="preserve"><value>Opacità dell’ombra</value></data>
+  <data name="ShaftWidth" xml:space="preserve"><value>Larghezza dell’asta</value></data>
+  <data name="Shape" xml:space="preserve"><value>Forma</value></data>
+  <data name="ShapeKind_Checkmark" xml:space="preserve"><value>Spunta</value></data>
+  <data name="ShapeKind_Diamond" xml:space="preserve"><value>Rombo</value></data>
+  <data name="ShapeKind_Ellipse" xml:space="preserve"><value>Ellisse</value></data>
+  <data name="ShapeKind_Heart" xml:space="preserve"><value>Cuore</value></data>
+  <data name="ShapeKind_Polygon" xml:space="preserve"><value>Poligono</value></data>
+  <data name="ShapeKind_Rectangle" xml:space="preserve"><value>Rettangolo</value></data>
+  <data name="ShapeKind_Star" xml:space="preserve"><value>Stella</value></data>
+  <data name="ShapeKind_Triangle" xml:space="preserve"><value>Triangolo</value></data>
+  <data name="ShapeKind_XMark" xml:space="preserve"><value>Croce</value></data>
+  <data name="Share" xml:space="preserve"><value>Condividi</value></data>
+  <data name="Sides" xml:space="preserve"><value>Lati</value></data>
+  <data name="Snap" xml:space="preserve"><value>Aggancia angoli e proporzioni</value></data>
+  <data name="SoftWarning" xml:space="preserve"><value>Lo strumento Oscura permette di sfocare, applicare l’effetto pixel o coprire con una tinta unita. Usa Tinta unita per password, chiavi e altri dati segreti: con la sfocatura o l’effetto pixel il testo sottostante può restare leggibile.</value></data>
+  <data name="SpotlightShape_Ellipse" xml:space="preserve"><value>Ellisse</value></data>
+  <data name="SpotlightShape_Rectangle" xml:space="preserve"><value>Rettangolo</value></data>
+  <data name="Start" xml:space="preserve"><value>Inizio</value></data>
+  <data name="Strength" xml:space="preserve"><value>Intensità</value></data>
+  <data name="Strikethrough" xml:space="preserve"><value>Barrato</value></data>
+  <data name="StrokeAlignment_Center" xml:space="preserve"><value>Centro</value></data>
+  <data name="StrokeAlignment_Inside" xml:space="preserve"><value>Interno</value></data>
+  <data name="StrokeAlignment_Outside" xml:space="preserve"><value>Esterno</value></data>
+  <data name="StrokeCap_Butt" xml:space="preserve"><value>Piatto</value></data>
+  <data name="StrokeCap_Round" xml:space="preserve"><value>Arrotondato</value></data>
+  <data name="StrokeCap_Square" xml:space="preserve"><value>Quadrato</value></data>
+  <data name="StrokeGradient_Berry" xml:space="preserve"><value>Frutti di bosco</value></data>
+  <data name="StrokeGradient_Lagoon" xml:space="preserve"><value>Laguna</value></data>
+  <data name="StrokeGradient_Sunrise" xml:space="preserve"><value>Alba</value></data>
+  <data name="StrokeJoin_Bevel" xml:space="preserve"><value>Smussati</value></data>
+  <data name="StrokeJoin_Miter" xml:space="preserve"><value>Vivi</value></data>
+  <data name="StrokeJoin_Round" xml:space="preserve"><value>Arrotondato</value></data>
+  <data name="StrokeWidth" xml:space="preserve"><value>Spessore tratto</value></data>
+  <data name="Style" xml:space="preserve"><value>Stile</value></data>
+  <data name="Styles" xml:space="preserve"><value>Stili</value></data>
+  <data name="System" xml:space="preserve"><value>Sistema</value></data>
+  <data name="TailWidth" xml:space="preserve"><value>Larghezza della coda</value></data>
+  <data name="TextBoxPreset_Custom" xml:space="preserve"><value>Personalizzato</value></data>
+  <data name="TextBoxPreset_Dark" xml:space="preserve"><value>Scuro</value></data>
+  <data name="TextBoxPreset_Light" xml:space="preserve"><value>Chiaro</value></data>
+  <data name="TextBoxPreset_Outline" xml:space="preserve"><value>Contorno</value></data>
+  <data name="TextBoxPreset_Plain" xml:space="preserve"><value>Semplice</value></data>
+  <data name="TextBoxPreset_Solid" xml:space="preserve"><value>Tinta unita</value></data>
+  <data name="TextTooLarge" xml:space="preserve"><value>Il testo non entra nel fumetto. Allarga il corpo, accorcia il testo o riduci la dimensione del carattere o il margine.</value></data>
+  <data name="Tip" xml:space="preserve"><value>Punta</value></data>
+  <data name="TooLarge" xml:space="preserve"><value>Usa un’immagine più piccola, rimuovi livelli o riduci la scala. Limiti: 128 MiB per immagine e 32 MP in totale.</value></data>
+  <data name="Tools" xml:space="preserve"><value>Strumenti</value></data>
+  <data name="Unapprove" xml:space="preserve"><value>Revoca</value></data>
+  <data name="Unavailable" xml:space="preserve"><value>Non disponibile su questo dispositivo. Scegli un’altra opzione.</value></data>
+  <data name="Underline" xml:space="preserve"><value>Sottolineato</value></data>
+  <data name="Undo" xml:space="preserve"><value>Annulla</value></data>
+  <data name="UnreadableDraft" xml:space="preserve"><value>La bozza è danneggiata o richiede un’app più recente.</value></data>
+  <data name="UpdateStyle" xml:space="preserve"><value>Usa le impostazioni attuali</value></data>
+  <data name="Vertical" xml:space="preserve"><value>Verticale</value></data>
+  <data name="WebFont" xml:space="preserve"><value>Il font web non include alcuni caratteri. Modifica il testo nell’app mobile.</value></data>
+  <data name="WebHint" xml:space="preserve"><value>Non viene caricato nulla. Scarica il risultato prima di chiudere la scheda.</value></data>
+  <data name="Welcome" xml:space="preserve"><value>Modifica una foto o un’istantanea</value></data>
+  <data name="Width" xml:space="preserve"><value>Larghezza</value></data>
+  <data name="Zoom" xml:space="preserve"><value>Zoom</value></data>
+  <data name="ZoomHint" xml:space="preserve"><value>Alterna tra adatta e dimensioni reali</value></data>
+</root>

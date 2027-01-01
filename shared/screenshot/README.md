@@ -1,6 +1,14 @@
-# Tiny Clips screenshot editor shared fixtures
+# Tiny Clips screenshot editor code and fixtures
 
-Both editors load `sensitive-text-patterns.json` for the on-device OCR review. Rules are in priority
+[**TinyClips.Editing**](TinyClips.Editing/) shares C# screenshot geometry, history,
+layout, still-image decoding and sensitive-text rules. Windows Core links its top-level
+sources to keep WinRT types and assembly identity; Studio gradient conversions stay
+in Windows Core. The portable `net11.0` project uses the types in `Portable/` instead.
+The [mobile editor](../../mobile/README.md) uses the portable assembly and a Skia renderer.
+No MAUI or WinUI workload is needed to run the C# fixture, recognition and history cases
+against the portable types: `dotnet test mobile/tests/TinyClips.Photo.Tests`.
+
+All native editors load `sensitive-text-patterns.json` for the on-device OCR review. Rules are in priority
 order; `valueGroup`, when present, selects the value without the label. IP, phone and payment
 card candidates also pass platform validators (including Luhn for cards). Both matcher suites
 read the hand-written `sensitive-text-cases.json` for exact text and category expectations.

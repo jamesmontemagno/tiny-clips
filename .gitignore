@@ -20,6 +20,12 @@ Packages/
 # Visual Studio workspace/local state
 .vs/
 
+# Cross-platform .NET projects
+mobile/**/bin/
+mobile/**/obj/
+shared/screenshot/**/bin/
+shared/screenshot/**/obj/
+
 # Windows local SDK/release artifacts
 .winapp/
 artifacts/

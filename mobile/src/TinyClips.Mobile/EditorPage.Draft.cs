@@ -1,0 +1,139 @@
+namespace TinyClips.Mobile;
+
+internal sealed partial class EditorPage
+{
+    private readonly Guid? draft;
+    private Task saving = Task.CompletedTask;
+    private long saved;
+    private Button? retry;
+    private Guid? styleId;
+
+    public EditorPage(PhotoSession session, Guid? draft) : this(session)
+    {
+        this.draft = draft;
+        saved = session.Revision;
+        styleId = saved == 0 ? Guid.Empty : null;
+    }
+
+    partial void Changed()
+    {
+        if (draft.HasValue && saving.IsCompleted) saving = SavePending();
+    }
+
+    private async Task SavePending()
+    {
+        while (draft is { } id && saved != session.Revision)
+        {
+            var revision = session.Revision;
+            var scene = Scene;
+            var replacement = session.HasReplacement;
+            try
+            {
+                await Task.Run(() => Media.Library.Save(id, scene, revision, replacement));
+                saved = revision;
+            }
+            catch (Exception e) when (IsUserError(e))
+            {
+                System.Diagnostics.Trace.TraceWarning("Draft save failed: {0}", e.GetType().Name);
+                if (session.Revision != revision) continue;
+                if (retry == null)
+                {
+                    retry = ActionButton(L("RetryDraft"), Changed, true);
+                    retry.Margin = new Thickness(18, 72, 18, 0);
+                    retry.VerticalOptions = LayoutOptions.Start;
+                    retry.HorizontalOptions = LayoutOptions.Center;
+                    stage.Add(retry);
+                }
+                SemanticScreenReader.Default.Announce(retry.Text);
+                return;
+            }
+        }
+        if (retry != null) stage.Remove(retry);
+        retry = null;
+    }
+
+    private async Task<bool> FinishSave()
+    {
+        await saving;
+        if (saved == session.Revision) return true;
+        var action = await Panel.Menu(this, L("Drafts"), L("SaveFailed"), "Retry", "Discard");
+        if (action == "Discard") return true;
+        if (action != "Retry") return false;
+        Changed();
+        await saving;
+        return saved == session.Revision;
+    }
+
+    private void RememberDefault(ScreenshotLookTools tools)
+    {
+        if (draft == null || styleId != Guid.Empty || Scene.Style.Tools == tools) return;
+        var library = Media.Library;
+        var initial = PhotoTools.DefaultStyle(Scene.Source);
+        var defaults = initial with { Tools = tools with { Redaction = RedactionStyle.Solid } };
+        library.SaveStyles([new(Guid.Empty, "", defaults), .. library.LoadStyles().Where(l => l.Id != Guid.Empty)]);
+    }
+
+    private async Task Styles()
+    {
+        var library = Media.Library;
+        var looks = library.LoadStyles().ToList();
+        var initial = looks.FirstOrDefault(l => l.Id == Guid.Empty)?.Style ?? PhotoTools.DefaultStyle(Scene.Source);
+        var panel = new Panel(this, L("Styles"));
+        var restyle = false;
+        var active = styleId == Guid.Empty ? initial : looks.Find(l => l.Id == styleId)?.Style;
+        var current = active == Scene.Style ? styleId : null;
+        void Select(Guid? id, ScreenshotLookStyle style)
+        {
+            styleId = id;
+            Commit(Scene.ApplyStyle(style, restyle), EditTool.Select);
+            panel.End(true);
+        }
+        void Build()
+        {
+            panel.Fields.Clear();
+            panel.Toggle("Restyle", restyle, v => restyle = v);
+            panel.Fields.Add(ActionButton(L("Default"), () => Select(Guid.Empty, initial), current == Guid.Empty));
+            panel.Fields.Add(ActionButton(L("Custom"), () => Select(null, Scene.Style), current == null));
+            foreach (var item in looks.Where(l => l.Id != Guid.Empty))
+            {
+                var row = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
+                row.Add(ActionButton(item.Name, () => Select(item.Id, item.Style), current == item.Id));
+                row.Add(Icon("More", async () => await Guard(panel.Owner, async () =>
+                {
+                    var choice = await Panel.Menu(panel.Owner, item.Name, null, "Rename", "UpdateStyle", "Delete");
+                    if (choice == "Rename" && await Prompt(item) is { } name) Store(item, item with { Name = name });
+                    else if (choice == "UpdateStyle") Store(item, item with { Style = Scene.Style });
+                    else if (choice == "Delete" && await panel.Owner.DisplayAlertAsync(L("Delete"), item.Name, L("Delete"), L("Cancel"))) Store(item, null);
+                }), label: $"{L("More")}, {item.Name}"), 1, 0);
+                panel.Fields.Add(row);
+            }
+            panel.Fields.Add(Panel.Item("Add", L("SaveStyle"), async () => await Guard(panel.Owner, async () =>
+            {
+                if (await Prompt(null) is { } name) Store(null, new(Guid.NewGuid(), name, Scene.Style));
+            })));
+        }
+        async Task<string?> Prompt(ScreenshotLook? old)
+        {
+            var name = await LibraryPage.PromptName(panel.Owner, old?.Name);
+            if (name == null) return null;
+            if (looks.Any(l => l != old && string.Equals(name, l.Name, StringComparison.OrdinalIgnoreCase)))
+            {
+                await panel.Owner.DisplayAlertAsync(L("Name"), L("NameTaken"), L("Ok"));
+                return null;
+            }
+            return name;
+        }
+        void Store(ScreenshotLook? old, ScreenshotLook? item)
+        {
+            var next = looks.Where(l => l != old).ToList();
+            if (item != null) next.Add(item);
+            library.SaveStyles([.. next]);
+            looks = next;
+            if (item?.Style == Scene.Style) current = styleId = item.Id;
+            else if (old?.Id == styleId) current = styleId = null;
+            Build();
+        }
+        Build();
+        await panel.Show(true);
+    }
+}

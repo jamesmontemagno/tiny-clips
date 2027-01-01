@@ -10,6 +10,9 @@
 A lightweight menu-bar (macOS) and system-tray (Windows) app for capturing screenshots (PNG),
 video (MP4), and animated GIFs of a selected screen region — on **macOS** and **Windows**.
 
+The [mobile photo editor](mobile/README.md) is a separate, source-only preview for iPhone,
+iPad and Android. It edits existing images without screen recording or Studio. It also has
+an optional Shiny WebAssembly proof of concept. The features and downloads below are for desktop.
 
 ![tiny-clips-promo (1)](https://github.com/user-attachments/assets/0afc2c8a-a83b-4703-9873-b4fb0c315c06)
 

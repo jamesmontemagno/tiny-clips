@@ -1,5 +1,9 @@
 using System.Text.Json;
 using TinyClips.Core.Editing;
+#if WINDOWS
+using Windows.Foundation;
+using Windows.UI;
+#endif
 
 namespace TinyClips.Core.Tests;
 
@@ -100,11 +104,11 @@ public sealed class ScreenshotFixtureTests
         foreach (var (label, item) in cases)
         {
             var canvas = item.GetProperty("canvas");
-            var size = new Windows.Foundation.Size(canvas.GetProperty("width").GetDouble(), canvas.GetProperty("height").GetDouble());
+            var size = new Size(canvas.GetProperty("width").GetDouble(), canvas.GetProperty("height").GetDouble());
             var image = ReadRect(item.GetProperty("image"));
-            var imageRect = new Windows.Foundation.Rect(image.X, image.Y, image.Width, image.Height);
+            var imageRect = new Rect(image.X, image.Y, image.Width, image.Height);
             var opening = ReadRect(item.GetProperty("opening"));
-            var openingImagePixels = new Windows.Foundation.Rect(
+            var openingImagePixels = new Rect(
                 opening.X * image.Width, opening.Y * image.Height, opening.Width * image.Width, opening.Height * image.Height);
             var openingPixels = SpotlightGeometry.OpeningInOutput(openingImagePixels, imageRect, 1);
             AssertRect(item.GetProperty("openingPixels"),
@@ -113,7 +117,7 @@ public sealed class ScreenshotFixtureTests
             var includeBackground = item.GetProperty("includeBackground").GetBoolean();
             foreach (var sample in item.GetProperty("samples").EnumerateArray())
             {
-                var point = new Windows.Foundation.Point(sample.GetProperty("x").GetDouble(), sample.GetProperty("y").GetDouble());
+                var point = new Point(sample.GetProperty("x").GetDouble(), sample.GetProperty("y").GetDouble());
                 Assert.True(
                     sample.GetProperty("dimmed").GetBoolean() == SpotlightGeometry.IsDimmed(
                         point, size, imageRect, openingPixels, shape, includeBackground),
@@ -134,16 +138,16 @@ public sealed class ScreenshotFixtureTests
     [Fact]
     public void SpotlightTintsNothingWhenItsOpeningIsEmptyOrCroppedAway()
     {
-        Assert.True(SpotlightGeometry.IsVisible(new Windows.Foundation.Rect(-20, -20, 40, 40), 100, 80));
-        Assert.False(SpotlightGeometry.IsVisible(new Windows.Foundation.Rect(-60, 10, 40, 40), 100, 80));
-        Assert.False(SpotlightGeometry.IsVisible(new Windows.Foundation.Rect(100, 10, 40, 40), 100, 80));
-        Assert.False(SpotlightGeometry.IsVisible(new Windows.Foundation.Rect(10, 10, 0, 40), 100, 80));
+        Assert.True(SpotlightGeometry.IsVisible(new Rect(-20, -20, 40, 40), 100, 80));
+        Assert.False(SpotlightGeometry.IsVisible(new Rect(-60, 10, 40, 40), 100, 80));
+        Assert.False(SpotlightGeometry.IsVisible(new Rect(100, 10, 40, 40), 100, 80));
+        Assert.False(SpotlightGeometry.IsVisible(new Rect(10, 10, 0, 40), 100, 80));
     }
 
     [Fact]
     public void SpotlightTintWithoutTheBackgroundKeepsTheScreenshotsAlpha()
     {
-        var tint = Windows.UI.Color.FromArgb(255, 200, 100, 50);
+        var tint = Color.FromArgb(255, 200, 100, 50);
         Assert.Null(SpotlightGeometry.AlphaMaskedTint([1, 2, 3, 255, 4, 5, 6, 255], tint));
 
         // BGRA: an opaque pixel, a transparent one and a half-transparent one.

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.0" />
+    <ProjectReference Include="../../src/TinyClips.Photo/TinyClips.Photo.csproj" />
+    <Using Include="Xunit" />
+    <Using Include="TinyClips.Core.Editing" />
+    <Using Include="TinyClips.Core.Editing.RectD" Alias="Rect" />
+    <Using Include="TinyClips.Core.Editing.PointD" Alias="Point" />
+    <Using Include="TinyClips.Core.Editing.SizeD" Alias="Size" />
+    <Using Include="TinyClips.Core.Editing.InkColor" Alias="Color" />
+    <Compile Include="../../../windows/tests/TinyClips.Core.Tests/ScreenshotFixtureTests.cs" LinkBase="Shared" />
+    <Compile Include="../../../windows/tests/TinyClips.Core.Tests/SensitiveTextDetectorTests.cs" LinkBase="Shared" />
+    <Compile Include="../../../windows/tests/TinyClips.Core.Tests/AnnotationEditHistoryTests.cs" LinkBase="Shared" />
+    <Content Include="../../../shared/screenshot/fixtures/**/*.json" CopyToOutputDirectory="PreserveNewest" LinkBase="ScreenshotFixtures" />
+    <Content Include="../../../shared/screenshot/sensitive-text-cases.json" CopyToOutputDirectory="PreserveNewest" LinkBase="ScreenshotFixtures" />
+  </ItemGroup>
+</Project>

@@ -13,6 +13,14 @@ script, not the user's region or formatting preferences. The selected catalog
 language still determines plural forms. System-owned dialogs and Store content
 may follow different preferences.
 
+The [mobile editor](../mobile/README.md) follows the system UI language. The native app,
+iOS share extension and browser proof share [Editor.resx and its eight translations](../mobile/src/TinyClips.Mobile/Resources/Strings).
+Use `L` for stable keys, `Format` for arguments and `Name` for enum labels; never dispatch
+on a translated label. Keep the [iOS usage descriptions](../mobile/src/TinyClips.Mobile/Platforms/iOS/Resources)
+in sync with the app plist and declare the supported languages in both iOS bundles.
+The same PR check validates these resources, placeholders, bundle languages, permissions
+and direct key references. Check computed keys, native dialogs and large text on-device.
+
 ## Changing a message
 
 1. Check the [glossary](../shared/localization/glossary.md) and the corresponding

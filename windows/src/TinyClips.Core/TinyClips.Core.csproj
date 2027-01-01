@@ -26,6 +26,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Compile the shared editor against WinRT to preserve the desktop API and assembly identity. -->
+    <Compile Include="..\..\..\shared\screenshot\TinyClips.Editing\*.cs" LinkBase="Editing" />
     <!-- The agent automation contract shared with the macOS app and the tinyclips CLI. -->
     <EmbeddedResource Include="..\..\..\shared\automation\commands.json" Link="Automation\commands.json" LogicalName="TinyClips.Core.Automation.commands.json" />
     <EmbeddedResource Include="..\..\..\shared\screenshot\sensitive-text-patterns.json" Link="Editing\sensitive-text-patterns.json" LogicalName="TinyClips.Core.Editing.sensitive-text-patterns.json" />

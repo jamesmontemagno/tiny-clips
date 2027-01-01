@@ -1,6 +1,8 @@
 using System.Text.Json;
 using TinyClips.Core.Editing;
+#if WINDOWS
 using Windows.Foundation;
+#endif
 
 namespace TinyClips.Core.Tests;
 
