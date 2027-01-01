@@ -26,6 +26,7 @@ if icon.stat().st_size > 1024 * 1024:
 check(store / 'google/feature.png', (1024, 500))
 for folder, size in {
     'apple/iphone': (1206, 2622), 'apple/iphone-large': (1320, 2868), 'apple/ipad': (2752, 2064),
+    'apple/iphone-duo-outer': (1398, 2034), 'apple/iphone-duo-inner': (2853, 2007),
     'google/phone': (1080, 1920), 'google/tablet-7': (1920, 1080), 'google/tablet-10': (2560, 1440),
 }.items():
     shots = sorted((store / folder).glob('*.jpg'))

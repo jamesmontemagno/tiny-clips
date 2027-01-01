@@ -10,9 +10,11 @@ English (US) artwork and listing copy for the still-image editor. These are **st
 | --- | ---: | --- |
 | iPhone, Dynamic Island (medium) | 1206 × 2622 | [4 screenshots](apple/iphone/) |
 | iPhone, Dynamic Island (large) | 1320 × 2868 | [4 screenshots](apple/iphone-large/) |
+| iPhone Duo, outer portrait | 1398 × 2034 | [4 screenshots](apple/iphone-duo-outer/) |
+| iPhone Duo, inner landscape | 2853 × 2007 | [4 screenshots](apple/iphone-duo-inner/) |
 | iPad, 13-inch landscape | 2752 × 2064 | [4 screenshots](apple/ipad/) |
 
-App Store Connect gets the opaque 1024 × 1024 [app icon](../src/TinyClips.Mobile/Resources/appicon.png) from the build. Check [Apple's screenshot requirements](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/) before submitting: starting April 2027, apps built with the iOS 27.1 SDK or newer also need iPhone Duo screenshots. These sets do not show the Duo layouts.
+App Store Connect gets the opaque 1024 × 1024 [app icon](../src/TinyClips.Mobile/Resources/appicon.png) from the build. Use the matching inner and outer sets for iPhone Duo. [Apple requires Duo screenshots](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/) starting April 2027 for apps built with the iOS 27.1 SDK or newer.
 
 ## Google Play
 
@@ -60,6 +62,6 @@ Keep an editable draft or choose Quick Edit to skip saving one. Drafts retain th
 
 ## Refreshing the kit
 
-The artwork shows the running Release app, not a mock interface. The two iPhone posters use the same iPhone 17 capture at proportional scales. The iPad Pro and both Android tablets use their own landscape layouts. The travel examples are fictional; the lighthouse is generated artwork. The headline typeface is [Bricolage Grotesque](https://fonts.google.com/specimen/Bricolage+Grotesque).
+The artwork shows the running Release app, not a mock interface. The medium and large iPhone posters scale the same iPhone 17 capture proportionally. For iPhone Duo, capture the same edit on the outer display, then unfold the simulator to capture the inner display with its tool rail and inspector. The iPad Pro and both Android tablets use their own landscape layouts. The travel examples are fictional; the lighthouse is generated artwork. The headline typeface is [Bricolage Grotesque](https://fonts.google.com/specimen/Bricolage+Grotesque).
 
 Capture without personal data or notifications. In order: point an arrow at a lens; select Redact in dark mode with two solid masks; move the second numbered marker on a route; show a framed image with a title on phones or the Background panel on tablets. Keep native controls visible. Save opaque RGB JPEGs without location metadata. From the repo root on macOS, run `python3 mobile/ci/check_artwork.py` and inspect the images at thumbnail and full size.
