@@ -1620,9 +1620,9 @@ final class StudioViewModel: ObservableObject {
         }
         let clips = manifest.timeline?.audioClips ?? []
         let audible = clips.filter { $0.projectStart < (map?.duration ?? 0) }
-        let spoken = StudioTimelineSound.rows(audible.filter { !$0.isMusic })
+        let spoken = StudioTimelineSound.rows(audible.filter { !$0.isMusic }, forDisplay: true)
         musicRowStart = spoken.count
-        narrationRows = spoken + StudioTimelineSound.rows(audible.filter(\.isMusic))
+        narrationRows = spoken + StudioTimelineSound.rows(audible.filter(\.isMusic), forDisplay: true)
         // Reserve one row for the editing link when all narration falls past the video end.
         if narrationRows.isEmpty, !clips.isEmpty { narrationRows = [[]] }
         minimumTimelineDetailHeight = StudioTimelineLane.minimumStackHeight(in: manifest, narrationRows: narrationRows.count)

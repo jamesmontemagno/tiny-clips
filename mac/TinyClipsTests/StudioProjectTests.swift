@@ -437,6 +437,20 @@ final class StudioProjectTests: XCTestCase {
         """))
     }
 
+    func testDisplayAudioRowsIgnoreRoundingButKeepSampleOverlap() {
+        let first = StudioAudioClip(id: "a", sourceId: "voice", projectStart: 13.583333333333334, sourceEnd: 3.75)
+        var second = StudioAudioClip(id: "b", sourceId: "voice", projectStart: 17.333333333333332, sourceEnd: 2.2083333333333335)
+
+        XCTAssertEqual(StudioTimelineSound.rows([first, second], forDisplay: true), [[first, second]])
+        XCTAssertEqual(StudioTimelineSound.rows([first, second]), [[first], [second]])
+
+        second.projectStart = first.projectEnd
+        XCTAssertEqual(StudioTimelineSound.rows([first, second], forDisplay: true), [[first, second]])
+
+        second.projectStart -= 1.0 / 48_000
+        XCTAssertEqual(StudioTimelineSound.rows([first, second], forDisplay: true), [[first], [second]])
+    }
+
     func testNarrationStaysInProjectTimeAndSilencesFollowTheOriginalClip() throws {
         let file = StudioPlanFixtures.repositoryRoot.appendingPathComponent("shared/studio/fixtures/timeline/narration.json")
         let json = try String(contentsOf: file, encoding: .utf8)

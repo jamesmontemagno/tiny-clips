@@ -27,6 +27,7 @@ own `CHANGELOG.md` at the repository root.
 - Recording controls stay where you drag them. Video, GIF, and Studio screen recordings reuse the spot when you restart or start a new take, and camera-only takes remember their own spot. The spot lasts until you quit Tiny Clips. Without a drag, the controls open in their usual place. After a resolution, scaling, or taskbar change, or after displays are rearranged, the controls go back to the same place on their display and stay fully visible. If that display is disconnected, they use their usual place. They also refit when displays change during a recording, stay out of the capture, and still make room for the teleprompter. (#878)
 
 ### Fixed
+- Adjacent narration and music clips in Studio no longer jump to a separate row because of tiny timing rounding errors. Clips that actually overlap still use separate rows. (#915)
 - Windows startup timings retain the trace metadata Sentry requires while stripping private context.
 - Windows diagnostic reports wait briefly to send fatal crashes and preserve OS version metadata. Startup timing waits for the tray icon to register, and recording diagnostics exclude wrapped device permission denials.
 - After changing a selected emoji in the screenshot editor, the next sticker uses the emoji shown in the picker.

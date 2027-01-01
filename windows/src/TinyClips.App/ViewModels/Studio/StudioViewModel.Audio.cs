@@ -430,10 +430,11 @@ public sealed partial class StudioViewModel
             }
             List<List<StudioAudioClip>> Pack(IEnumerable<StudioAudioClip> items)
             {
+                const double adjacencyTolerance = 1e-9;
                 var rows = new List<List<StudioAudioClip>>();
                 foreach (var clip in items.Where(clip => clip.ProjectStart < duration).OrderBy(clip => clip.ProjectStart))
                 {
-                    var row = rows.FirstOrDefault(row => row[^1].ProjectEnd <= clip.ProjectStart);
+                    var row = rows.FirstOrDefault(row => row[^1].ProjectEnd - clip.ProjectStart <= adjacencyTolerance);
                     if (row is null) rows.Add([clip]);
                     else row.Add(clip);
                 }
