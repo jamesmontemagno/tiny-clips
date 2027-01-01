@@ -118,9 +118,13 @@
   <data name="Horizontal" xml:space="preserve"><value>Orizzontale</value></data>
   <data name="ImportFailed" xml:space="preserve"><value>Impossibile aprire l’immagine. Prova con un’immagine statica PNG, JPEG o WebP.</value></data>
   <data name="InboxFailed" xml:space="preserve"><value>Posta in arrivo non disponibile. Riprova</value></data>
-  <data name="InboxSaved" xml:space="preserve"><value>Apri Tiny Clips per modificare o scartare l’immagine. Fino ad allora, rimarrà nella posta in arrivo privata su questo dispositivo.</value></data>
+  <data name="InboxSaved" xml:space="preserve"><value>Apri Tiny Clips per continuare a modificare l’immagine. Troverai una copia con i livelli uniti nella tua casella privata.</value></data>
+  <data name="ContinueInApp" xml:space="preserve"><value>Continua in Tiny Clips</value></data>
+  <data name="SharedWaiting" xml:space="preserve"><value>L’immagine condivisa ti aspetta nella libreria. Completa prima la modifica in corso.</value></data>
+  <data name="ShareReduced" xml:space="preserve"><value>Ridotta a {0}</value></data>
   <data name="IncludeBackground" xml:space="preserve"><value>Includi sfondo</value></data>
   <data name="Incoming" xml:space="preserve"><value>Apri immagine condivisa</value></data>
+  <data name="OpeningImage" xml:space="preserve"><value>Apertura dell’immagine…</value></data>
   <data name="InnerRadius" xml:space="preserve"><value>Raggio interno</value></data>
   <data name="InvalidColor" xml:space="preserve"><value>Inserisci sei cifre esadecimali, ad esempio #3385F5.</value></data>
   <data name="Italic" xml:space="preserve"><value>Corsivo</value></data>

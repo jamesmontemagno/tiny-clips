@@ -19,6 +19,9 @@ internal sealed class App : Application
         return builder.Build();
     }
 
+    internal static LibraryPage Home => (Current?.Windows.FirstOrDefault()?.Page as NavigationPage)?.RootPage as LibraryPage
+        ?? throw new NotSupportedException();
+
     protected override Window CreateWindow(IActivationState? activationState)
     {
         var home = new LibraryPage();
@@ -29,7 +32,8 @@ internal sealed class App : Application
         // Modal editors inherit the activity's soft-input mode. Pan hides the canvas behind the keyboard.
         AndroidConfig.Application.SetWindowSoftInputModeAdjust(this, AndroidConfig.WindowSoftInputModeAdjust.Resize);
 #endif
-        window.Activated += (_, _) => home.RefreshInbox();
+        window.Activated += (_, _) => home.SetActive(true);
+        window.Deactivated += (_, _) => home.SetActive(false);
         return window;
     }
 }

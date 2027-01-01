@@ -106,6 +106,10 @@ internal sealed partial class EditorPage : ContentPage
             busy = false;
             canvas.ReadOnly = readOnly;
             canvas.Refresh();
+#if !BROWSER
+            // Native pickers and Android sheets need not appear in the MAUI modal stack.
+            ReadyForNotice?.Invoke();
+#endif
         }
     }
 

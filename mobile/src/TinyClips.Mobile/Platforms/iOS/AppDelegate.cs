@@ -11,7 +11,41 @@ public class AppDelegate : MauiUIApplicationDelegate
 }
 
 [Register("SceneDelegate")]
-public class SceneDelegate : MauiUISceneDelegate;
+public class SceneDelegate : MauiUISceneDelegate
+{
+    public override void WillConnect(UIScene scene, UISceneSession session, UISceneConnectionOptions connectionOptions)
+    {
+        base.WillConnect(scene, session, connectionOptions);
+        // A cold Open In is not replayed through OpenUrl.
+        if (connectionOptions?.UrlContexts is { Count: > 0 } urls) OpenUrl(scene, urls);
+    }
+
+    public override bool OpenUrl(UIScene scene, NSSet<UIOpenUrlContext> urlContexts)
+    {
+        var files = urlContexts.ToArray().Where(context => context.Url.IsFileUrl).ToArray();
+        if (files.Length == 0) return base.OpenUrl(scene, urlContexts);
+        Receive(files);
+        return true;
+    }
+
+    private static async void Receive(UIOpenUrlContext[] contexts)
+    {
+        var home = App.Home;
+        foreach (var context in contexts)
+        {
+            try
+            {
+                var url = context.Url;
+                bool inPlace = context.Options.OpenInPlace;
+                await home.Receive(autoOpen => Media.ReceiveDocument(url, inPlace, autoOpen));
+            }
+            catch (Exception e) when (IsUserError(e))
+            {
+                await Report(home.Navigation.ModalStack.LastOrDefault() ?? home, e, "ReceiveFailed");
+            }
+        }
+    }
+}
 
 internal static partial class Ui
 {

@@ -118,9 +118,13 @@
   <data name="Horizontal" xml:space="preserve"><value>水平</value></data>
   <data name="ImportFailed" xml:space="preserve"><value>无法打开图片。请尝试静态 PNG、JPEG 或 WebP。</value></data>
   <data name="InboxFailed" xml:space="preserve"><value>无法打开收件箱。重试</value></data>
-  <data name="InboxSaved" xml:space="preserve"><value>打开 Tiny Clips 以编辑或丢弃此图像。此前它会保留在此设备的私密收件箱中。</value></data>
+  <data name="InboxSaved" xml:space="preserve"><value>打开 Tiny Clips 即可继续编辑。已合并图层的副本保存在你的私密收件箱中。</value></data>
+  <data name="ContinueInApp" xml:space="preserve"><value>在 Tiny Clips 中继续</value></data>
+  <data name="SharedWaiting" xml:space="preserve"><value>共享的图像已存入图库。请先完成当前编辑。</value></data>
+  <data name="ShareReduced" xml:space="preserve"><value>已缩小至 {0}</value></data>
   <data name="IncludeBackground" xml:space="preserve"><value>包括背景</value></data>
   <data name="Incoming" xml:space="preserve"><value>打开共享图像</value></data>
+  <data name="OpeningImage" xml:space="preserve"><value>正在打开图像…</value></data>
   <data name="InnerRadius" xml:space="preserve"><value>内半径</value></data>
   <data name="InvalidColor" xml:space="preserve"><value>请输入六位十六进制数，例如 #3385F5。</value></data>
   <data name="Italic" xml:space="preserve"><value>斜体</value></data>

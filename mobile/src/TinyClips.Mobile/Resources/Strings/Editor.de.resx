@@ -118,9 +118,13 @@
   <data name="Horizontal" xml:space="preserve"><value>Horizontal</value></data>
   <data name="ImportFailed" xml:space="preserve"><value>Das Bild ließ sich nicht öffnen. Versuche es mit einem Standbild in PNG, JPEG oder WebP.</value></data>
   <data name="InboxFailed" xml:space="preserve"><value>Posteingang nicht verfügbar. Erneut versuchen</value></data>
-  <data name="InboxSaved" xml:space="preserve"><value>Öffne Tiny Clips, um das Bild zu bearbeiten oder zu verwerfen. Bis dahin bleibt es im privaten Posteingang auf diesem Gerät.</value></data>
+  <data name="InboxSaved" xml:space="preserve"><value>Öffne Tiny Clips, um das Bild weiterzubearbeiten. Eine Kopie mit zusammengeführten Ebenen liegt in deinem privaten Posteingang.</value></data>
+  <data name="ContinueInApp" xml:space="preserve"><value>In Tiny Clips fortfahren</value></data>
+  <data name="SharedWaiting" xml:space="preserve"><value>Das geteilte Bild wartet in deiner Mediathek. Schließe zuerst diese Bearbeitung ab.</value></data>
+  <data name="ShareReduced" xml:space="preserve"><value>Verkleinert auf {0}</value></data>
   <data name="IncludeBackground" xml:space="preserve"><value>Hintergrund einbeziehen</value></data>
   <data name="Incoming" xml:space="preserve"><value>Geteiltes Bild öffnen</value></data>
+  <data name="OpeningImage" xml:space="preserve"><value>Bild wird geöffnet…</value></data>
   <data name="InnerRadius" xml:space="preserve"><value>Innenradius</value></data>
   <data name="InvalidColor" xml:space="preserve"><value>Gib sechs Hexadezimalziffern ein, z. B. #3385F5.</value></data>
   <data name="Italic" xml:space="preserve"><value>Kursiv</value></data>

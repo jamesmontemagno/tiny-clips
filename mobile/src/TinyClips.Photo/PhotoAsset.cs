@@ -2,12 +2,8 @@ using System.Runtime.InteropServices;
 
 namespace TinyClips.Photo;
 
-public sealed class PhotoAsset
+public sealed partial class PhotoAsset
 {
-    public const int MaximumBytes = 128 * 1024 * 1024;
-    public const int MaximumEdge = 16383;
-    public const long MaximumPixels = ScreenshotBackgroundDecoder.MaximumPixels;
-
     public Guid Id { get; }
     internal ScreenshotBackgroundPixels Pixels { get; }
     public int Width => Pixels.Width;
@@ -32,13 +28,6 @@ public sealed class PhotoAsset
             buffer.Write(chunk, 0, n);
         }
         return buffer.ToArray();
-    }
-
-    public static void CheckSize(int width, int height, long budget = MaximumPixels)
-    {
-        if (width <= 0 || height <= 0) throw new InvalidDataException("Invalid pixel dimensions.");
-        if (Math.Max(width, height) > MaximumEdge || (long)width * height > Math.Min(MaximumPixels, budget))
-            throw new PhotoLimitException();
     }
 
     public static PhotoAsset Decode(byte[] data, long budget = MaximumPixels)
@@ -82,5 +71,3 @@ public sealed class PhotoAsset
         return bitmap;
     }
 }
-
-public sealed class PhotoLimitException() : Exception("The image, layers or output exceed the pixel budget.");

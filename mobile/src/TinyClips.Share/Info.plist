@@ -6,6 +6,8 @@
         <string>en</string><string>es</string><string>fr</string><string>de</string>
         <string>pt-BR</string><string>it</string><string>ja</string><string>zh-Hans</string><string>ko</string>
     </array>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Save a new, flattened copy of your edit to Photos.</string>
     <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
     <key>NSExtension</key>
     <dict>

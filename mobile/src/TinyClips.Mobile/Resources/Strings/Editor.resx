@@ -118,9 +118,13 @@
   <data name="Horizontal" xml:space="preserve"><value>Horizontal</value></data>
   <data name="ImportFailed" xml:space="preserve"><value>Couldn’t open the image. Try a still PNG, JPEG or WebP.</value></data>
   <data name="InboxFailed" xml:space="preserve"><value>Can’t open the inbox. Retry</value></data>
-  <data name="InboxSaved" xml:space="preserve"><value>Open Tiny Clips to edit or discard this image. Until then it stays in the private inbox on this device.</value></data>
+  <data name="InboxSaved" xml:space="preserve"><value>Open Tiny Clips to keep editing. A flattened copy is waiting in your private inbox.</value></data>
+  <data name="ContinueInApp" xml:space="preserve"><value>Continue in Tiny Clips</value></data>
+  <data name="SharedWaiting" xml:space="preserve"><value>The shared image is waiting in your library. Finish this edit first.</value></data>
+  <data name="ShareReduced" xml:space="preserve"><value>Reduced to {0}</value><comment>{0} is the image size in pixels, e.g. 2309 × 1732 px.</comment></data>
   <data name="IncludeBackground" xml:space="preserve"><value>Include background</value></data>
   <data name="Incoming" xml:space="preserve"><value>Open shared image</value></data>
+  <data name="OpeningImage" xml:space="preserve"><value>Opening image…</value></data>
   <data name="InnerRadius" xml:space="preserve"><value>Inner radius</value></data>
   <data name="InvalidColor" xml:space="preserve"><value>Enter six hex digits, like #3385F5.</value></data>
   <data name="Italic" xml:space="preserve"><value>Italic</value></data>

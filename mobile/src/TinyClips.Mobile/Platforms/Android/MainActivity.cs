@@ -86,14 +86,11 @@ public class MainActivity : MauiAppCompatActivity, IActivityResultCallback
                 || CheckUriPermission(stream, Android.OS.Process.MyPid(), Android.OS.Process.MyUid(), ActivityFlags.GrantReadUriPermission) != Permission.Granted)
                 throw new UnauthorizedAccessException();
             incoming.SetAction(Intent.ActionMain);
-            await Task.Run(() =>
+            await App.Home.Receive(autoOpen =>
             {
                 using var file = Media.ReadImageUri(stream);
-                Inbox.Store(file);
+                Inbox.Current.Store(file, autoOpen);
             });
-            var root = Microsoft.Maui.Controls.Application.Current?.Windows.FirstOrDefault()?.Page as NavigationPage;
-            if (root?.RootPage is LibraryPage home) home.RefreshInbox();
-            if (root?.Navigation.ModalStack.Count > 0) Notify(L("InboxSaved"));
         }
         catch (Exception e) when (IsUserError(e))
         {
