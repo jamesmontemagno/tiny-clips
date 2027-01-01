@@ -35,6 +35,15 @@ public sealed class InboxTests : IDisposable
     }
 
     [Fact]
+    public void ConcurrentDeliveriesToTheSameInboxKeepEveryCopy()
+    {
+        Parallel.For(0, 8, i => Inbox.Store(new MemoryStream([(byte)i]), autoOpen: true));
+        Assert.NotNull(Inbox.TakeArrival());
+        Assert.Null(Inbox.TakeArrival());
+        Assert.Equal(Enumerable.Range(0, 8), Inbox.Pending().Select(p => (int)File.ReadAllBytes(p).Single()).Order());
+    }
+
+    [Fact]
     public void FailedTransfersNeverPublishAndBothKindsOfCopyCountTowardTheLimit()
     {
         Assert.Throws<InvalidDataException>(() => Inbox.Store(Stream.Null, autoOpen: true));

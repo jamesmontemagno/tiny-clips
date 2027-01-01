@@ -13,16 +13,17 @@ internal static partial class Media
     public static string PrivateFolder(string name) => Inbox.Protect(Path.Combine(FileSystem.AppDataDirectory, name));
     private static string HandoffFolder(string name) => Inbox.Protect(Path.Combine(FileSystem.CacheDirectory, name));
 
-    internal static void ReceiveDocument(Inbox inbox, bool autoOpen, NSUrl url, bool inPlace)
+    internal static void ReceiveDocument(NSUrl url, bool inPlace, bool autoOpen)
     {
         if (!url.IsFileUrl || url.Path is not { } path) throw new UnauthorizedAccessException();
+        // Legacy Open In can instead deliver an app-owned copy without a security scope.
+        var parent = Path.GetDirectoryName(path);
+        bool inboxCopy = !inPlace && (parent == Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Inbox")
+            || parent == Path.Combine(Path.GetTempPath(), NSBundle.MainBundle.BundleIdentifier + "-Inbox"))
+            && new DirectoryInfo(parent).LinkTarget == null;
         bool scoped = url.StartAccessingSecurityScopedResource();
         try
         {
-            // Legacy Open In can instead deliver a sandbox copy without a security scope.
-            var parent = Path.GetDirectoryName(Path.GetFullPath(path));
-            bool inboxCopy = !inPlace && (parent == Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Inbox")
-                || parent == Path.Combine(Path.GetTempPath(), NSBundle.MainBundle.BundleIdentifier + "-Inbox"));
             if (!scoped && !inboxCopy) throw new UnauthorizedAccessException();
             using var coordinator = new NSFileCoordinator();
             Exception? failure = null;
@@ -33,15 +34,18 @@ internal static partial class Media
                     if (!local.IsFileUrl || local.Path is not { } file || new FileInfo(file).LinkTarget != null)
                         throw new UnauthorizedAccessException();
                     using var input = File.OpenRead(file);
-                    inbox.Store(input, autoOpen);
+                    Inbox.Current.Store(input, autoOpen);
                 }
                 catch (Exception e) when (IsUserError(e)) { failure = e; }
             });
             if (error != null) throw new NSErrorException(error);
             if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+        }
+        finally
+        {
+            if (scoped) url.StopAccessingSecurityScopedResource();
             if (inboxCopy) File.Delete(path);
         }
-        finally { if (scoped) url.StopAccessingSecurityScopedResource(); }
     }
 
     private static async Task<byte[]?> Pick(string action, long budget)

@@ -38,10 +38,19 @@ internal sealed class Inbox(string folder)
         return latest;
     }
 
+    // Current creates a new inbox per delivery. Queue local writers across instances.
+    private static readonly Lock Writers = new();
+
     public void Store(Stream source, bool autoOpen)
     {
         if (source.CanSeek && source.Length > MaximumBytes) throw new InvalidDataException("Image too large.");
+        using var writer = Writers.EnterScope();
+#if IOS
+        using var gate = Media.OpenGate(folder);
+        Media.LockGate(gate, Media.GateMode.Exclusive);
+#else
         using var gate = File.Open(Path.Combine(folder, "lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+#endif
         if (Directory.EnumerateFiles(folder, "*.image").Count() >= 8)
             throw new IOException("Open or discard the pending images first.");
         string staging = Path.Combine(folder, "incoming.tmp");

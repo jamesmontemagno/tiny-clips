@@ -7,16 +7,22 @@ internal sealed partial class EditorPage
     private long saved;
     private Button? retry;
     private Guid? styleId;
+    private bool showingNotice;
+    internal event Action? ReadyForNotice;
 
     public EditorPage(PhotoSession session, Guid? draft) : this(session)
     {
         this.draft = draft;
         saved = session.Revision;
         styleId = saved == 0 ? Guid.Empty : null;
+        Loaded += (_, _) => ReadyForNotice?.Invoke();
+        NavigatedTo += (_, _) => ReadyForNotice?.Invoke();
     }
 
-    internal void NotifyQueued()
+    internal bool TryNotifyQueued()
     {
+        if (busy || !IsLoaded) return false;
+        if (showingNotice) return true;
         var message = L("SharedWaiting");
         var notice = Round(Caption(message), padding: 12);
         notice.InputTransparent = true;
@@ -25,8 +31,10 @@ internal sealed partial class EditorPage
         notice.VerticalOptions = LayoutOptions.Start;
         notice.MaximumWidthRequest = 380;
         stage.Add(notice);
+        showingNotice = true;
         SemanticScreenReader.Default.Announce(message);
-        Dispatcher.DispatchDelayed(TimeSpan.FromSeconds(4), () => stage.Remove(notice));
+        Dispatcher.DispatchDelayed(TimeSpan.FromSeconds(4), () => { stage.Remove(notice); showingNotice = false; });
+        return true;
     }
 
     partial void Changed()

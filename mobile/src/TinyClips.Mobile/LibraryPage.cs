@@ -9,6 +9,7 @@ internal sealed class LibraryPage : ContentPage
     private bool reload = true;
     private bool initialized;
     private bool active;
+    private bool noticePending;
     private bool Editing => Navigation.ModalStack.Count > 0 || (busy && !reload);
 
     public LibraryPage()
@@ -45,18 +46,19 @@ internal sealed class LibraryPage : ContentPage
         if (active) RefreshInbox();
     }
 
-    public async Task Receive(Action<Inbox, bool> store)
+    public async Task Receive(Action<bool> store)
     {
         // A provider can finish long after the user has opened or closed another edit.
         bool autoOpen = !Editing;
-        await Task.Run(() => store(Inbox.Current, autoOpen));
+        await Task.Run(() => store(autoOpen));
+        noticePending |= !autoOpen;
         RefreshInbox();
-        if (!autoOpen) NotifyQueued();
     }
 
     private void NotifyQueued()
     {
-        if (Navigation.ModalStack.FirstOrDefault() is EditorPage editor) editor.NotifyQueued();
+        if (noticePending && active && !busy && Navigation.ModalStack.LastOrDefault() is EditorPage editor
+            && editor.TryNotifyQueued()) noticePending = false;
     }
 
     private void RefreshInbox()
@@ -70,11 +72,14 @@ internal sealed class LibraryPage : ContentPage
             {
                 if (!Editing)
                 {
+                    noticePending = count > 1;
                     Run(() => OpenShared(path, quick: true), "ImportFailed");
                     return;
                 }
-                NotifyQueued();
+                noticePending = true;
             }
+            if (count == 0 || !Editing) noticePending = false;
+            NotifyQueued();
             incoming.IsVisible = count != 0 && !busy;
             incoming.Text = $"{L("Incoming")} ({count})";
         }
@@ -255,7 +260,9 @@ internal sealed class LibraryPage : ContentPage
 
     private async Task Edit(PhotoSession session, Guid? id)
     {
-        await Navigation.PushModalAsync(new EditorPage(session, id));
+        var editor = new EditorPage(session, id);
+        editor.ReadyForNotice += NotifyQueued;
+        await Navigation.PushModalAsync(editor);
         // No previous revision may flash while the library is reloading on return.
         body.Content = null;
         reload = true;

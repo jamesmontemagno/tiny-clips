@@ -86,10 +86,10 @@ public class MainActivity : MauiAppCompatActivity, IActivityResultCallback
                 || CheckUriPermission(stream, Android.OS.Process.MyPid(), Android.OS.Process.MyUid(), ActivityFlags.GrantReadUriPermission) != Permission.Granted)
                 throw new UnauthorizedAccessException();
             incoming.SetAction(Intent.ActionMain);
-            await App.Home.Receive((inbox, autoOpen) =>
+            await App.Home.Receive(autoOpen =>
             {
                 using var file = Media.ReadImageUri(stream);
-                inbox.Store(file, autoOpen);
+                Inbox.Current.Store(file, autoOpen);
             });
         }
         catch (Exception e) when (IsUserError(e))

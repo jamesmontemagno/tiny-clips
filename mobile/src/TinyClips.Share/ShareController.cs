@@ -79,6 +79,8 @@ public sealed class ShareController : UIViewController
         base.ViewDidAppear(animated);
         if (started) return;
         started = true;
+        try { CleanExports(); }
+        catch (Exception e) when (IsUserError(e)) { Report(e, "ExportFailed"); return; }
         var items = ExtensionContext!.InputItems.SelectMany(i => i.Attachments ?? [])
             .Where(p => p.HasItemConformingTo(UTTypes.Image.Identifier)).ToArray();
         if (items.Length != 1) { ShowError("ImportFailed"); return; }
@@ -265,12 +267,27 @@ public sealed class ShareController : UIViewController
         }
     }
 
+    private static string ExportFolder => Inbox.Protect(Path.Combine(Path.GetTempPath(), "Export"));
+
+    private static void CleanExports()
+    {
+        var folder = ExportFolder;
+        using var gate = Media.OpenGate(folder);
+        if (!Media.LockGate(gate, Media.GateMode.TryExclusive)) return;
+        foreach (var path in Directory.EnumerateFiles(folder, "Tiny Clips-*.png")) File.Delete(path);
+    }
+
     private async Task<bool> Files(NSData data)
     {
-        var path = Path.Combine(Inbox.Protect(Path.Combine(Path.GetTempPath(), "Export")), $"Tiny Clips-{Guid.NewGuid():N}.png");
+        // Keep other extension instances from sweeping this picker. Never hold
+        // the App Group inbox lock while waiting for the user.
+        var folder = ExportFolder;
+        using var gate = Media.OpenGate(folder);
+        Media.LockGate(gate, Media.GateMode.Shared);
+        var path = Path.Combine(folder, $"Tiny Clips-{Guid.NewGuid():N}.png");
         try
         {
-            if (!data.Save(path, true, out var error)) throw new IOException(error?.Domain);
+            if (!data.Save(path, false, out var error)) throw new IOException(error?.Domain);
             using var url = NSUrl.FromFilename(path);
             using var picker = new UIDocumentPickerViewController([url], true);
             return await Media.Document(this, picker) != null;

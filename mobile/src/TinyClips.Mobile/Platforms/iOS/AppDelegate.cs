@@ -37,7 +37,7 @@ public class SceneDelegate : MauiUISceneDelegate
             {
                 var url = context.Url;
                 bool inPlace = context.Options.OpenInPlace;
-                await home.Receive((inbox, autoOpen) => Media.ReceiveDocument(inbox, autoOpen, url, inPlace));
+                await home.Receive(autoOpen => Media.ReceiveDocument(url, inPlace, autoOpen));
             }
             catch (Exception e) when (IsUserError(e))
             {

@@ -97,6 +97,8 @@ def check_ios(app, store):
                     and documents[0].get('LSHandlerRank') == 'Alternate'
                     and set(documents[0].get('LSItemContentTypes', [])) == image_types
                     and info.get('LSSupportsOpeningDocumentsInPlace'), 'Expected an alternate still-image editor.')
+            name = documents[0].get('CFBundleTypeName')
+            require(isinstance(name, str) and name.strip(), 'Missing image document type name.')
         else:
             extension = info['NSExtension']
             require(extension['NSExtensionPointIdentifier'] == 'com.apple.share-services'
