@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../../shared/screenshot/TinyClips.Editing/TinyClips.Editing.csproj" />
+    <PackageReference Include="SkiaSharp.HarfBuzz" Version="4.152.1" />
+    <Using Include="TinyClips.Core.Capture" />
+    <Using Include="TinyClips.Core.Editing" />
+    <Using Include="SkiaSharp" />
+  </ItemGroup>
+</Project>

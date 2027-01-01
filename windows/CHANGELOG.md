@@ -5,6 +5,9 @@ own `CHANGELOG.md` at the repository root.
 
 ## [Unreleased]
 
+### Internal
+- The screenshot editor shares its geometry, history, color palettes and sensitive-text rules with the mobile photo editor. Windows keeps its Win2D renderer, existing presets, editing behavior and Agent APIs.
+
 ### Added
 - **Diagnostic reporting:** In Settings → About, turn off **Send diagnostic reports** to stop Sentry reporting. Reports include error types and codes, stack traces, the step of a recording or Studio export that failed, app and OS versions, and sampled time until Tiny Clips is ready to use, not error messages, file paths, captures, or account and device IDs. Sentry is configured not to store client IPs in events. Direct (including WinGet), Store, and nightly builds upload x64 and ARM64 PDBs for symbolication before distribution.
 - **Duplicate screenshot annotations:** Select a mark and choose **Duplicate** beside **Delete**, or press **Ctrl+D**. The copy preserves the original appearance, takes the next number for numbered badges, and can be undone in one step. Spotlight remains limited to one per screenshot.

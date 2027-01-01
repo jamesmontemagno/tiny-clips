@@ -14,6 +14,9 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 MAC = ROOT / "mac/TinyClips"
 WIN = ROOT / "windows/src/TinyClips.App"
+MOBILE = ROOT / "mobile/src/TinyClips.Mobile"
+SHARE = ROOT / "mobile/src/TinyClips.Share"
+IOS = MOBILE / "Platforms/iOS"
 LOCALES = json.loads((ROOT / "shared/localization/locales.json").read_text(encoding="utf-8"))
 UID = "{http://schemas.microsoft.com/winfx/2006/xaml}Uid"
 PRINTF = re.compile(r"%%|%(?:(\d+)\$)?[-+0 #]*\d*(?:\.\d+)?((?:ll|l|z|h)?[diuoxXfFeEgGaAcCsSp@])")
@@ -152,16 +155,63 @@ def before(path, base, tracked):
     return git("show", f"{base}:{name}") if name in tracked else None
 
 
-def windows_catalog(load, reviews=None):
+def xml_catalog(paths, load, reviews):
     result = collections.defaultdict(dict)
-    for tag, folder in LOCALES.items():
-        data = load(WIN / "Strings" / folder / "Resources.resw")
+    for tag, path in paths.items():
+        data = load(path)
         if data is not None:
-            if reviews is not None:
-                reviews.update(review_notes(data, False, tag))
+            reviews.update(review_notes(data, False, tag))
             for key, value in read_windows(data).items():
                 result[key][tag] = value
     return result
+
+
+def mobile_permissions(load):
+    result = collections.defaultdict(dict)
+    for tag in LOCALES:
+        data = load(IOS / "Resources" / f"{tag}.lproj" / "InfoPlist.strings")
+        if data is None:
+            continue
+        for line in data.decode("utf-8-sig").splitlines():
+            if not line.strip():
+                continue
+            match = re.fullmatch(r'\s*"(\w+)"\s*=\s*(".*")\s*;\s*', line)
+            if not match or tag in result[match[1]]:
+                raise ValueError(f"{tag}/InfoPlist.strings: invalid or duplicate message")
+            result[match[1]][tag] = json.loads(match[2])
+    return result
+
+
+def check_mobile(previous):
+    strings = MOBILE / "Resources/Strings"
+    paths = {tag: strings / ("Editor.resx" if tag == "en" else f"Editor.{tag}.resx") for tag in LOCALES}
+    if set(paths.values()) != set(strings.glob("Editor*.resx")):
+        raise ValueError("missing or unexpected mobile resource files")
+    reviews, old_reviews = set(), set()
+    messages = xml_catalog(paths, Path.read_bytes, reviews)
+    old = xml_catalog(paths, previous, old_reviews)
+    if not messages:
+        raise ValueError("empty mobile catalog")
+    yield from validate(messages, old, False, reviews - old_reviews)
+    permissions = mobile_permissions(Path.read_bytes)
+    yield from validate(permissions, mobile_permissions(previous), False)
+    for folder in (IOS, SHARE):
+        plist = plistlib.loads((folder / "Info.plist").read_bytes())
+        if set(plist.get("CFBundleLocalizations", [])) != set(LOCALES):
+            yield f"{folder.name}: missing or unexpected bundle languages"
+        if folder == IOS:
+            prompts = {k: v for k, v in plist.items() if k.endswith("UsageDescription")}
+            if prompts != {k: v.get("en") for k, v in permissions.items()}:
+                yield "iOS: usage descriptions must match localized English metadata"
+    for folder in (MOBILE, SHARE, ROOT / "mobile/web"):
+        for path in folder.rglob("*.cs"):
+            if {"bin", "obj"}.intersection(path.parts):
+                continue
+            source = path.read_text(encoding="utf-8-sig")
+            for key in re.findall(r'\b(?:L|Format|Icon|panel\.(?:Number|Toggle|Options|Heading|Swatch|Choice))\("(\w+)"\s*[,)]', source):
+                if key not in messages:
+                    yield f"{path.name}: missing mobile resource {key}"
+    print(f"Mobile: {len(messages)} messages + {len(permissions)} iOS permission prompts")
 
 
 def check_xaml(path, groups):
@@ -306,11 +356,13 @@ def check(base, release, inventory):
         yield from validate(tables[table], read_mac(old) if old else {}, True, reviews)
     mac, metadata = tables["AppStrings"], tables["InfoPlist"]
     reviews, previous_reviews = set(), set()
-    windows = windows_catalog(Path.read_bytes, reviews)
+    paths = {tag: WIN / "Strings" / folder / "Resources.resw" for tag, folder in LOCALES.items()}
+    windows = xml_catalog(paths, Path.read_bytes, reviews)
     if not mac or not windows:
         raise ValueError("empty resource catalog")
-    previous = windows_catalog(lambda p: before(p, base, tracked), previous_reviews)
+    previous = xml_catalog(paths, lambda p: before(p, base, tracked), previous_reviews)
     yield from validate(windows, previous, False, reviews - previous_reviews)
+    yield from check_mobile(lambda p: before(p, base, tracked))
     for path in MAC.glob("Info*.plist"):
         for key, value in plistlib.loads(path.read_bytes()).items():
             if key.endswith("UsageDescription") and metadata.get(key, {}).get("en") != value:

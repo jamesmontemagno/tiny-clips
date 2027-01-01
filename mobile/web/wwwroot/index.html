@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <title>Tiny Clips</title>
+    <style>
+        @font-face { font-family: Symbols; src: url('./Symbols.ttf') format('truetype'); }
+        :root { accent-color: #075cc7; color-scheme: light dark; }
+        :focus-visible { outline: 3px solid #3182ef; outline-offset: 2px; }
+        /* Shiny maps the current MAUI track color to --maui-switch-on in both states. */
+        .maui-switch { --maui-switch-off: var(--maui-switch-on, var(--maui-border)); }
+        .maui-switch > input[role="switch"] { height: 48px; margin-top: -24px; }
+    </style>
+    <script type="module" src="./main.js"></script>
+</head>
+<body><progress id="loading" aria-label="Tiny Clips"></progress></body>
+</html>

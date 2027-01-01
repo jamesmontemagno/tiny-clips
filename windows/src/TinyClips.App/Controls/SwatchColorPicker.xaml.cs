@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -55,20 +56,7 @@ public sealed partial class SwatchColorPicker : UserControl
     };
 
     private static readonly ColorSwatchPreset[] Presets =
-    {
-        new("Black", Color.FromArgb(255, 0, 0, 0)),
-        new("White", Color.FromArgb(255, 255, 255, 255)),
-        new("Gray", Color.FromArgb(255, 140, 140, 145)),
-        new("Red", Color.FromArgb(255, 230, 51, 46)),
-        new("Orange", Color.FromArgb(255, 255, 148, 41)),
-        new("Yellow", Color.FromArgb(255, 255, 214, 51)),
-        new("Green", Color.FromArgb(255, 61, 179, 87)),
-        new("Teal", Color.FromArgb(255, 0, 184, 184)),
-        new("Blue", Color.FromArgb(255, 51, 133, 245)),
-        new("Purple", Color.FromArgb(255, 140, 89, 230)),
-        new("Pink", Color.FromArgb(255, 255, 92, 168)),
-        new("Brown", Color.FromArgb(255, 153, 102, 61)),
-    };
+        [.. ScreenshotPalette.Inks.Select(p => new ColorSwatchPreset(p.Name, p.Color))];
 
     private readonly List<Button> _swatchButtons = new();
     private Button? _transparentButton;

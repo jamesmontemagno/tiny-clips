@@ -1,0 +1,325 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <data name="ActionFailed" xml:space="preserve"><value>작업을 완료하지 못했습니다. 다시 시도하세요.</value></data>
+  <data name="Add" xml:space="preserve"><value>추가</value></data>
+  <data name="Adjust" xml:space="preserve"><value>조절</value></data>
+  <data name="Alignment" xml:space="preserve"><value>선 위치</value></data>
+  <data name="Angle" xml:space="preserve"><value>각도</value></data>
+  <data name="Apply" xml:space="preserve"><value>적용</value></data>
+  <data name="ApplyMasks" xml:space="preserve"><value>승인한 가리기 적용</value></data>
+  <data name="Approve" xml:space="preserve"><value>승인</value></data>
+  <data name="ApproveAll" xml:space="preserve"><value>나머지 모두 승인</value></data>
+  <data name="Approved" xml:space="preserve"><value>승인됨</value></data>
+  <data name="ArrowPreset_Classic" xml:space="preserve"><value>클래식</value></data>
+  <data name="ArrowPreset_Custom" xml:space="preserve"><value>사용자 지정</value></data>
+  <data name="ArrowPreset_Tapered" xml:space="preserve"><value>점점 가늘게</value></data>
+  <data name="Back" xml:space="preserve"><value>뒤로</value></data>
+  <data name="BackgroundImagePlacement_Fill" xml:space="preserve"><value>채우기</value></data>
+  <data name="BackgroundImagePlacement_Fit" xml:space="preserve"><value>맞춤</value></data>
+  <data name="Bend" xml:space="preserve"><value>화살표 곡률</value></data>
+  <data name="Blur" xml:space="preserve"><value>흐리게</value></data>
+  <data name="Bold" xml:space="preserve"><value>굵게</value></data>
+  <data name="BringIn" xml:space="preserve"><value>프레임 안으로 이동</value></data>
+  <data name="CalloutShape_Oval" xml:space="preserve"><value>타원</value></data>
+  <data name="CalloutShape_Rectangle" xml:space="preserve"><value>사각형</value></data>
+  <data name="CalloutShape_Thought" xml:space="preserve"><value>생각 풍선</value></data>
+  <data name="Camera" xml:space="preserve"><value>카메라</value></data>
+  <data name="Cancel" xml:space="preserve"><value>취소</value></data>
+  <data name="Canvas" xml:space="preserve"><value>캔버스</value></data>
+  <data name="CheckedImage" xml:space="preserve"><value>이미지를 검토했습니다</value></data>
+  <data name="ChooseImage" xml:space="preserve"><value>이미지 선택</value></data>
+  <data name="ClippedCrop" xml:space="preserve"><value>자르기 영역이 새 이미지의 경계로 제한됩니다.</value></data>
+  <data name="Color" xml:space="preserve"><value>색</value></data>
+  <data name="Copied" xml:space="preserve"><value>복사됨</value></data>
+  <data name="Copy" xml:space="preserve"><value>복사</value></data>
+  <data name="CopyImage" xml:space="preserve"><value>이미지 복사(PNG)</value></data>
+  <data name="CopyText" xml:space="preserve"><value>텍스트 복사</value></data>
+  <data name="Corners" xml:space="preserve"><value>모서리 반경</value></data>
+  <data name="Custom" xml:space="preserve"><value>사용자 지정</value></data>
+  <data name="CustomColor" xml:space="preserve"><value>사용자 지정 색</value></data>
+  <data name="Default" xml:space="preserve"><value>기본</value></data>
+  <data name="Delete" xml:space="preserve"><value>삭제</value></data>
+  <data name="DeleteDraft" xml:space="preserve"><value>초안과 편집 가능한 레이어를 삭제할까요? 원본과 내보낸 사본은 바뀌지 않습니다.</value></data>
+  <data name="Denied" xml:space="preserve"><value>접근이 거부됐습니다. 설정에서 권한을 확인하거나 다른 옵션을 선택하세요.</value></data>
+  <data name="Discard" xml:space="preserve"><value>버리기</value></data>
+  <data name="DiscardIncoming" xml:space="preserve"><value>받은 편지함에서 이 사본을 삭제할까요? 원본은 그대로 유지됩니다.</value></data>
+  <data name="Dismiss" xml:space="preserve"><value>닫기</value></data>
+  <data name="Dismissed" xml:space="preserve"><value>제외됨</value></data>
+  <data name="Download" xml:space="preserve"><value>다운로드</value></data>
+  <data name="DraftHint" xml:space="preserve"><value>초안은 가린 부분까지 포함한 원본을 이 기기에 보관합니다. 초안을 저장하지 않으려면 빠른 편집을 사용하세요.</value></data>
+  <data name="Drafts" xml:space="preserve"><value>초안</value></data>
+  <data name="Duplicate" xml:space="preserve"><value>복제</value></data>
+  <data name="EditTool_Arrow" xml:space="preserve"><value>화살표</value></data>
+  <data name="EditTool_Background" xml:space="preserve"><value>배경</value></data>
+  <data name="EditTool_Callout" xml:space="preserve"><value>말풍선</value></data>
+  <data name="EditTool_Counter" xml:space="preserve"><value>번호</value></data>
+  <data name="EditTool_Crop" xml:space="preserve"><value>자르기</value></data>
+  <data name="EditTool_Ellipse" xml:space="preserve"><value>타원</value></data>
+  <data name="EditTool_Emoji" xml:space="preserve"><value>이모지</value></data>
+  <data name="EditTool_Image" xml:space="preserve"><value>이미지 오버레이 추가</value></data>
+  <data name="EditTool_Line" xml:space="preserve"><value>선</value></data>
+  <data name="EditTool_Magnify" xml:space="preserve"><value>돋보기</value></data>
+  <data name="EditTool_Pen" xml:space="preserve"><value>펜</value></data>
+  <data name="EditTool_Pointer" xml:space="preserve"><value>포인터</value></data>
+  <data name="EditTool_Rectangle" xml:space="preserve"><value>사각형</value></data>
+  <data name="EditTool_Redact" xml:space="preserve"><value>가리기</value></data>
+  <data name="EditTool_Select" xml:space="preserve"><value>선택</value></data>
+  <data name="EditTool_Shape" xml:space="preserve"><value>도형</value></data>
+  <data name="EditTool_Spotlight" xml:space="preserve"><value>스포트라이트</value></data>
+  <data name="EditTool_Text" xml:space="preserve"><value>텍스트</value></data>
+  <data name="Editor" xml:space="preserve"><value>이미지 편집기</value></data>
+  <data name="EmptyClipboard" xml:space="preserve"><value>클립보드에 이미지가 없습니다. 이미지를 복사하고 다시 시도하세요.</value></data>
+  <data name="EmptyCrop" xml:space="preserve"><value>자르기 영역이 이미지 밖에 있습니다. 배치를 바꾸거나 취소하고 자르기 영역을 조절하세요.</value></data>
+  <data name="End" xml:space="preserve"><value>종료</value></data>
+  <data name="EnterName" xml:space="preserve"><value>이름을 한 줄로 입력하세요.</value></data>
+  <data name="Expand" xml:space="preserve"><value>주석에 맞게 캔버스 확장</value></data>
+  <data name="Export" xml:space="preserve"><value>내보내기</value></data>
+  <data name="ExportFailed" xml:space="preserve"><value>내보내지 못했습니다. 공간을 확보하거나 다른 형식 또는 대상을 사용하세요.</value></data>
+  <data name="ExportFramePreset_LandscapeFourByThree" xml:space="preserve"><value>4:3</value></data>
+  <data name="ExportFramePreset_LandscapeSixteenByNine" xml:space="preserve"><value>16:9</value></data>
+  <data name="ExportFramePreset_Original" xml:space="preserve"><value>원본</value></data>
+  <data name="ExportFramePreset_PortraitNineBySixteen" xml:space="preserve"><value>9:16</value></data>
+  <data name="ExportFramePreset_PortraitThreeByFour" xml:space="preserve"><value>3:4</value></data>
+  <data name="ExportFramePreset_Square" xml:space="preserve"><value>1:1</value></data>
+  <data name="ExportHorizontalAlignment_Center" xml:space="preserve"><value>가운데</value></data>
+  <data name="ExportHorizontalAlignment_Left" xml:space="preserve"><value>왼쪽</value></data>
+  <data name="ExportHorizontalAlignment_Right" xml:space="preserve"><value>오른쪽</value></data>
+  <data name="ExportVerticalAlignment_Bottom" xml:space="preserve"><value>아래</value></data>
+  <data name="ExportVerticalAlignment_Center" xml:space="preserve"><value>가운데</value></data>
+  <data name="ExportVerticalAlignment_Top" xml:space="preserve"><value>위</value></data>
+  <data name="Files" xml:space="preserve"><value>파일</value></data>
+  <data name="Fill" xml:space="preserve"><value>채우기</value></data>
+  <data name="FillGradient" xml:space="preserve"><value>그라데이션 채우기</value></data>
+  <data name="Fit" xml:space="preserve"><value>맞춤</value></data>
+  <data name="Focus" xml:space="preserve"><value>초점</value></data>
+  <data name="Font" xml:space="preserve"><value>글꼴</value></data>
+  <data name="FontSize" xml:space="preserve"><value>글꼴 크기</value></data>
+  <data name="Format" xml:space="preserve"><value>형식</value></data>
+  <data name="Frame" xml:space="preserve"><value>프레임</value></data>
+  <data name="Gallery" xml:space="preserve"><value>갤러리</value></data>
+  <data name="Gallery_apricot-dunes" xml:space="preserve"><value>살구빛 모래 언덕</value></data>
+  <data name="Gallery_arctic-tide" xml:space="preserve"><value>북극의 파도</value></data>
+  <data name="Gallery_cobalt-silk" xml:space="preserve"><value>코발트 실크</value></data>
+  <data name="Gallery_jade-glass" xml:space="preserve"><value>비취 유리</value></data>
+  <data name="Gallery_lavender-mist" xml:space="preserve"><value>라벤더 안개</value></data>
+  <data name="Gallery_midnight-aurora" xml:space="preserve"><value>한밤의 오로라</value></data>
+  <data name="Gallery_obsidian-flow" xml:space="preserve"><value>흑요석 물결</value></data>
+  <data name="Gallery_porcelain-fold" xml:space="preserve"><value>도자기 주름</value></data>
+  <data name="Gallery_prism-bloom" xml:space="preserve"><value>프리즘 꽃</value></data>
+  <data name="Gallery_rose-petal" xml:space="preserve"><value>장미 꽃잎</value></data>
+  <data name="Gallery_sage-linen" xml:space="preserve"><value>세이지 리넨</value></data>
+  <data name="Glass" xml:space="preserve"><value>유리 효과</value></data>
+  <data name="Gradient" xml:space="preserve"><value>그라데이션</value></data>
+  <data name="HeadSize" xml:space="preserve"><value>화살촉 크기</value></data>
+  <data name="Height" xml:space="preserve"><value>높이</value></data>
+  <data name="HideInspector" xml:space="preserve"><value>속성 창 숨기기</value></data>
+  <data name="Horizontal" xml:space="preserve"><value>가로</value></data>
+  <data name="ImportFailed" xml:space="preserve"><value>이미지를 열지 못했습니다. 정지 이미지 PNG, JPEG 또는 WebP를 사용하세요.</value></data>
+  <data name="InboxFailed" xml:space="preserve"><value>받은 편지함을 열 수 없습니다. 재시도</value></data>
+  <data name="InboxSaved" xml:space="preserve"><value>Tiny Clips를 열어 이미지를 편집하거나 버리세요. 그때까지 이 기기의 비공개 받은 편지함에 보관됩니다.</value></data>
+  <data name="IncludeBackground" xml:space="preserve"><value>배경 포함</value></data>
+  <data name="Incoming" xml:space="preserve"><value>공유 이미지 열기</value></data>
+  <data name="InnerRadius" xml:space="preserve"><value>안쪽 반경</value></data>
+  <data name="InvalidColor" xml:space="preserve"><value>16진수 여섯 자리를 입력하세요(예: #3385F5).</value></data>
+  <data name="Italic" xml:space="preserve"><value>기울임꼴</value></data>
+  <data name="Join" xml:space="preserve"><value>선 연결</value></data>
+  <data name="Layers" xml:space="preserve"><value>레이어</value></data>
+  <data name="LeaveQuick" xml:space="preserve"><value>편집을 버릴까요? 초안은 남지 않습니다.</value></data>
+  <data name="LibraryFailed" xml:space="preserve"><value>초안에 접근할 수 없습니다. 여유 공간을 확인하고 다시 시도하세요.</value></data>
+  <data name="LockAspect" xml:space="preserve"><value>종횡비 고정</value></data>
+  <data name="LookBackdrop_Gradient" xml:space="preserve"><value>그라데이션</value></data>
+  <data name="LookBackdrop_Keep" xml:space="preserve"><value>이미지</value></data>
+  <data name="LookBackdrop_None" xml:space="preserve"><value>투명</value></data>
+  <data name="LookBackdrop_Solid" xml:space="preserve"><value>단색</value></data>
+  <data name="MarkOverflow_Outside" xml:space="preserve"><value>바깥쪽</value></data>
+  <data name="MarkOverflow_Partial" xml:space="preserve"><value>일부가 프레임 밖에 있음</value></data>
+  <data name="Markup" xml:space="preserve"><value>주석</value></data>
+  <data name="Matte" xml:space="preserve"><value>배경색</value></data>
+  <data name="Mono" xml:space="preserve"><value>고정폭</value></data>
+  <data name="More" xml:space="preserve"><value>더 보기</value></data>
+  <data name="MoreSettings" xml:space="preserve"><value>추가 설정</value></data>
+  <data name="MoveLayerHint" xml:space="preserve"><value>레이어나 이동 핸들을 드래그하세요. 정확하게 이동하려면 위치를 사용하세요.</value></data>
+  <data name="MoveDown" xml:space="preserve"><value>아래로 이동</value></data>
+  <data name="MoveLeft" xml:space="preserve"><value>왼쪽으로 이동</value></data>
+  <data name="MoveRight" xml:space="preserve"><value>오른쪽으로 이동</value></data>
+  <data name="MoveUp" xml:space="preserve"><value>위로 이동</value></data>
+  <data name="Name" xml:space="preserve"><value>이름</value></data>
+  <data name="NameTaken" xml:space="preserve"><value>이미 사용 중인 스타일 이름입니다. 다른 이름을 선택하세요.</value></data>
+  <data name="New" xml:space="preserve"><value>이미지 열기</value></data>
+  <data name="Next" xml:space="preserve"><value>다음</value></data>
+  <data name="NoMarks" xml:space="preserve"><value>아직 주석이 없습니다</value></data>
+  <data name="NoMatches" xml:space="preserve"><value>일치하는 항목이 없습니다. 더 짧은 구문으로 시도하거나 직접 가리세요.</value></data>
+  <data name="NoSensitive" xml:space="preserve"><value>민감할 수 있는 텍스트를 찾지 못했습니다. 이미지를 직접 검토하세요.</value></data>
+  <data name="NoText" xml:space="preserve"><value>선택한 영역에서 텍스트를 찾지 못했습니다.</value></data>
+  <data name="None" xml:space="preserve"><value>없음</value></data>
+  <data name="Number" xml:space="preserve"><value>번호</value></data>
+  <data name="OcrFailed" xml:space="preserve"><value>민감한 텍스트를 찾는 데 실패했습니다. 다시 시도하거나 직접 가리세요.</value></data>
+  <data name="OcrWarning" xml:space="preserve"><value>기기 내 OCR에서 여러 줄에 걸친 문구 등 일부 텍스트를 놓칠 수 있습니다. 공유하기 전에 이미지 전체를 확인하세요.</value></data>
+  <data name="Ocr_Card" xml:space="preserve"><value>결제 카드</value></data>
+  <data name="Ocr_Email" xml:space="preserve"><value>이메일 주소</value></data>
+  <data name="Ocr_IP" xml:space="preserve"><value>IP 주소</value></data>
+  <data name="Ocr_Key" xml:space="preserve"><value>API 키 또는 토큰</value></data>
+  <data name="Ocr_Phone" xml:space="preserve"><value>전화번호</value></data>
+  <data name="OffsetX" xml:space="preserve"><value>가로 오프셋</value></data>
+  <data name="OffsetY" xml:space="preserve"><value>세로 오프셋</value></data>
+  <data name="Ok" xml:space="preserve"><value>확인</value></data>
+  <data name="OkButton" xml:space="preserve"><value>확인</value></data>
+  <data name="Opacity" xml:space="preserve"><value>불투명도</value></data>
+  <data name="Outline" xml:space="preserve"><value>윤곽선</value></data>
+  <data name="OutlineWidth" xml:space="preserve"><value>윤곽선 두께</value></data>
+  <data name="OutputHint" xml:space="preserve"><value>내보낸 사본은 레이어를 병합하고 원본 메타데이터를 제거합니다.</value></data>
+  <data name="Padding" xml:space="preserve"><value>여백</value></data>
+  <data name="Paint_aurora" xml:space="preserve"><value>오로라</value></data>
+  <data name="Paint_black" xml:space="preserve"><value>검정</value></data>
+  <data name="Paint_blue" xml:space="preserve"><value>파랑</value></data>
+  <data name="Paint_brown" xml:space="preserve"><value>갈색</value></data>
+  <data name="Paint_bubblegum" xml:space="preserve"><value>버블검 핑크</value></data>
+  <data name="Paint_candy" xml:space="preserve"><value>사탕</value></data>
+  <data name="Paint_coral" xml:space="preserve"><value>산호색</value></data>
+  <data name="Paint_ember" xml:space="preserve"><value>불씨</value></data>
+  <data name="Paint_forest" xml:space="preserve"><value>숲</value></data>
+  <data name="Paint_glacier" xml:space="preserve"><value>빙하</value></data>
+  <data name="Paint_gray" xml:space="preserve"><value>회색</value></data>
+  <data name="Paint_green" xml:space="preserve"><value>초록색</value></data>
+  <data name="Paint_ink" xml:space="preserve"><value>잉크색</value></data>
+  <data name="Paint_lagoon" xml:space="preserve"><value>라군</value></data>
+  <data name="Paint_lemon" xml:space="preserve"><value>레몬색</value></data>
+  <data name="Paint_lilac" xml:space="preserve"><value>연보라색</value></data>
+  <data name="Paint_mango" xml:space="preserve"><value>망고</value></data>
+  <data name="Paint_midnight" xml:space="preserve"><value>한밤중</value></data>
+  <data name="Paint_mint" xml:space="preserve"><value>민트색</value></data>
+  <data name="Paint_neon" xml:space="preserve"><value>네온</value></data>
+  <data name="Paint_ocean" xml:space="preserve"><value>바다</value></data>
+  <data name="Paint_orange" xml:space="preserve"><value>주황색</value></data>
+  <data name="Paint_peach" xml:space="preserve"><value>복숭아색</value></data>
+  <data name="Paint_pink" xml:space="preserve"><value>분홍색</value></data>
+  <data name="Paint_plum" xml:space="preserve"><value>자두색</value></data>
+  <data name="Paint_prism" xml:space="preserve"><value>프리즘</value></data>
+  <data name="Paint_purple" xml:space="preserve"><value>보라색</value></data>
+  <data name="Paint_red" xml:space="preserve"><value>빨강</value></data>
+  <data name="Paint_sky" xml:space="preserve"><value>하늘색</value></data>
+  <data name="Paint_slate" xml:space="preserve"><value>슬레이트 그레이</value></data>
+  <data name="Paint_sunset" xml:space="preserve"><value>노을</value></data>
+  <data name="Paint_tangerine" xml:space="preserve"><value>귤색</value></data>
+  <data name="Paint_teal" xml:space="preserve"><value>청록색</value></data>
+  <data name="Paint_white" xml:space="preserve"><value>흰색</value></data>
+  <data name="Paint_yellow" xml:space="preserve"><value>노랑</value></data>
+  <data name="Paste" xml:space="preserve"><value>붙여넣기</value></data>
+  <data name="Photos" xml:space="preserve"><value>사진</value></data>
+  <data name="Phrase" xml:space="preserve"><value>이름 또는 문구</value></data>
+  <data name="Placement" xml:space="preserve"><value>배치</value></data>
+  <data name="PointerStyle_Arrow" xml:space="preserve"><value>화살표</value></data>
+  <data name="PointerStyle_Hand" xml:space="preserve"><value>손</value></data>
+  <data name="PointerStyle_Text" xml:space="preserve"><value>텍스트</value></data>
+  <data name="Points" xml:space="preserve"><value>꼭짓점 수</value></data>
+  <data name="Position" xml:space="preserve"><value>위치</value></data>
+  <data name="PositionX" xml:space="preserve"><value>X</value></data>
+  <data name="PositionY" xml:space="preserve"><value>Y</value></data>
+  <data name="Previous" xml:space="preserve"><value>이전</value></data>
+  <data name="Quality" xml:space="preserve"><value>품질</value></data>
+  <data name="Quick" xml:space="preserve"><value>빠른 편집</value></data>
+  <data name="QuickHint" xml:space="preserve"><value>초안 없이 편집합니다. 작업을 보관하려면 사본을 내보내세요.</value></data>
+  <data name="Range" xml:space="preserve"><value>{0}부터 {1}까지의 숫자를 입력하세요.</value></data>
+  <data name="ReceiveFailed" xml:space="preserve"><value>이미지를 받을 수 없습니다. 대기 중인 이미지를 열거나 더 작은 파일을 사용하세요.</value></data>
+  <data name="Recognize" xml:space="preserve"><value>텍스트 인식</value></data>
+  <data name="Recognized" xml:space="preserve"><value>인식한 텍스트</value></data>
+  <data name="RedactionLevel_Heavy" xml:space="preserve"><value>강하게</value></data>
+  <data name="RedactionLevel_Light" xml:space="preserve"><value>약하게</value></data>
+  <data name="RedactionLevel_Medium" xml:space="preserve"><value>중간</value></data>
+  <data name="RedactionStyle_Blur" xml:space="preserve"><value>흐리게</value></data>
+  <data name="RedactionStyle_Pixelate" xml:space="preserve"><value>픽셀화</value></data>
+  <data name="RedactionStyle_Solid" xml:space="preserve"><value>단색</value></data>
+  <data name="Redo" xml:space="preserve"><value>다시 실행</value></data>
+  <data name="Rename" xml:space="preserve"><value>이름 변경</value></data>
+  <data name="Replace" xml:space="preserve"><value>이미지 교체</value></data>
+  <data name="ReplaceWarning" xml:space="preserve"><value>복사하거나 저장하기 전에 교체한 이미지를 검토하세요.</value></data>
+  <data name="ReplacementPlacement_FitAndCenter" xml:space="preserve"><value>크기를 맞추고 가운데 정렬</value></data>
+  <data name="ReplacementPlacement_KeepPixels" xml:space="preserve"><value>픽셀 크기와 위치 유지</value></data>
+  <data name="Reset" xml:space="preserve"><value>초기화</value></data>
+  <data name="ResetEdit" xml:space="preserve"><value>모든 주석, 자르기, 배경을 제거할까요? 실행 취소할 수 있습니다.</value></data>
+  <data name="Restyle" xml:space="preserve"><value>기존 주석 스타일 변경</value></data>
+  <data name="Retry" xml:space="preserve"><value>다시 시도</value></data>
+  <data name="RetryDraft" xml:space="preserve"><value>초안이 저장되지 않았습니다. 재시도</value></data>
+  <data name="Review" xml:space="preserve"><value>개인정보 검토</value></data>
+  <data name="ReviewHint" xml:space="preserve"><value>민감한 정보의 위치가 바뀌었을 수 있습니다. 돋보기와 오버레이를 포함해 전체 이미지를 확인하세요.</value></data>
+  <data name="ReviewRequired" xml:space="preserve"><value>검토 필요</value></data>
+  <data name="Rotation" xml:space="preserve"><value>회전</value></data>
+  <data name="Save" xml:space="preserve"><value>저장</value></data>
+  <data name="SaveFailed" xml:space="preserve"><value>최근 편집 내용을 저장할 수 없습니다. 공간을 확보하고 다시 시도하거나 저장하지 않은 변경 사항을 버리세요.</value></data>
+  <data name="SaveFiles" xml:space="preserve"><value>파일에 저장</value></data>
+  <data name="SavePhotos" xml:space="preserve"><value>사진에 저장</value></data>
+  <data name="SaveStyle" xml:space="preserve"><value>스타일 저장</value></data>
+  <data name="Saved" xml:space="preserve"><value>저장됨</value></data>
+  <data name="Scale" xml:space="preserve"><value>배율</value></data>
+  <data name="Scan" xml:space="preserve"><value>텍스트 찾기 및 가리기</value></data>
+  <data name="Search" xml:space="preserve"><value>검색</value></data>
+  <data name="Selected" xml:space="preserve"><value>{0}, 선택됨</value></data>
+  <data name="Serif" xml:space="preserve"><value>세리프</value></data>
+  <data name="Shadow" xml:space="preserve"><value>그림자</value></data>
+  <data name="ShadowOpacity" xml:space="preserve"><value>그림자 불투명도</value></data>
+  <data name="ShaftWidth" xml:space="preserve"><value>화살대 너비</value></data>
+  <data name="Shape" xml:space="preserve"><value>도형</value></data>
+  <data name="ShapeKind_Checkmark" xml:space="preserve"><value>확인 표시</value></data>
+  <data name="ShapeKind_Diamond" xml:space="preserve"><value>마름모</value></data>
+  <data name="ShapeKind_Ellipse" xml:space="preserve"><value>타원</value></data>
+  <data name="ShapeKind_Heart" xml:space="preserve"><value>하트</value></data>
+  <data name="ShapeKind_Polygon" xml:space="preserve"><value>다각형</value></data>
+  <data name="ShapeKind_Rectangle" xml:space="preserve"><value>사각형</value></data>
+  <data name="ShapeKind_Star" xml:space="preserve"><value>별</value></data>
+  <data name="ShapeKind_Triangle" xml:space="preserve"><value>삼각형</value></data>
+  <data name="ShapeKind_XMark" xml:space="preserve"><value>X 표시</value></data>
+  <data name="Share" xml:space="preserve"><value>공유</value></data>
+  <data name="ShowInspector" xml:space="preserve"><value>속성 창 표시</value></data>
+  <data name="Sides" xml:space="preserve"><value>변 수</value></data>
+  <data name="Snap" xml:space="preserve"><value>각도 및 비율 맞추기</value></data>
+  <data name="SnapRotation" xml:space="preserve"><value>15° 단위로 회전</value></data>
+  <data name="SoftWarning" xml:space="preserve"><value>‘가리기’에는 흐리게, 픽셀화, 단색 스타일이 있습니다. 흐리게 처리하거나 픽셀화해도 아래의 글자를 읽을 수 있으므로 비밀번호, 키 등 기밀 정보에는 ‘단색’을 사용하세요.</value></data>
+  <data name="SpotlightShape_Ellipse" xml:space="preserve"><value>타원</value></data>
+  <data name="SpotlightShape_Rectangle" xml:space="preserve"><value>사각형</value></data>
+  <data name="Start" xml:space="preserve"><value>시작</value></data>
+  <data name="Strength" xml:space="preserve"><value>강도</value></data>
+  <data name="Strikethrough" xml:space="preserve"><value>취소선</value></data>
+  <data name="StrokeAlignment_Center" xml:space="preserve"><value>가운데</value></data>
+  <data name="StrokeAlignment_Inside" xml:space="preserve"><value>안쪽</value></data>
+  <data name="StrokeAlignment_Outside" xml:space="preserve"><value>바깥쪽</value></data>
+  <data name="StrokeCap_Butt" xml:space="preserve"><value>평평하게</value></data>
+  <data name="StrokeCap_Round" xml:space="preserve"><value>둥글게</value></data>
+  <data name="StrokeCap_Square" xml:space="preserve"><value>정사각형</value></data>
+  <data name="StrokeGradient_Berry" xml:space="preserve"><value>베리</value></data>
+  <data name="StrokeGradient_Lagoon" xml:space="preserve"><value>라군</value></data>
+  <data name="StrokeGradient_Sunrise" xml:space="preserve"><value>일출</value></data>
+  <data name="StrokeJoin_Bevel" xml:space="preserve"><value>모따기</value></data>
+  <data name="StrokeJoin_Miter" xml:space="preserve"><value>뾰족하게</value></data>
+  <data name="StrokeJoin_Round" xml:space="preserve"><value>둥글게</value></data>
+  <data name="StrokeWidth" xml:space="preserve"><value>선 두께</value></data>
+  <data name="Style" xml:space="preserve"><value>스타일</value></data>
+  <data name="Styles" xml:space="preserve"><value>스타일</value></data>
+  <data name="System" xml:space="preserve"><value>시스템</value></data>
+  <data name="TailWidth" xml:space="preserve"><value>꼬리 너비</value></data>
+  <data name="TextBoxPreset_Custom" xml:space="preserve"><value>사용자 지정</value></data>
+  <data name="TextBoxPreset_Dark" xml:space="preserve"><value>어두운 색</value></data>
+  <data name="TextBoxPreset_Light" xml:space="preserve"><value>밝게</value></data>
+  <data name="TextBoxPreset_Outline" xml:space="preserve"><value>윤곽선</value></data>
+  <data name="TextBoxPreset_Plain" xml:space="preserve"><value>기본</value></data>
+  <data name="TextBoxPreset_Solid" xml:space="preserve"><value>단색</value></data>
+  <data name="TextTooLarge" xml:space="preserve"><value>텍스트가 말풍선에 다 들어가지 않습니다. 본문 너비를 늘리거나 텍스트 길이, 글꼴 크기 또는 여백을 줄이세요.</value></data>
+  <data name="Tip" xml:space="preserve"><value>끝점</value></data>
+  <data name="TooLarge" xml:space="preserve"><value>작은 이미지를 사용하거나 레이어를 제거하거나 내보내기 배율을 줄이세요. 한도는 이미지당 128 MiB, 총 32 MP입니다.</value></data>
+  <data name="Tools" xml:space="preserve"><value>도구</value></data>
+  <data name="Unapprove" xml:space="preserve"><value>승인 취소</value></data>
+  <data name="Unavailable" xml:space="preserve"><value>이 기기에서는 사용할 수 없습니다. 다른 옵션을 선택하세요.</value></data>
+  <data name="Underline" xml:space="preserve"><value>밑줄</value></data>
+  <data name="Undo" xml:space="preserve"><value>실행 취소</value></data>
+  <data name="UnreadableDraft" xml:space="preserve"><value>초안이 손상되었거나 더 최신 앱이 필요합니다.</value></data>
+  <data name="UpdateStyle" xml:space="preserve"><value>현재 설정 사용</value></data>
+  <data name="Vertical" xml:space="preserve"><value>세로</value></data>
+  <data name="WebFont" xml:space="preserve"><value>웹 글꼴에 없는 문자가 있습니다. 모바일 앱에서 텍스트를 편집하세요.</value></data>
+  <data name="WebHint" xml:space="preserve"><value>업로드되는 내용은 없습니다. 이 탭을 닫기 전에 편집한 이미지를 다운로드하세요.</value></data>
+  <data name="Welcome" xml:space="preserve"><value>사진 또는 스크린샷 편집</value></data>
+  <data name="Width" xml:space="preserve"><value>너비</value></data>
+  <data name="YourImage" xml:space="preserve"><value>내 이미지</value></data>
+  <data name="Zoom" xml:space="preserve"><value>확대/축소</value></data>
+  <data name="ZoomHint" xml:space="preserve"><value>화면 맞춤과 실제 크기 전환</value></data>
+</root>

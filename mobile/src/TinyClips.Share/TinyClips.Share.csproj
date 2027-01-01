@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-ios</TargetFramework>
+    <IsAppExtension>true</IsAppExtension>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>TinyClips.Mobile</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
+    <ApplicationId>com.refractored.tinyclips.share</ApplicationId>
+    <ApplicationTitle>Tiny Clips</ApplicationTitle>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <CodesignEntitlements>../TinyClips.Mobile/Platforms/iOS/Entitlements.plist</CodesignEntitlements>
+    <CodesignProvision Condition="'$(MobileShareProfile)' != ''">$(MobileShareProfile)</CodesignProvision>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../TinyClips.Mobile/Inbox.cs" Link="Inbox.cs" />
+    <EmbeddedResource Include="../TinyClips.Mobile/Resources/Strings/Editor*.resx" LinkBase="Resources/Strings" />
+    <BundleResource Include="../TinyClips.Mobile/Platforms/iOS/Resources/PrivacyInfo.xcprivacy" Link="Resources/PrivacyInfo.xcprivacy" />
+  </ItemGroup>
+</Project>

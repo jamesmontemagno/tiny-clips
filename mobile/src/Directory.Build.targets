@@ -1,0 +1,6 @@
+<Project>
+  <!-- The iOS SDK sets SdkIsSimulator after evaluating the app and extension projects. -->
+  <PropertyGroup Condition="'$(TargetPlatformIdentifier)' == 'ios' and '$(SdkIsSimulator)' == 'true'">
+    <CodesignRequireProvisioningProfile>false</CodesignRequireProvisioningProfile>
+  </PropertyGroup>
+</Project>

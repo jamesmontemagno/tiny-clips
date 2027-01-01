@@ -5,6 +5,8 @@ on:
     paths:
       - 'mac/TinyClips/**'
       - 'windows/src/**'
+      - 'mobile/src/**'
+      - 'mobile/web/**'
       - 'shared/localization/**'
       - 'scripts/*localization.py'
       - '.github/workflows/localization.yml'

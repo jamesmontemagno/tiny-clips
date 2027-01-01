@@ -30,8 +30,6 @@ internal sealed class Annotation : ScreenshotAnnotation
     public RedactionStyle RedactPreviewStyle { get; set; }
 }
 
-internal sealed record BackgroundPreset(string Id, string Label, ExportBackgroundStyle Style, Color Primary, Color? Secondary);
-
 internal readonly record struct AnnotationText(string Text, string FontFamily, double FontSize, Color Color,
     bool Bold, bool Italic, bool Underline, bool Strikethrough, TextBoxStyle Style, CalloutShape? Shape,
     double PointerWidth, bool HasExplicitPointerWidth)
