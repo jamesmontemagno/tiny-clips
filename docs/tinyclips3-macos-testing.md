@@ -83,6 +83,7 @@ Folder** with both a shared save folder and separate folders. **Precision Tools*
 ## Replace a screenshot
 
 1. Open two screenshots. In the first, add an arrow, a numbered step, a mask over a **dummy** field and a magnifier. Choose **More → Replace Image → Capture Replacement**. Try Region, Screen, Window only and Window area, including on a second display with a different scale. Cancel once during selection and once in the preview. Only the first editor should hide and regain focus; neither edit, Recent nor the clipboard should change.
+   With another app frontmost, also start a region or window capture from a global shortcut and make the first selection on the second display. The initial press and drag should draw a region, and the first click on a highlighted window should select it. Verify that Escape still cancels and that Tab and Return still select a window without the mouse.
 2. Choose a file showing the same UI at a different size with the field moved. With the keyboard and VoiceOver, switch placement, bring an outside mark into frame and apply. Undo and redo once. Verify the image and editable marks switch together. Copy, Save and Save As, including their shortcuts, must be unavailable until you confirm review.
 3. Move the mask onto the new field and inspect the magnifier. Confirm review, move the arrow and save to a new file. Moving the mask again should block export. After another review, save again and reopen the flattened copy in Preview. Check the field and magnifier, and that neither input changed.
 
