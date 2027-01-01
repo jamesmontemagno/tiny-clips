@@ -139,6 +139,8 @@
   <data name="Matte" xml:space="preserve"><value>Color de fondo</value></data>
   <data name="Mono" xml:space="preserve"><value>Monoespaciada</value></data>
   <data name="More" xml:space="preserve"><value>Más</value></data>
+  <data name="MoreSettings" xml:space="preserve"><value>Más ajustes</value></data>
+  <data name="MoveLayerHint" xml:space="preserve"><value>Arrastra la capa o su tirador. Usa Posición para moverla con precisión.</value></data>
   <data name="MoveDown" xml:space="preserve"><value>Mover abajo</value></data>
   <data name="MoveLeft" xml:space="preserve"><value>Mover a la izquierda</value></data>
   <data name="MoveRight" xml:space="preserve"><value>Mover a la derecha</value></data>
@@ -272,6 +274,7 @@
   <data name="ShowInspector" xml:space="preserve"><value>Mostrar inspector</value></data>
   <data name="Sides" xml:space="preserve"><value>Lados</value></data>
   <data name="Snap" xml:space="preserve"><value>Ajustar ángulos y proporciones</value></data>
+  <data name="SnapRotation" xml:space="preserve"><value>Girar en pasos de 15°</value></data>
   <data name="SoftWarning" xml:space="preserve"><value>Ocultar datos permite desenfocar, pixelar o cubrir con un color liso. Usa Color liso para contraseñas, claves y otros datos secretos: con el desenfoque y el pixelado aún podría leerse el texto subyacente.</value></data>
   <data name="SpotlightShape_Ellipse" xml:space="preserve"><value>Elipse</value></data>
   <data name="SpotlightShape_Rectangle" xml:space="preserve"><value>Rectángulo</value></data>

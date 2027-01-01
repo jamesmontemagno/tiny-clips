@@ -139,6 +139,8 @@
   <data name="Matte" xml:space="preserve"><value>Colore di sfondo</value></data>
   <data name="Mono" xml:space="preserve"><value>Monospazio</value></data>
   <data name="More" xml:space="preserve"><value>Altro</value></data>
+  <data name="MoreSettings" xml:space="preserve"><value>Altre opzioni</value></data>
+  <data name="MoveLayerHint" xml:space="preserve"><value>Trascina il livello o la maniglia di spostamento. Usa Posizione per spostarlo con precisione.</value></data>
   <data name="MoveDown" xml:space="preserve"><value>Sposta in basso</value></data>
   <data name="MoveLeft" xml:space="preserve"><value>Sposta a sinistra</value></data>
   <data name="MoveRight" xml:space="preserve"><value>Sposta a destra</value></data>
@@ -272,6 +274,7 @@
   <data name="ShowInspector" xml:space="preserve"><value>Mostra pannello</value></data>
   <data name="Sides" xml:space="preserve"><value>Lati</value></data>
   <data name="Snap" xml:space="preserve"><value>Aggancia angoli e proporzioni</value></data>
+  <data name="SnapRotation" xml:space="preserve"><value>Ruota a scatti di 15°</value></data>
   <data name="SoftWarning" xml:space="preserve"><value>Lo strumento Oscura permette di sfocare, applicare l’effetto pixel o coprire con una tinta unita. Usa Tinta unita per password, chiavi e altri dati segreti: con la sfocatura o l’effetto pixel il testo sottostante può restare leggibile.</value></data>
   <data name="SpotlightShape_Ellipse" xml:space="preserve"><value>Ellisse</value></data>
   <data name="SpotlightShape_Rectangle" xml:space="preserve"><value>Rettangolo</value></data>

@@ -139,6 +139,8 @@
   <data name="Matte" xml:space="preserve"><value>Hintergrundfarbe</value></data>
   <data name="Mono" xml:space="preserve"><value>Nichtproportional</value></data>
   <data name="More" xml:space="preserve"><value>Mehr</value></data>
+  <data name="MoreSettings" xml:space="preserve"><value>Weitere Optionen</value></data>
+  <data name="MoveLayerHint" xml:space="preserve"><value>Ziehe die Ebene oder ihren Griff. Unter „Position“ kannst du sie genau platzieren.</value></data>
   <data name="MoveDown" xml:space="preserve"><value>Nach unten verschieben</value></data>
   <data name="MoveLeft" xml:space="preserve"><value>Nach links verschieben</value></data>
   <data name="MoveRight" xml:space="preserve"><value>Nach rechts verschieben</value></data>
@@ -272,6 +274,7 @@
   <data name="ShowInspector" xml:space="preserve"><value>Inspektor einblenden</value></data>
   <data name="Sides" xml:space="preserve"><value>Seiten</value></data>
   <data name="Snap" xml:space="preserve"><value>Winkel und Proportionen einrasten</value></data>
+  <data name="SnapRotation" xml:space="preserve"><value>In 15°-Schritten drehen</value></data>
   <data name="SoftWarning" xml:space="preserve"><value>Mit „Schwärzen“ kannst du Text weichzeichnen, verpixeln oder einfarbig abdecken. Verwende für Passwörter, Schlüssel und andere Geheimnisse „Einfarbig“: Nach dem Weichzeichnen oder Verpixeln kann der Text darunter noch lesbar sein.</value></data>
   <data name="SpotlightShape_Ellipse" xml:space="preserve"><value>Ellipse</value></data>
   <data name="SpotlightShape_Rectangle" xml:space="preserve"><value>Rechteck</value></data>

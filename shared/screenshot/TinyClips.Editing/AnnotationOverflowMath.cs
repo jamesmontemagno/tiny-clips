@@ -99,6 +99,7 @@ public static class AnnotationOverflowMath
             }
             case EditTool.Rectangle:
             case EditTool.Ellipse:
+            case EditTool.Shape when ann.Shape is ShapeKind.Rectangle or ShapeKind.Ellipse:
                 return Rotated(Grow(Rect(ann.Bounds), Math.Max(0, ann.Thickness)), ann.IsRotated ? ann.Rotation : 0);
             case EditTool.Shape:
             {

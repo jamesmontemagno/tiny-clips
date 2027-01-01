@@ -114,6 +114,35 @@ public class PhotoSceneTests
     }
 
     [Fact]
+    public void ShapesStartEvenSidedAndCanStretchWithoutChangingOtherTools()
+    {
+        var scene = PhotoScene.Open(Source(SKColors.White));
+        var shape = PhotoTools.Template(scene, EditTool.Shape, ShapeKind.Ellipse);
+        var center = scene.Image.Center;
+        var tap = PhotoTools.Place(scene, shape, center, center);
+        Assert.Equal(tap.Bounds.Width, tap.Bounds.Height);
+        Assert.Equal(center, ScreenshotCropFrame.VisualBounds(tap).Center);
+        var end = new PointD(100, 80);
+        Assert.Equal(new Rect(100, 40, 60, 60), PhotoTools.Place(scene, shape, center, end).Bounds);
+        var free = new Rect(100, 80, 60, 20);
+        Assert.Equal(free, PhotoTools.Place(scene, shape, center, end, snap: true, lockShape: false).Bounds);
+        Assert.Equal(free, PhotoTools.Place(scene, PhotoTools.Template(scene, EditTool.Redact), center, end).Bounds);
+    }
+
+    [Fact]
+    public void RelockingAStretchedShapeKeepsItsExactRatioAndOppositeCorner()
+    {
+        var bounds = new RectD(40, 60, 33.6, 21.2);
+        var resized = ScreenshotImageGeometry.Resize(bounds, 20, false, false, new(113, 122), bounds.Width, bounds.Height, true);
+        Assert.True(resized.Width > bounds.Width);
+        Assert.Equal(bounds.Width / bounds.Height, resized.Width / resized.Height, 10);
+        var before = RotatableAnnotationGeometry.Corners(bounds, 20)[0];
+        var after = RotatableAnnotationGeometry.Corners(resized, 20)[0];
+        Assert.Equal(before.X, after.X, 10);
+        Assert.Equal(before.Y, after.Y, 10);
+    }
+
+    [Fact]
     public void DuplicatingAStepAdvancesTheNumberWithoutJumpingAboveOtherLayers()
     {
         var scene = PhotoScene.Open(Source(SKColors.White));

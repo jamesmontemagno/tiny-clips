@@ -13,6 +13,8 @@ internal sealed class PhotoCanvas : SKCanvasView
     {
         public List<Vector2> Trail { get; } = [PhotoTools.Vector(Start)];
         public PointD End { get; set; } = Start;
+        public int Dx => (int)Math.Round(End.X - Start.X);
+        public int Dy => (int)Math.Round(End.Y - Start.Y);
     }
 
     private readonly PhotoRenderer renderer = new();
@@ -42,6 +44,9 @@ internal sealed class PhotoCanvas : SKCanvasView
     public bool ReadOnly { get; set; }
     public bool Snap { get; set; }
     public bool LockAspect { get; set; } = true;
+    public bool LockShape { get; set; } = true;
+    public bool Adjusting => MovePreview != null;
+    public event Action<int, int>? MovePreview;
     public bool Cropping => Tool == EditTool.Crop;
     public EditTool Tool { get; private set; }
     public AnnotationSnapshot? Template { get; set; }
@@ -70,17 +75,33 @@ internal sealed class PhotoCanvas : SKCanvasView
 
     public void Show(PhotoScene next, EditTool tool, Guid? selected = null)
     {
-        CancelGesture();
         var reset = next.Crop != scene.Crop || next.Source != scene.Source || Cropping != (tool == EditTool.Crop);
+        var layer = next.Layers.FirstOrDefault(l => l.Id == selected);
+        // A queued style preview can arrive just after the first touch. Keep that move in progress.
+        if (!reset && Adjusting && drag is { Grip: Grip.Move } move && layer != null && layer.Id == move.Layer.Id)
+            drag = move with { Layer = layer };
+        else CancelGesture();
         if (tool == EditTool.Crop && !Cropping) ProposedCrop = next.Crop;
         Tool = tool;
         scene = Cropping ? PhotoScene.Open(next.Source) with { Layers = [.. next.Layers.Where(l => l.Mark.Tool == EditTool.Redact)] } : next;
-        Selected = scene.Layers.FirstOrDefault(l => l.Id == selected);
+        Selected = Cropping ? null : layer;
         layout = scene.Layout();
         if (reset) Fit();
-        else if (focus.HasValue && Selected is { } layer)
-            Focus(ScreenshotCropFrame.VisualBounds(layer.Mark));
         Refresh();
+    }
+
+    private SKPoint CenteredPan(PointD point) => new(
+        (float)((scene.Visible.X - point.X + layout.FrameSize.Width / 2 - layout.ImageBounds.X) * ViewScale),
+        (float)((scene.Visible.Y - point.Y + layout.FrameSize.Height / 2 - layout.ImageBounds.Y) * ViewScale));
+
+    public void RevealSelection()
+    {
+        if (IsFit || Selected == null) return;
+        var bounds = ScreenshotCropFrame.VisualBounds(Selected.Mark);
+        var target = CenteredPan(bounds.Center);
+        if (Math.Abs(pan.X - target.X) >= (AvailableWidth + bounds.Width * ViewScale) / 2) pan.X = target.X;
+        if (Math.Abs(pan.Y - target.Y) >= (AvailableHeight + bounds.Height * ViewScale) / 2) pan.Y = target.Y;
+        UpdateViewport();
     }
 
     public void Refresh()
@@ -109,8 +130,7 @@ internal sealed class PhotoCanvas : SKCanvasView
         {
             var scale = Math.Min(AvailableWidth * .74 / Math.Max(1, area.Width), AvailableHeight * .66 / Math.Max(1, area.Height));
             zoom = Math.Clamp(scale / FitScale, 1, 8);
-            pan = new((float)((scene.Visible.X - area.Center.X + layout.FrameSize.Width / 2 - layout.ImageBounds.X) * ViewScale),
-                (float)((scene.Visible.Y - area.Center.Y + layout.FrameSize.Height / 2 - layout.ImageBounds.Y) * ViewScale));
+            pan = CenteredPan(area.Center);
         }
         Zoomed?.Invoke();
         Refresh();
@@ -150,6 +170,7 @@ internal sealed class PhotoCanvas : SKCanvasView
             }
             if (Cropping) DrawCrop(canvas);
             else if (Highlight is { } highlight) Outline(canvas, [.. Corners(highlight, 0)], true);
+            else if (Adjusting && active is not null && drag == null) DrawMoveHandle(canvas, active.Mark);
             else if (!ReadOnly && active is not null && !(active.Mark.Tool == EditTool.Pen && drag?.Grip == Grip.Draw))
                 DrawSelection(canvas, active.Mark);
         }
@@ -188,6 +209,37 @@ internal sealed class PhotoCanvas : SKCanvasView
         pen.Color = accent;
         pen.StrokeWidth = strong ? 3 : 1.2f;
         canvas.DrawPath(rect, pen);
+    }
+
+    private const float MoveRadius = 24;
+
+    private SKPoint MoveHandle(AnnotationSnapshot mark)
+    {
+        var b = ToView(ScreenshotCropFrame.VisualBounds(mark));
+        var right = Math.Max(MoveRadius, (float)Width - MoveRadius);
+        var bottom = Math.Max(MoveRadius, (float)Height - MoveRadius);
+        var (x, y) = b.Bottom + MoveRadius <= bottom ? (b.MidX, b.Bottom + MoveRadius)
+            : b.Top >= 2 * MoveRadius ? (b.MidX, b.Top - MoveRadius)
+            : (b.Right + MoveRadius <= right ? b.Right + MoveRadius : b.Left - MoveRadius, b.MidY);
+        return new(Math.Clamp(x, MoveRadius, right), Math.Clamp(y, MoveRadius, bottom));
+    }
+
+    private void DrawMoveHandle(SKCanvas canvas, AnnotationSnapshot mark)
+    {
+        using var restore = new SKAutoCanvasRestore(canvas);
+        canvas.Translate(MoveHandle(mark));
+        using var pen = new SKPaint { IsAntialias = true, Color = SKColors.White, StrokeWidth = 2, StrokeCap = SKStrokeCap.Round };
+        canvas.DrawCircle(0, 0, 16, pen);
+        pen.Color = accent;
+        canvas.DrawCircle(0, 0, 14, pen);
+        pen.Color = SKColors.White;
+        for (int i = 0; i < 4; i++)
+        {
+            canvas.DrawLine(0, 0, 9, 0, pen);
+            canvas.DrawLine(6, -3, 9, 0, pen);
+            canvas.DrawLine(6, 3, 9, 0, pen);
+            canvas.RotateDegrees(90);
+        }
     }
 
     private void DrawSelection(SKCanvas canvas, AnnotationSnapshot mark)
@@ -264,6 +316,10 @@ internal sealed class PhotoCanvas : SKCanvasView
         switch (e.ActionType)
         {
             case SKTouchAction.Pressed:
+#if ANDROID
+                if (Adjusting && Handler?.PlatformView is Android.Views.View view)
+                    view.Parent?.RequestDisallowInterceptTouchEvent(true);
+#endif
                 pointers[e.Id] = p;
                 if (pointers.Count > 1)
                 {
@@ -311,7 +367,21 @@ internal sealed class PhotoCanvas : SKCanvasView
     private void Begin(SKPoint p)
     {
         var point = ToImage(p);
-        if (ReadOnly) { panning = true; return; }
+        if (ReadOnly)
+        {
+            if (Adjusting && Selected is { } layer)
+            {
+                var body = PhotoTools.Mutable(layer.Mark);
+                if (SKPoint.Distance(p, MoveHandle(layer.Mark)) <= MoveRadius ||
+                    ScreenshotAnnotationHitTest.FindBody(EditTool.Select, [body], body, point) != null)
+                {
+                    drag = new(point, Grip.Move, layer);
+                    return;
+                }
+            }
+            panning = !Adjusting || !IsFit;
+            return;
+        }
         if (Cropping)
         {
             cropDrag = (CropLayout.HitTest(point, ProposedCrop), point, ProposedCrop);
@@ -321,7 +391,8 @@ internal sealed class PhotoCanvas : SKCanvasView
         {
             var handle = Handles(selected.Mark).MinBy(h => Distance(h.Point, point));
             var distance = Distance(handle.Point, point);
-            if (distance * ViewScale < 21 && (distance * ViewScale < 8 || distance < Distance(point, selected.Mark.Bounds.Center)))
+            if (distance * ViewScale < 21 && (distance < Distance(point, selected.Mark.Bounds.Center)
+                || distance * ViewScale < 8 && selected.Mark.Tool != EditTool.Shape))
             {
                 drag = new(point, handle.Grip, selected);
                 return;
@@ -361,11 +432,11 @@ internal sealed class PhotoCanvas : SKCanvasView
         if (d.Grip == Grip.Draw)
         {
             if (Distance(d.Start, end) * ViewScale < 3) end = d.Start;
-            return layer with { Mark = PhotoTools.Place(scene, mark, d.Start, end, d.Trail, Snap) };
+            return layer with { Mark = PhotoTools.Place(scene, mark, d.Start, end, d.Trail, Snap, LockShape) };
         }
         if (d.Start == end) return layer;
-        var dx = (int)Math.Round(end.X - d.Start.X);
-        var dy = (int)Math.Round(end.Y - d.Start.Y);
+        var dx = d.Dx;
+        var dy = d.Dy;
         PointD First() => PhotoTools.Point(mark.Points[0]);
         PointD Last() => PhotoTools.Point(mark.Points[^1]);
         switch (d.Grip)
@@ -381,12 +452,17 @@ internal sealed class PhotoCanvas : SKCanvasView
             case Grip.Bend: mark = mark with { Arrow = mark.Arrow with { Bend = ArrowGeometry.Bend(First(), Last(), end) } }; break;
             case Grip.Tip: mark = mark with { Points = [PhotoTools.Vector(Rotate(end, b.Center, -mark.Rotation))] }; break;
             default:
-                var locked = mark.Tool is EditTool.Emoji or EditTool.Magnify or EditTool.Pointer or EditTool.Counter or EditTool.Text
-                    || (layer.Image != null && LockAspect) || Snap;
+                var locked = mark.Tool switch
+                {
+                    EditTool.Shape => LockShape,
+                    EditTool.Image => LockAspect,
+                    EditTool.Emoji or EditTool.Magnify or EditTool.Pointer or EditTool.Counter or EditTool.Text => true,
+                    _ => Snap,
+                };
                 var anchor = Corners(b, mark.Rotation)[d.Grip - Grip.TopLeft];
                 var rect = ScreenshotImageGeometry.Resize(b, mark.Rotation, d.Grip is Grip.TopLeft or Grip.BottomLeft,
                     d.Grip is Grip.TopLeft or Grip.TopRight, new(anchor.X + dx, anchor.Y + dy),
-                    layer.Image?.Width ?? Math.Max(1, (int)b.Width), layer.Image?.Height ?? Math.Max(1, (int)b.Height), locked);
+                    layer.Image?.Width ?? Math.Max(1, b.Width), layer.Image?.Height ?? Math.Max(1, b.Height), locked);
                 if (mark.Tool == EditTool.Redact) rect = PhotoTools.Clip(rect, scene.Image);
                 try { mark = PhotoTools.Resize(mark, rect); }
                 catch (TextFitException) { return layer; } // Stop the grip at the minimum text width.
@@ -399,10 +475,19 @@ internal sealed class PhotoCanvas : SKCanvasView
     {
         Update(p);
         if (cropDrag is not null) { cropDrag = null; CropResized?.Invoke(); return; }
-        if (drag is not { } d) { Picked?.Invoke(null); return; }
+        if (drag is not { } d)
+        {
+            if (!ReadOnly) Picked?.Invoke(null);
+            return;
+        }
         drag = null;
         try
         {
+            if (ReadOnly)
+            {
+                if (d.Dx != 0 || d.Dy != 0) MovePreview?.Invoke(d.Dx, d.Dy);
+                return;
+            }
             var layer = Preview(d);
             if (layer == d.Layer && d.Grip != Grip.Draw) Picked?.Invoke(layer);
             else Edited?.Invoke(layer);

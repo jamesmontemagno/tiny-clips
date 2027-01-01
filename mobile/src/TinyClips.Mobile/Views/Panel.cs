@@ -80,6 +80,21 @@ internal sealed partial class Panel : Grid
 
     public void Preview(PhotoCanvas canvas)
     {
+#if IOS
+        canvas.HandlerChanged += (_, _) =>
+        {
+            if (canvas.Adjusting && canvas.Handler?.PlatformView is UIKit.UIView view)
+            {
+                // Skia observes touches without claiming a pan. Keep the sheet from stealing vertical drags.
+                view.AddGestureRecognizer(new UIKit.UIPanGestureRecognizer
+                {
+                    CancelsTouchesInView = false,
+                    ShouldRecognizeSimultaneously = (pan, other) => pan.View == other.View,
+                    ShouldBeRequiredToFailBy = (pan, other) => other is UIKit.UIPanGestureRecognizer && pan.View != other.View,
+                });
+            }
+        };
+#endif
         canvas.HeightRequest = 160;
         canvas.Insets = new Thickness(16, 8);
         this.Add(canvas, 0, 1);
@@ -165,30 +180,34 @@ internal sealed partial class Panel : Grid
 
     public void Note(string message) => Fields.Add(Caption(message, 15, muted: true));
 
-    public void Toggle(string key, bool value, Action<bool> change)
+    public void Toggle(string key, bool value, Action<bool> change) => Fields.Add(ToggleRow(key, value, change));
+
+    public static View ToggleRow(string key, bool value, Action<bool> change)
     {
-        var toggle = new Switch { IsToggled = value };
-#if ANDROID
+        var toggle = new Switch { IsToggled = value, VerticalOptions = LayoutOptions.Center };
+#if ANDROID || BROWSER
         toggle.SetAppThemeColor(Switch.OnColorProperty, Blue, Sky);
         toggle.SetAppThemeColor(Switch.OffColorProperty, MutedInk, MutedChalk);
         toggle.SetAppThemeColor(Switch.ThumbColorProperty, Colors.White, Ink);
 #endif
         toggle.Toggled += (_, e) => change(e.Value);
-        Field(key, toggle);
+        return Field(key, toggle);
     }
 
-    private Grid Field(string key, View input)
+    private static Grid Field(string key, View input)
     {
         var row = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], MinimumHeightRequest = 48 };
         row.Add(Caption(L(key)));
         row.Add(input, 1, 0);
         SemanticProperties.SetDescription(input, L(key));
         input.AutomationId = key;
-        Fields.Add(row);
         return row;
     }
 
-    public void Choice<T>(string key, IReadOnlyList<T> items, T value, Func<T, string> name, Action<T> change)
+    public void Choice<T>(string key, IReadOnlyList<T> items, T value, Func<T, string> name, Action<T> change) =>
+        Fields.Add(ChoiceRow(key, items, value, name, change));
+
+    public static View ChoiceRow<T>(string key, IReadOnlyList<T> items, T value, Func<T, string> name, Action<T> change)
     {
         var picker = new Picker { MinimumHeightRequest = 48, ItemsSource = items.Select(name).ToArray(),
             SelectedIndex = items.ToList().IndexOf(value), HorizontalTextAlignment = TextAlignment.End };
@@ -196,6 +215,7 @@ internal sealed partial class Panel : Grid
         picker.SelectedIndexChanged += (_, _) => { if (picker.SelectedIndex >= 0) change(items[picker.SelectedIndex]); };
         var row = Field(key, picker);
         row.ColumnDefinitions[1].Width = new GridLength(1.2, GridUnitType.Star);
+        return row;
     }
 
     public void Options<T>(string key, T value, Action<T> change) where T : struct, Enum =>
@@ -232,6 +252,7 @@ internal sealed partial class Panel : Grid
         readout.Padding = new Thickness(4, 0);
         readout.MinimumWidthRequest = 54;
         var row = Field(key, readout);
+        Fields.Add(row);
         SemanticProperties.SetDescription(readout, L(key) + ", " + readout.Text);
         if (!slider || min >= max) return;
         bar = new Slider { Maximum = max, Minimum = min, Value = value, MinimumHeightRequest = 48 };

@@ -139,6 +139,8 @@
   <data name="Matte" xml:space="preserve"><value>Background color</value></data>
   <data name="Mono" xml:space="preserve"><value>Monospace</value></data>
   <data name="More" xml:space="preserve"><value>More</value></data>
+  <data name="MoreSettings" xml:space="preserve"><value>More settings</value></data>
+  <data name="MoveLayerHint" xml:space="preserve"><value>Drag the layer or its move handle. For precise moves, use Position.</value></data>
   <data name="MoveDown" xml:space="preserve"><value>Move down</value></data>
   <data name="MoveLeft" xml:space="preserve"><value>Move left</value></data>
   <data name="MoveRight" xml:space="preserve"><value>Move right</value></data>
@@ -272,6 +274,7 @@
   <data name="ShowInspector" xml:space="preserve"><value>Show inspector</value></data>
   <data name="Sides" xml:space="preserve"><value>Sides</value></data>
   <data name="Snap" xml:space="preserve"><value>Snap angles and proportions</value></data>
+  <data name="SnapRotation" xml:space="preserve"><value>Rotate in 15° steps</value></data>
   <data name="SoftWarning" xml:space="preserve"><value>Redact offers blur, pixelate, and solid styles. Use solid for passwords, keys, and other secrets: blur and pixelation can leave the underlying text readable.</value></data>
   <data name="SpotlightShape_Ellipse" xml:space="preserve"><value>Ellipse</value></data>
   <data name="SpotlightShape_Rectangle" xml:space="preserve"><value>Rectangle</value></data>

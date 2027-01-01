@@ -86,14 +86,15 @@ public static class PhotoTools
     }
 
     public static AnnotationSnapshot Place(PhotoScene scene, AnnotationSnapshot mark, PointD start, PointD end,
-        IReadOnlyList<Vector2>? trail = null, bool snap = false)
+        IReadOnlyList<Vector2>? trail = null, bool snap = false, bool lockShape = true)
     {
         var area = scene.Image;
         var tools = scene.Style.Tools;
         var side = Math.Min(area.Width, area.Height);
         var tap = start == end;
-        if (snap && !tap && mark.Tool is EditTool.Shape or EditTool.Spotlight) end = ShapeGeometry.EvenSidedCorner(start, end);
-        var bounds = tap ? Centered(end, side * .4, side * .24) : Box(start, end);
+        var evenShape = mark.Tool == EditTool.Shape && lockShape;
+        if (!tap && (evenShape || mark.Tool == EditTool.Spotlight && snap)) end = ShapeGeometry.EvenSidedCorner(start, end);
+        var bounds = tap ? Centered(end, side * .4, side * (evenShape ? .4 : .24)) : Box(start, end);
         var length = Math.Max(1, Math.Max(bounds.Width, bounds.Height));
         RectD Square(double initial) => Centered(bounds.Center, tap ? initial : length, tap ? initial : length);
         switch (mark.Tool)
@@ -107,7 +108,7 @@ public static class PhotoTools
             case EditTool.Counter: bounds = Square(side * .09 * tools.Counter.Scale); break;
             case EditTool.Magnify: bounds = Square(side * tools.LensSize / 100); break;
             case EditTool.Emoji: bounds = Square(side * .17); break;
-            case EditTool.Pointer: bounds = PointerGeometry.Place(start, tools.Pointer.Style, tap ? tools.PointerSize : length); break;
+            case EditTool.Pointer: bounds = PointerGeometry.Place(start, (mark.Pointer ?? tools.Pointer).Style, tap ? tools.PointerSize : length); break;
             case EditTool.Text:
             case EditTool.Callout:
                 return PhotoText.Place(mark, bounds.Center, scene.Visible);

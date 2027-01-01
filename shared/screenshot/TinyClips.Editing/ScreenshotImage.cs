@@ -31,7 +31,7 @@ public static class ScreenshotImageGeometry
     }
 
     public static Rect Resize(RectD original, double rotation, bool left, bool top, PointD pointer,
-        int width, int height, bool lockAspect)
+        double width, double height, bool lockAspect)
     {
         var opposite = new PointD(left ? original.Right : original.Left, top ? original.Bottom : original.Top);
         var anchor = RotatableAnnotationGeometry.Rotate(opposite, original.Center, rotation);
@@ -43,7 +43,7 @@ public static class ScreenshotImageGeometry
         if (lockAspect)
         {
             // Project onto the source diagonal, not the possibly stretched drag-start rectangle.
-            var scale = (w * width + h * height) / ((double)width * width + (double)height * height);
+            var scale = (w * width + h * height) / (width * width + height * height);
             scale = Math.Max(scale, 1.0 / Math.Min(width, height));
             w = width * scale;
             h = height * scale;

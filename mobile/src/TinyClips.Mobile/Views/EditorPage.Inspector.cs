@@ -2,30 +2,73 @@ namespace TinyClips.Mobile;
 
 internal sealed partial class EditorPage
 {
-    private (EditTool Tool, InkColor Color)? pendingInk;
+    private AnnotationSnapshot? pendingMark;
 
     private static AnnotationSnapshot WithInk(AnnotationSnapshot mark, InkColor color) =>
         mark.Tool is EditTool.Text or EditTool.Callout
             ? mark with { Color = color, TextBoxStyle = mark.TextBoxStyle.WithExplicitForeground() }
             : mark with { Color = color, Gradient = null, StrokeGradient = null };
 
-    private void QuickInks(VerticalStackLayout fields, AnnotationSnapshot mark)
+    private void QuickSettings(VerticalStackLayout fields, AnnotationSnapshot mark)
     {
-        if (mark.Tool is not (EditTool.Arrow or EditTool.Line or EditTool.Pen or EditTool.Shape or
-            EditTool.Text or EditTool.Callout or EditTool.Counter)) return;
-        var choices = SwatchGrid.Inks(color => Run(() =>
+        void Change(AnnotationSnapshot next) => Run(() =>
         {
-            if (Selected is { } layer) Put(layer with { Mark = WithInk(layer.Mark, color) }, true);
+            if (Selected is { } layer)
+            {
+                if (next.FontSize != mark.FontSize)
+                {
+                    try { next = PhotoText.Edit(mark, next, Scene); }
+                    catch (TextFitException) { Present(Tool, layer.Id); throw; }
+                }
+                Put(layer with { Mark = next }, true);
+            }
             else
             {
-                // Don't create a draft or an undo step until a mark is actually drawn.
-                pendingInk = (mark.Tool, color);
+                // A tool choice isn't a draft or an undo step until the user draws.
+                pendingMark = next;
                 Present(mark.Tool);
             }
             return Task.CompletedTask;
-        }));
-        if (mark.StrokeGradient == null && mark.Gradient == null) choices.SelectInk(mark.Color);
-        fields.Add(choices);
+        });
+        void Presets(string key, double value, double[] steps, string suffix, Action<double> change) =>
+            fields.Add(Panel.ChoiceRow(key, steps.Append(value).Distinct().Order().ToArray(), value, n => $"{n:0.##}{suffix}", change));
+        void Options<T>(string key, T value, Action<T> change) where T : struct, Enum =>
+            fields.Add(Panel.ChoiceRow(key, Enum.GetValues<T>(), value, Name, change));
+
+        if (mark.Tool is EditTool.Arrow or EditTool.Line or EditTool.Pen or EditTool.Shape or EditTool.Text or EditTool.Callout or EditTool.Counter)
+        {
+            var choices = SwatchGrid.Inks(color => Change(WithInk(mark, color)));
+            if (mark.StrokeGradient == null && mark.Gradient == null) choices.SelectInk(mark.Color);
+            fields.Add(choices);
+        }
+        switch (mark.Tool)
+        {
+            case EditTool.Arrow or EditTool.Line or EditTool.Pen or EditTool.Shape:
+                Presets("StrokeWidth", mark.Thickness, [1, 2, 4, 8, 12, 16, 24, 32, 40], " px", n => Change(mark with { Thickness = n }));
+                if (mark.Tool == EditTool.Shape)
+                    fields.Add(Panel.ToggleRow("LockAspect", canvas.LockShape, b => canvas.LockShape = b));
+                break;
+            case EditTool.Text or EditTool.Callout:
+                Presets("FontSize", mark.FontSize, [12, 16, 24, 32, 48, 64, 96, 144, 192], " px", n => Change(mark with { FontSize = n }));
+                break;
+            case EditTool.Magnify:
+                Presets("Zoom", mark.Lens.Zoom, [1, 1.5, 2, 3, 4, 5], "\u00d7", n => Change(mark with { Lens = mark.Lens with { Zoom = n } }));
+                break;
+            case EditTool.Spotlight:
+                Options("Shape", mark.Spotlight.Shape, s => Change(mark with { Spotlight = mark.Spotlight with { Shape = s } }));
+                break;
+            case EditTool.Pointer:
+                var pointer = mark.Pointer ?? PointerAppearance.Default;
+                Options("Style", pointer.Style, s => Change(mark with { Pointer = pointer with { Style = s } }));
+                break;
+            case EditTool.Redact:
+                Options("Style", mark.RedactStyle, s => Change(mark with { RedactStyle = s }));
+                fields.Add(Caption(L("SoftWarning"), 15, muted: true));
+                break;
+            case EditTool.Image:
+                fields.Add(Panel.ToggleRow("LockAspect", canvas.LockAspect, b => canvas.LockAspect = b));
+                break;
+        }
     }
 
     private async Task EditLabel(EditTool tool)
@@ -38,7 +81,7 @@ internal sealed partial class EditorPage
     {
         var layer = Selected;
         if (layer == null && canvas.Template is { } template)
-            layer = Layer.Create(PhotoTools.Place(Scene, template, Scene.Image.Center, Scene.Image.Center));
+            layer = CenteredLayer(template);
         if (layer != null) await Inspect(layer, false);
     }
 
@@ -54,7 +97,8 @@ internal sealed partial class EditorPage
         var warning = Caption(L("TextTooLarge"), 15, muted: true);
         warning.IsVisible = false;
         var queued = false;
-        var lockAspect = canvas.LockAspect;
+        var revealed = false;
+        var lockAspect = mark.Tool == EditTool.Shape ? canvas.LockShape : canvas.LockAspect;
         var snap = canvas.Snap;
         bool Materialize(out Layer final)
         {
@@ -88,8 +132,12 @@ internal sealed partial class EditorPage
             if (panel.Result.IsCompleted) return;
             var ok = Materialize(out var final);
             panel.AllowApply(ok);
-            preview.Show(ok ? Scene.Put(final) : Scene, EditTool.Select);
-            if (ok && (preview != canvas || !canvas.IsFit)) preview.Focus(ScreenshotCropFrame.VisualBounds(final.Mark));
+            preview.Show(ok ? Scene.Put(final) : Scene, EditTool.Select, ok ? layer.Id : null);
+            if (ok && !revealed)
+            {
+                preview.RevealSelection();
+                revealed = true;
+            }
         }
         void Change(AnnotationSnapshot next, bool rebuild = false)
         {
@@ -134,6 +182,7 @@ internal sealed partial class EditorPage
             if (mark.Tool == EditTool.Shape)
             {
                 panel.Options("Shape", mark.Shape, s => Change(mark with { Shape = s }, true));
+                panel.Toggle("LockAspect", lockAspect, b => lockAspect = b);
                 if (mark.Shape == ShapeKind.Star)
                 {
                     panel.Number("Points", mark.ShapeOptions.StarPoints, 4, 12, n => Change(mark with { ShapeOptions = mark.ShapeOptions with { StarPoints = (int)n } }));
@@ -302,26 +351,49 @@ internal sealed partial class EditorPage
                     panel.Toggle("IncludeBackground", light.IncludeBackground, b => Tint(light with { IncludeBackground = b }));
                     break;
             }
-            if (addingLabel) return;
+            if (!addingLabel) Position();
+        }
+        void Position()
+        {
             panel.Form.NextColumn();
+            panel.Fields.Clear();
             panel.Heading("Position");
-            panel.Toggle("Snap", snap, b => snap = b);
+            panel.Toggle(mark.Tool is EditTool.Shape or EditTool.Image ? "SnapRotation" : "Snap", snap, b => snap = b);
             PositionFields(panel, () => mark, m => Change(m, true), () => lockAspect, layer.Image);
         }
-        Build();
-        Render();
-        var accepted = await ShowInspector(panel, true);
-        if (preview != canvas) preview.Release();
-        Present(originalTool, originalSelection);
-        if (!accepted || !Materialize(out var result)) return;
-        canvas.LockAspect = lockAspect;
+        void Move(int dx, int dy)
+        {
+            if (panel.Result.IsCompleted || !Materialize(out var current)) return;
+            // Anchor subsequent text reflow to the measured body and tip, not the initial center.
+            mark = measured = ScreenshotCropFrame.Translate(current.Mark, dx, dy);
+            if (addingLabel) { addingLabel = false; Build(); }
+            else Position();
+            Render();
+        }
+        preview.MovePreview += Move;
+        SemanticProperties.SetHint(preview, L("MoveLayerHint"));
+        try
+        {
+            Build();
+            Render();
+            if (!await ShowInspector(panel, true)) return;
+        }
+        finally
+        {
+            preview.MovePreview -= Move;
+            preview.ClearValue(SemanticProperties.HintProperty);
+            if (preview != canvas) preview.Release();
+            Present(originalTool, originalSelection);
+        }
+        if (!Materialize(out var result)) return;
         canvas.Snap = snap;
+        if (mark.Tool == EditTool.Image) canvas.LockAspect = lockAspect;
         if (mark.Tool == EditTool.Callout) callout = mark.CalloutShape;
-        if (mark.Tool == EditTool.Shape) shape = mark.Shape;
+        if (mark.Tool == EditTool.Shape) { shape = mark.Shape; canvas.LockShape = lockAspect; }
         Put(result, true);
     }
 
-    private void PositionFields(Panel panel, Func<AnnotationSnapshot> current, Action<AnnotationSnapshot> change, Func<bool> lockImage, PhotoAsset? image)
+    private void PositionFields(Panel panel, Func<AnnotationSnapshot> current, Action<AnnotationSnapshot> change, Func<bool> lockAspect, PhotoAsset? image)
     {
         var b = current().Bounds;
         var tool = current().Tool;
@@ -340,7 +412,8 @@ internal sealed partial class EditorPage
         {
             void Size(bool width, double n)
             {
-                var ratio = image != null && lockImage() ? (double)image.Width / image.Height :
+                var ratio = image != null && lockAspect() ? (double)image.Width / image.Height :
+                    tool == EditTool.Shape && lockAspect() ? b.Width / b.Height :
                     tool is EditTool.Emoji or EditTool.Pointer or EditTool.Counter or EditTool.Magnify ? 1 : 0;
                 var box = width ? b with { Width = n, Height = ratio == 0 ? b.Height : n / ratio }
                     : b with { Height = n, Width = ratio == 0 ? b.Width : n * ratio };

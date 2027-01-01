@@ -139,6 +139,8 @@
   <data name="Matte" xml:space="preserve"><value>Cor de fundo</value></data>
   <data name="Mono" xml:space="preserve"><value>Monoespaçada</value></data>
   <data name="More" xml:space="preserve"><value>Mais</value></data>
+  <data name="MoreSettings" xml:space="preserve"><value>Mais ajustes</value></data>
+  <data name="MoveLayerHint" xml:space="preserve"><value>Arraste a camada ou a alça de movimento. Use Posição para movê-la com precisão.</value></data>
   <data name="MoveDown" xml:space="preserve"><value>Mover para baixo</value></data>
   <data name="MoveLeft" xml:space="preserve"><value>Mover para a esquerda</value></data>
   <data name="MoveRight" xml:space="preserve"><value>Mover para a direita</value></data>
@@ -272,6 +274,7 @@
   <data name="ShowInspector" xml:space="preserve"><value>Mostrar inspetor</value></data>
   <data name="Sides" xml:space="preserve"><value>Lados</value></data>
   <data name="Snap" xml:space="preserve"><value>Ajustar ângulos e proporções</value></data>
+  <data name="SnapRotation" xml:space="preserve"><value>Girar em incrementos de 15°</value></data>
   <data name="SoftWarning" xml:space="preserve"><value>A ferramenta Ocultar dados permite desfocar, pixelizar ou cobrir com uma cor sólida. Use Cor sólida para senhas, chaves e outros dados secretos: o texto por baixo pode continuar legível mesmo após o desfoque ou a pixelização.</value></data>
   <data name="SpotlightShape_Ellipse" xml:space="preserve"><value>Elipse</value></data>
   <data name="SpotlightShape_Rectangle" xml:space="preserve"><value>Retângulo</value></data>

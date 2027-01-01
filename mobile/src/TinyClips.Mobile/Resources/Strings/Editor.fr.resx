@@ -139,6 +139,8 @@
   <data name="Matte" xml:space="preserve"><value>Couleur de fond</value></data>
   <data name="Mono" xml:space="preserve"><value>Chasse fixe</value></data>
   <data name="More" xml:space="preserve"><value>Plus</value></data>
+  <data name="MoreSettings" xml:space="preserve"><value>Autres réglages</value></data>
+  <data name="MoveLayerHint" xml:space="preserve"><value>Faites glisser le calque ou sa poignée. Pour un déplacement précis, utilisez Position.</value></data>
   <data name="MoveDown" xml:space="preserve"><value>Déplacer vers le bas</value></data>
   <data name="MoveLeft" xml:space="preserve"><value>Déplacer vers la gauche</value></data>
   <data name="MoveRight" xml:space="preserve"><value>Déplacer vers la droite</value></data>
@@ -272,6 +274,7 @@
   <data name="ShowInspector" xml:space="preserve"><value>Afficher l’inspecteur</value></data>
   <data name="Sides" xml:space="preserve"><value>Côtés</value></data>
   <data name="Snap" xml:space="preserve"><value>Aligner angles et proportions</value></data>
+  <data name="SnapRotation" xml:space="preserve"><value>Rotation par pas de 15°</value></data>
   <data name="SoftWarning" xml:space="preserve"><value>L’outil Masquer permet de flouter, de pixelliser ou de recouvrir d’une couleur unie. Utilisez Uni pour les mots de passe, les clés et les autres données secrètes : le texte peut rester lisible sous le flou ou la pixellisation.</value></data>
   <data name="SpotlightShape_Ellipse" xml:space="preserve"><value>Ellipse</value></data>
   <data name="SpotlightShape_Rectangle" xml:space="preserve"><value>Rectangle</value></data>

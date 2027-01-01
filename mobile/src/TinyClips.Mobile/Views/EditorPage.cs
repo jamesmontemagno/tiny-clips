@@ -145,12 +145,13 @@ internal sealed partial class EditorPage : ContentPage
         double panelHeight = below ? wide ? Math.Min(Height * .38, 520) : Height * .6 : 0;
         root.ColumnDefinitions[1].Width = new GridLength(side.IsVisible && !below ? Math.Clamp(Width * .33, 320, 376) : 0);
         root.RowDefinitions[1].Height = new GridLength(panelHeight);
+        bool movedInspector = below != (Grid.GetRow(side) == 1);
         Grid.SetColumn(side, below ? 0 : 1);
         Grid.SetRow(side, below ? 1 : 0);
 
         int columns = wide && Height - panelHeight < (WideTools.Length + 1) * 49 + 90 ? 2 : 1;
         rebuild |= columns != railColumns;
-        if (!force && !rebuild) return;
+        if (!force && !rebuild && !movedInspector) return;
         inspector.IsVisible = wide;
         if (rebuild)
         {
@@ -158,7 +159,7 @@ internal sealed partial class EditorPage : ContentPage
             railColumns = columns;
             BuildToolbar();
         }
-        if (inline == null) side.Content = HasInspector ? BuildInspector() : null;
+        if (inline == null) side.Content = HasInspector ? BuildInspector(below) : null;
         bar.IsVisible = inline == null && !canvas.Cropping;
         if (toolbar != null) toolbar.IsVisible = bar.IsVisible;
         ContextBar();
@@ -216,9 +217,9 @@ internal sealed partial class EditorPage : ContentPage
         canvas.Show(Scene, tool, selected);
         canvas.Template = tool is EditTool.Select or EditTool.Crop or EditTool.Image or EditTool.Text or EditTool.Callout or EditTool.Emoji
             ? null : PhotoTools.Template(Scene, tool, shape, callout);
-        if (pendingInk is { } ink && ink.Tool == tool && canvas.Template is { } template && Selected == null)
-            canvas.Template = WithInk(template, ink.Color);
-        else pendingInk = null;
+        if (pendingMark is { } pending && pending.Tool == tool && canvas.Template?.Shape == pending.Shape && Selected == null)
+            canvas.Template = pending;
+        else pendingMark = null;
         undo.IsEnabled = session.CanUndo;
         redo.IsEnabled = session.CanRedo;
         SelectTool();
@@ -237,7 +238,7 @@ internal sealed partial class EditorPage : ContentPage
     private void Put(Layer layer, bool remember)
     {
         var next = Scene.Put(layer);
-        if (pendingInk?.Tool == layer.Mark.Tool && next.Layers.Length > Scene.Layers.Length) remember = true;
+        if (pendingMark?.Tool == layer.Mark.Tool && next.Layers.Length > Scene.Layers.Length) remember = true;
         if (remember && next != Scene)
         {
             next = Remember(next, layer.Mark);
@@ -261,6 +262,7 @@ internal sealed partial class EditorPage : ContentPage
         if (busy || canvas.Cropping || !(forward ? session.CanRedo : session.CanUndo)) return;
         var selected = Selected?.Id;
         if (forward) session.Redo(); else session.Undo();
+        pendingMark = null;
         Changed();
         Present(Tool, selected);
     }
@@ -280,7 +282,7 @@ internal sealed partial class EditorPage : ContentPage
         int left = rail && !canvas.Cropping ? 40 + railColumns * 48 : 18;
         if (inline != null || HasInspector)
         {
-            canvas.Insets = inline != null ? new Thickness(20, 16) : new Thickness(left, 74, 18, 24);
+            canvas.Insets = inline != null && !canvas.Adjusting ? new Thickness(20, 16) : new Thickness(left, 74, 18, 24);
             return;
         }
         if (zoom.Parent is Layout parent) parent.Remove(zoom);
@@ -332,10 +334,12 @@ internal sealed partial class EditorPage : ContentPage
         else items.Add(Icon("Add", () => Run(AddCentered)));
     }
 
+    private Layer CenteredLayer(AnnotationSnapshot mark) =>
+        Layer.Create(PhotoTools.Place(Scene, mark, Scene.Image.Center, Scene.Image.Center, lockShape: canvas.LockShape));
+
     private Task AddCentered()
     {
-        if (canvas.Template is { } mark)
-            Put(Layer.Create(PhotoTools.Place(Scene, mark, Scene.Image.Center, Scene.Image.Center)), false);
+        if (canvas.Template is { } mark) Put(CenteredLayer(mark), false);
         return Task.CompletedTask;
     }
 
@@ -346,7 +350,7 @@ internal sealed partial class EditorPage : ContentPage
         Adapt(force: true);
     }
 
-    private ScrollView BuildInspector()
+    private ScrollView BuildInspector(bool twoColumns)
     {
         var form = new InspectorFields { Padding = 16 };
         var fields = form.Current;
@@ -362,30 +366,38 @@ internal sealed partial class EditorPage : ContentPage
         fields.Add(header);
         if (mark != null)
         {
+            QuickSettings(fields, mark);
             var row = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 8 };
-            row.Add(ActionButton(L("Adjust"), () => Run(EditMark), true));
+            var adjust = ActionButton(L("MoreSettings"), () => Run(EditMark), true);
+            adjust.AutomationId = "Adjust";
+            row.Add(adjust);
             var actions = new HorizontalStackLayout();
             AddMarkActions(actions);
             row.Add(actions, 1, 0);
             fields.Add(row);
-            QuickInks(fields, mark);
         }
-        var background = ActionButton(Name(EditTool.Background), () => Run(BackgroundSettings));
-        background.FontSize = 18;
-        background.Padding = 0;
-        background.HorizontalOptions = LayoutOptions.Start;
-        fields.Add(background);
-        fields.Add(BackgroundChoices(new PhotoBackgroundEdit(Scene), kind => Run(() => BackgroundSettings(kind))));
+        void Backgrounds()
+        {
+            var background = ActionButton(Name(EditTool.Background), () => Run(BackgroundSettings));
+            background.FontSize = 18;
+            background.Padding = 0;
+            background.HorizontalOptions = LayoutOptions.Start;
+            fields.Add(background);
+            fields.Add(BackgroundChoices(new PhotoBackgroundEdit(Scene), kind => Run(() => BackgroundSettings(kind))));
+        }
+        bool backgroundFirst = mark == null || twoColumns;
+        if (backgroundFirst) Backgrounds();
         form.NextColumn();
         fields = form.Current;
+        var layers = Caption(L("Layers"), 18, true);
+        layers.Margin = new Thickness(0, twoColumns ? 0 : 10, 0, 2);
+        fields.Add(layers);
+        AddLayerRows(fields, PickLayer);
+        if (!backgroundFirst) Backgrounds();
 #if !BROWSER
         fields.Add(Panel.Item("Scan", L("Scan"), () => Run(Recognize)));
         fields.Add(Panel.Item("Styles", L("Styles"), () => Run(Styles)));
 #endif
-        var layers = Caption(L("Layers"), 18, true);
-        layers.Margin = new Thickness(0, 16, 0, 2);
-        fields.Add(layers);
-        AddLayerRows(fields, PickLayer);
         return new ScrollView { Content = form };
     }
 
@@ -403,8 +415,7 @@ internal sealed partial class EditorPage : ContentPage
     private void PickLayer(Layer layer)
     {
         Present(EditTool.Select, layer.Id);
-        canvas.Focus(ScreenshotCropFrame.VisualBounds(layer.Mark));
-        RefreshZoom();
+        canvas.RevealSelection();
     }
 
     private async Task ShowLayers()
@@ -504,9 +515,12 @@ internal sealed partial class EditorPage : ContentPage
         if (tool == EditTool.Shape)
         {
             var panel = new Panel(this, Name(tool));
+            var locked = canvas.LockShape;
+            if (!HasInspector) panel.Toggle("LockAspect", locked, b => locked = b);
             foreach (var kind in Enum.GetValues<ShapeKind>())
                 panel.Fields.Add(ActionButton(Name(kind), () => { shape = kind; panel.End(true); }));
             if (!await ShowInspector(panel, true)) return;
+            canvas.LockShape = locked;
         }
         Present(tool);
     }

@@ -139,6 +139,8 @@
   <data name="Matte" xml:space="preserve"><value>背景色</value></data>
   <data name="Mono" xml:space="preserve"><value>等幅</value></data>
   <data name="More" xml:space="preserve"><value>その他</value></data>
+  <data name="MoreSettings" xml:space="preserve"><value>詳細設定</value></data>
+  <data name="MoveLayerHint" xml:space="preserve"><value>レイヤーまたは移動ハンドルをドラッグします。細かく調整するには「位置」を使います。</value></data>
   <data name="MoveDown" xml:space="preserve"><value>下に移動</value></data>
   <data name="MoveLeft" xml:space="preserve"><value>左に移動</value></data>
   <data name="MoveRight" xml:space="preserve"><value>右に移動</value></data>
@@ -272,6 +274,7 @@
   <data name="ShowInspector" xml:space="preserve"><value>インスペクタを表示</value></data>
   <data name="Sides" xml:space="preserve"><value>辺の数</value></data>
   <data name="Snap" xml:space="preserve"><value>角度と比率をスナップ</value></data>
+  <data name="SnapRotation" xml:space="preserve"><value>15°刻みで回転</value></data>
   <data name="SoftWarning" xml:space="preserve"><value>「墨消し」では、ぼかし、モザイク、単色を選べます。ぼかしやモザイクでは下の文字が読めることがあるため、パスワードやキーなどの機密情報には「単色」を使ってください。</value></data>
   <data name="SpotlightShape_Ellipse" xml:space="preserve"><value>楕円</value></data>
   <data name="SpotlightShape_Rectangle" xml:space="preserve"><value>長方形</value></data>
