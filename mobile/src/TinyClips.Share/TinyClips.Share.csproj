@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
-    <ApplicationId>com.refractored.tinyclips.mobile.share</ApplicationId>
+    <ApplicationId>com.refractored.tinyclips.share</ApplicationId>
     <ApplicationTitle>Tiny Clips</ApplicationTitle>
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>

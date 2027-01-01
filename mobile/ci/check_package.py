@@ -31,6 +31,11 @@ def check_android(bundle, bundletool):
     app = manifest.find('application')
     require(app is not None and app.get(ns + 'debuggable', 'false') == 'false'
             and app.get(ns + 'allowBackup') == 'false', 'Expected a non-debuggable application with backups disabled.')
+    authority = f'{bundle_id}.images'
+    providers = [p for p in app.findall('provider') if p.get(ns + 'authorities') == authority]
+    require(len(providers) == 1 and providers[0].get(ns + 'exported') == 'false'
+            and providers[0].get(ns + 'grantUriPermissions') == 'true',
+            f'Expected a private {authority} provider with per-URI grants.')
     forbidden = {'INTERNET', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE', 'MANAGE_EXTERNAL_STORAGE',
                  'READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO'}
     for item in manifest:
@@ -46,6 +51,12 @@ def check_android(bundle, bundletool):
                 require(f'base/lib/{abi}/{lib}' in files, f'Missing {lib} for {abi}.')
 
 
+def check_inbox(entitlements, identifier):
+    require(f'group.{bundle_id}' in entitlements.get('com.apple.security.application-groups', [])
+            and entitlements.get('com.apple.developer.default-data-protection') == 'NSFileProtectionComplete',
+            f'{identifier}: expected group.{bundle_id} and Complete Data Protection.')
+
+
 def check_signature(bundle, identifier, uuid):
     profile = plistlib.loads(subprocess.check_output(['security', 'cms', '-D', '-i', bundle / 'embedded.mobileprovision']))
     signed = plistlib.loads(subprocess.check_output(['codesign', '-d', '--entitlements', '-', '--xml', bundle]))
@@ -56,10 +67,8 @@ def check_signature(bundle, identifier, uuid):
     require(app_id.endswith('.' + identifier) and app_id == profile['Entitlements']['application-identifier']
             and team in profile['TeamIdentifier'], f'{identifier}: unexpected signing identity.')
     for entitlements in (signed, profile['Entitlements']):
-        require(not entitlements.get('get-task-allow')
-                and f'group.{bundle_id}' in entitlements.get('com.apple.security.application-groups', [])
-                and entitlements.get('com.apple.developer.default-data-protection') == 'NSFileProtectionComplete',
-                f'{identifier}: check distribution, App Group and Complete Data Protection entitlements.')
+        require(not entitlements.get('get-task-allow'), f'{identifier}: debugging must be disabled.')
+        check_inbox(entitlements, identifier)
     return team
 
 
@@ -76,6 +85,11 @@ def check_ios(app, store):
                 and (bundle / 'PrivacyInfo.xcprivacy').is_file(), f'{identifier}: wrong platform or missing privacy manifest.')
         if bundle == share:
             require(info['NSExtension']['NSExtensionPointIdentifier'] == 'com.apple.share-services', 'Wrong extension type.')
+        if not store:
+            # Simulator entitlements live in the executable, not the ad hoc signature.
+            data = subprocess.check_output(['xcrun', 'segedit', bundle / info['CFBundleExecutable'],
+                                            '-extract', '__TEXT', '__entitlements', '/dev/stdout'])
+            check_inbox(plistlib.loads(data), identifier)
     if store:
         subprocess.run(['codesign', '--verify', '--deep', '--strict', app], check=True)
         team = check_signature(app, bundle_id, os.environ['MobileAppProfile'])

@@ -39,33 +39,39 @@ dotnet build mobile/src/TinyClips.Mobile -f net11.0-ios -p:RuntimeIdentifier=ios
 dotnet build mobile/src/TinyClips.Mobile -f net11.0-android -p:RuntimeIdentifier=android-arm64 -p:EmbedAssembliesIntoApk=true
 ```
 
-Use `-c Release` to test a trimmed build. On the iOS simulator also pass `-p:TrimMode=partial`; the simulator otherwise copies assemblies without trimming them. [Simulator builds](src/Directory.Build.targets) use ad hoc signing and keep the app and extension entitlements without requiring an Apple certificate or profile. For signed iOS devices, provision `com.refractored.tinyclips.mobile` **and** `com.refractored.tinyclips.mobile.share` for the same team, with `group.com.refractored.tinyclips.mobile` and the Data Protection capability in both profiles. The app embeds the [share extension](src/TinyClips.Share/). On Android, use the system Photo Picker on API 33+ or the document picker, and the camera app via a scoped content URI. There is no broad storage permission or `INTERNET` permission.
+Use `-c Release` to test a trimmed build. On the iOS simulator also pass `-p:TrimMode=partial`; the simulator otherwise copies assemblies without trimming them. [Simulator builds](src/Directory.Build.targets) use ad hoc signing and keep the app and extension entitlements without requiring an Apple certificate or profile.
+
+Both mobile apps use `com.refractored.tinyclips`. The embedded [iOS Share Extension](src/TinyClips.Share/) uses `com.refractored.tinyclips.share`. Both Apple targets need `group.com.refractored.tinyclips` for the incoming image inbox and Complete Data Protection. On Android, the system Photo Picker (API 33+) or document picker supplies the image. The camera and outbound shares use the private `com.refractored.tinyclips.images` provider with per-URI grants. There is no broad storage permission or `INTERNET` permission.
+
+If you installed an early preview with the `.mobile` suffix, this is a **separate installation**. Drafts, styles and pending shares do not migrate. Export any edits you need from the old app before removing it; a flattened export cannot restore editable layers.
 
 MAUI owns the controls. UIKit supplies SF Symbols, native menus and sheets, **Liquid Glass** on iOS/iPadOS 26+, and system material on earlier versions. The [floating controls](src/TinyClips.Mobile/Platforms/iOS/Glass.cs) live inside the material so their symbols and labels can follow the glass appearance as you pan over light and dark images. Android uses **Material 3**, native sheets and menus, and a Shiny color picker. SkiaSharp and HarfBuzz draw the artwork, selection handles, thumbnails, review and output. The app and extension follow the [system UI language](../docs/localization.md); font availability and OCR languages vary by device.
 
 ## Store builds and beta delivery
 
-The [Mobile editor workflow](../.github/workflows/mobile.yml) checks relevant PRs and pushes to `main` and `develop` without signing secrets. It tests the photo engine, checks image sizes and formats in the [store kit](store/README.md), builds a trimmed iOS simulator app with its extension, validates the unsigned Android App Bundle (including permissions) and publishes Shiny to a temporary directory **without deploying it**. CI sets `MobileTarget` to restore just one native platform per runner. Keep the workload set in the workflow in sync with the SDK, Xcode and Android toolchain.
+The [Mobile editor workflow](../.github/workflows/mobile.yml) checks relevant PRs and pushes to `main` and `develop` without signing secrets. It tests the photo engine and checks image sizes and formats in the [store kit](store/README.md). The [package checks](ci/check_package.py) verify the App Group and Complete Data Protection in both trimmed iOS simulator binaries, plus the private image provider and permissions in the unsigned Android App Bundle. Shiny publishes to a temporary directory **without deploying it**. CI sets `MobileTarget` to restore just one native platform per runner. Keep the workload set in the workflow in sync with the SDK, Xcode and Android toolchain.
 
 ### One-time setup
 
-In GitHub **Settings → Environments**, create `mobile-ios` and `mobile-android`. Restrict each to the **main branch only** (no tags) and require a trusted reviewer before adding secrets. Workflow conditions do not configure those protections. Put each platform's credentials in its own environment as **secrets**, not repository variables. Use the following names; the signing inputs match Meissner. Do not copy another app's profiles or upload key.
+In GitHub **Settings → Environments**, restrict `mobile-ios` and `mobile-android` to the **main branch only** (no tags), require reviewer approval and disable admin bypass. These rules live in GitHub, not in the workflow. Each release job waits for its own approval; the owner can approve their own dispatch.
+
+Use **Actions secrets**, never plain variables. Repository secrets resolve in these jobs, but are also available to other eligible workflows **without** environment approval. Prefer environment secrets of the same names; they take precedence. To restrict an existing credential, re-enter it in the matching environment, check other consumers and remove the repository copy. `gh secret list` and `gh secret list --env mobile-ios` (or `mobile-android`) show names, not values or validity.
 
 | Environment | Secret | Value |
 | --- | --- | --- |
-| `mobile-ios` | `APPSTORE_CERTIFICATE_P12` | Base64 of the Apple Distribution certificate and private key exported as a `.p12` |
-| | `APPSTORE_CERTIFICATE_P12_PASSWORD` | Password for the `.p12` |
-| | `APPSTORE_CODESIGN_KEY` | Exact distribution identity name in the certificate |
-| | `APPSTORE_ISSUER_ID` | App Store Connect team API issuer ID |
-| | `APPSTORE_KEY_ID` | ID of the team API key |
-| | `APPSTORE_PRIVATE_KEY` | Contents of the `.p8` in PKCS#8 PEM form, including header and footer; **not** base64-wrapped |
-| `mobile-android` | `ANDROID_KEYSTORE` | Base64 of the Android upload keystore (`.jks` or PKCS#12) |
-| | `ANDROID_KEYSTORE_PASSWORD` | Password for **both** the keystore and the key |
-| | `ANDROID_KEY_ALIAS` | Upload key alias, not a debug key |
+| `mobile-ios` | `APPLE_IOS_APPSTORE_CERTIFICATE_P12` | Base64 of a `.p12` with one valid distribution certificate and its private key |
+| | `APPLE_IOS_APPSTORE_CERTIFICATE_PASSWORD` | Password for the `.p12` |
+| | `APPLE_REFRACTORED_ISSUER_ID` | App Store Connect team API issuer ID |
+| | `APPLE_REFRACTORED_KEY_ID` | ID of the team API key |
+| | `APPLE_REFRACTORED_P8_KEY` | Contents of the `.p8` in PKCS#8 PEM form, including header and footer; **not** base64-wrapped |
+| `mobile-android` | `ANDROID_PLAYSTORE_KEYSTORE` | Base64 of the Android upload keystore (`.jks` or PKCS#12) |
+| | `ANDROID_PLAYSTORE_KEYSTORE_PASSWORD` | Keystore password |
+| | `ANDROID_PLAYSTORE_KEY_ALIAS` | Upload key alias, not a debug key |
+| | `ANDROID_PLAYSTORE_KEY_PASSWORD` | Private key password; set it even if identical to the keystore password |
 | | `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | **Only for Play upload**: service account key as raw JSON |
 
-- **Apple:** Register the two explicit IDs and shared App Group listed above. Enable **Complete** Data Protection for both. Generate one active `IOS_APP_STORE` profile per ID for the same distribution certificate. The API key needs access to read profiles and, for TestFlight, upload builds (App Manager). Signing downloads both profiles, selects their UUIDs separately and checks the embedded profiles, signed entitlements, team and versions. Create the app record and fill in TestFlight **Test Information** (primary locale, beta description and feedback email) before upload. Answer export-compliance questions in App Store Connect.
-- **Google:** Create the Play Console app for `com.refractored.tinyclips.mobile`, enable Play App Signing and keep a backup of your upload key. For a new listing, run a sign-only build and upload the first `.aab` to internal testing **manually**. Complete the required setup and tester list in Play Console. Enable the Google Play Android Developer API and grant the service account access to release to testing tracks for this app only, not production.
+- **Apple:** The [Mac App Store app](../docs/app-store-variant-setup.md) already uses `com.refractored.tinyclips`. [Add iOS to that app record](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-platforms/) on the same team instead of creating another listing. Register `com.refractored.tinyclips.share`, assign the shared App Group and enable Complete Data Protection for both IDs. Check existing Mac profiles after changing capabilities. Generate one active `IOS_APP_STORE` profile per ID for the same certificate. The API key needs access to read profiles and, for TestFlight, upload builds. CI selects the imported distribution identity by fingerprint and downloads **both** iOS profiles by bundle ID. It does not read `APPLE_IOS_APPSTORE_PROFILE` or use a macOS profile. It verifies the packaged IDs, profile UUIDs, team, entitlements and versions. Fill in TestFlight **Test Information** (primary locale, beta description and feedback email) before upload. Answer export-compliance questions in App Store Connect.
+- **Google:** Create the Play Console app for `com.refractored.tinyclips`, enable Play App Signing and back up the upload key. For a new listing, run a sign-only build and upload the first `.aab` to internal testing **manually**. Complete the required setup and tester list in Play Console. Enable the Google Play Android Developer API and grant the service account access to release to testing tracks for this app only, not production.
 
 ### Run a release
 

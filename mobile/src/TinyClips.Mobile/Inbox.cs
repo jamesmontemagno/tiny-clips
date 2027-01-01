@@ -16,7 +16,7 @@ internal static class Inbox
     }
 
     public static string Folder => Protect(Path.Combine(Foundation.NSFileManager.DefaultManager
-        .GetContainerUrl("group.com.refractored.tinyclips.mobile")?.Path
+        .GetContainerUrl("group.com.refractored.tinyclips")?.Path
         ?? throw new IOException("App Group unavailable."), "Incoming"));
 #else
     public static string Folder => Media.PrivateFolder("Incoming");
