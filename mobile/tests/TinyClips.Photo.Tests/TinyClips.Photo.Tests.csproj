@@ -15,6 +15,7 @@
     <Using Include="TinyClips.Core.Editing.PointD" Alias="Point" />
     <Using Include="TinyClips.Core.Editing.SizeD" Alias="Size" />
     <Using Include="TinyClips.Core.Editing.InkColor" Alias="Color" />
+    <Compile Include="../../src/TinyClips.Mobile/Inbox.cs" LinkBase="Shared" />
     <Compile Include="../../../windows/tests/TinyClips.Core.Tests/ScreenshotFixtureTests.cs" LinkBase="Shared" />
     <Compile Include="../../../windows/tests/TinyClips.Core.Tests/SensitiveTextDetectorTests.cs" LinkBase="Shared" />
     <Compile Include="../../../windows/tests/TinyClips.Core.Tests/AnnotationEditHistoryTests.cs" LinkBase="Shared" />

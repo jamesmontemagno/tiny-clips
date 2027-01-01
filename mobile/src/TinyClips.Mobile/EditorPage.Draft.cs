@@ -15,6 +15,20 @@ internal sealed partial class EditorPage
         styleId = saved == 0 ? Guid.Empty : null;
     }
 
+    internal void NotifyQueued()
+    {
+        var message = L("SharedWaiting");
+        var notice = Round(Caption(message), padding: 12);
+        notice.InputTransparent = true;
+        notice.Margin = new Thickness(16, 72, 16, 0);
+        notice.HorizontalOptions = LayoutOptions.Center;
+        notice.VerticalOptions = LayoutOptions.Start;
+        notice.MaximumWidthRequest = 380;
+        stage.Add(notice);
+        SemanticScreenReader.Default.Announce(message);
+        Dispatcher.DispatchDelayed(TimeSpan.FromSeconds(4), () => stage.Remove(notice));
+    }
+
     partial void Changed()
     {
         if (draft.HasValue && saving.IsCompleted) saving = SavePending();

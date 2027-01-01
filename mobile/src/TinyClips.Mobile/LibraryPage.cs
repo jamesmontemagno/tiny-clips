@@ -8,6 +8,8 @@ internal sealed class LibraryPage : ContentPage
     private bool busy;
     private bool reload = true;
     private bool initialized;
+    private bool active;
+    private bool Editing => Navigation.ModalStack.Count > 0 || (busy && !reload);
 
     public LibraryPage()
     {
@@ -20,6 +22,7 @@ internal sealed class LibraryPage : ContentPage
         root.Add(incoming);
         root.Add(body, 0, 1);
         Content = root;
+        Loaded += (_, _) => RefreshInbox();
     }
 
     protected override void OnAppearing()
@@ -36,12 +39,43 @@ internal sealed class LibraryPage : ContentPage
         finally { busy = false; RefreshInbox(); }
     }
 
-    public void RefreshInbox()
+    public void SetActive(bool value)
+    {
+        active = value;
+        if (active) RefreshInbox();
+    }
+
+    public async Task Receive(Action<Inbox, bool> store)
+    {
+        // A provider can finish long after the user has opened or closed another edit.
+        bool autoOpen = !Editing;
+        await Task.Run(() => store(Inbox.Current, autoOpen));
+        RefreshInbox();
+        if (!autoOpen) NotifyQueued();
+    }
+
+    private void NotifyQueued()
+    {
+        if (Navigation.ModalStack.FirstOrDefault() is EditorPage editor) editor.NotifyQueued();
+    }
+
+    private void RefreshInbox()
     {
         try
         {
-            var count = Inbox.Pending().Length;
-            incoming.IsVisible = count != 0;
+            if (!Editing && (!active || !IsLoaded || busy)) return;
+            var inbox = Inbox.Current;
+            var count = inbox.Pending().Length;
+            if (count != 0 && inbox.TakeArrival() is { } path)
+            {
+                if (!Editing)
+                {
+                    Run(() => OpenShared(path, quick: true), "ImportFailed");
+                    return;
+                }
+                NotifyQueued();
+            }
+            incoming.IsVisible = count != 0 && !busy;
             incoming.Text = $"{L("Incoming")} ({count})";
         }
         catch (Exception e) when (IsUserError(e))
@@ -174,7 +208,7 @@ internal sealed class LibraryPage : ContentPage
 
     private async Task OpenIncoming()
     {
-        if (Inbox.Pending().FirstOrDefault() is not { } path) return;
+        if (Inbox.Current.Pending().FirstOrDefault() is not { } path) return;
         var action = await Panel.Menu(this, L("Incoming"), L("DraftHint"), "New", "Quick", "Discard");
         if (action is null) return;
         if (action == "Discard")
@@ -182,10 +216,30 @@ internal sealed class LibraryPage : ContentPage
             if (await DisplayAlertAsync(L("Discard"), L("DiscardIncoming"), L("Discard"), L("Cancel"))) File.Delete(path);
             return;
         }
-        byte[] bytes;
-        using (var stream = File.OpenRead(path)) bytes = await PhotoAsset.ReadAsync(stream);
-        await Begin(await Media.Decode(bytes), action == "Quick");
-        File.Delete(path);
+        await OpenShared(path, action == "Quick");
+    }
+
+    private async Task OpenShared(string path, bool quick)
+    {
+        var opening = new VerticalStackLayout { Spacing = 12, Margin = 16, VerticalOptions = LayoutOptions.Center };
+        var message = Caption(L("OpeningImage"), muted: true);
+        message.HorizontalTextAlignment = TextAlignment.Center;
+        opening.Add(Progress());
+        opening.Add(message);
+        incoming.IsVisible = body.IsVisible = false;
+        root.Add(opening, 0, 1);
+        try
+        {
+            byte[] bytes;
+            using (var stream = File.OpenRead(path)) bytes = await PhotoAsset.ReadAsync(stream);
+            await Begin(await Media.Decode(bytes), quick);
+            File.Delete(path);
+        }
+        finally
+        {
+            root.Remove(opening);
+            body.IsVisible = true;
+        }
     }
 
     private Task Begin(PhotoAsset source, bool quick)

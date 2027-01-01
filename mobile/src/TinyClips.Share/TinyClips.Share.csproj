@@ -15,7 +15,13 @@
     <CodesignProvision Condition="'$(MobileShareProfile)' != ''">$(MobileShareProfile)</CodesignProvision>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../../shared/screenshot/TinyClips.Editing/TinyClips.Editing.csproj" ExcludeAssets="native" />
+    <TrimmableAssembly Include="TinyClips.Editing" />
+    <Compile Include="../TinyClips.Photo/PhotoAsset.Limits.cs" Link="PhotoAsset.Limits.cs" />
     <Compile Include="../TinyClips.Mobile/Inbox.cs" Link="Inbox.cs" />
+    <Compile Include="../TinyClips.Mobile/Platforms/iOS/Media.Delivery.cs" Link="Media.Delivery.cs" />
+    <Compile Include="../TinyClips.Mobile/Views/Symbols.cs" Link="Symbols.cs" />
+    <BundleResource Include="../TinyClips.Mobile/Platforms/iOS/Resources/**/InfoPlist.strings" Link="Resources/%(RecursiveDir)InfoPlist.strings" />
     <EmbeddedResource Include="../TinyClips.Mobile/Resources/Strings/Editor*.resx" LinkBase="Resources/Strings" />
     <BundleResource Include="../TinyClips.Mobile/Platforms/iOS/Resources/PrivacyInfo.xcprivacy" Link="Resources/PrivacyInfo.xcprivacy" />
   </ItemGroup>

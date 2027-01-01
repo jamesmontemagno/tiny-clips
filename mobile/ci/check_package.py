@@ -83,8 +83,27 @@ def check_ios(app, store):
                 == (identifier, version, build), f'{bundle.name}: unexpected bundle ID or version.')
         require(platform in info['CFBundleSupportedPlatforms'] and set(info['UIDeviceFamily']) == {1, 2}
                 and (bundle / 'PrivacyInfo.xcprivacy').is_file(), f'{identifier}: wrong platform or missing privacy manifest.')
-        if bundle == share:
-            require(info['NSExtension']['NSExtensionPointIdentifier'] == 'com.apple.share-services', 'Wrong extension type.')
+        add_only = 'NSPhotoLibraryAddUsageDescription'
+        require(info.get(add_only) and 'NSPhotoLibraryUsageDescription' not in info,
+                f'{identifier}: expected add-only Photos access.')
+        for language in info['CFBundleLocalizations']:
+            strings = plistlib.loads((bundle / f'{language}.lproj' / 'InfoPlist.strings').read_bytes())
+            require(strings.get(add_only) and (language != 'en' or strings[add_only] == info[add_only]),
+                    f'{identifier}: missing or inconsistent {language} Photos prompt.')
+        if bundle == app:
+            image_types = {'public.png', 'public.jpeg', 'org.webmproject.webp', 'public.heic', 'public.heif'}
+            documents = info.get('CFBundleDocumentTypes', [])
+            require(len(documents) == 1 and documents[0].get('CFBundleTypeRole') == 'Editor'
+                    and documents[0].get('LSHandlerRank') == 'Alternate'
+                    and set(documents[0].get('LSItemContentTypes', [])) == image_types
+                    and info.get('LSSupportsOpeningDocumentsInPlace'), 'Expected an alternate still-image editor.')
+        else:
+            extension = info['NSExtension']
+            require(extension['NSExtensionPointIdentifier'] == 'com.apple.share-services'
+                    and extension['NSExtensionAttributes']['NSExtensionActivationRule']
+                    == {'NSExtensionActivationSupportsImageWithMaxCount': 1}, 'Expected a one-image Share Extension.')
+            require(not any(p.name in ('SkiaSharp.dll', 'libSkiaSharp.framework', 'Microsoft.Maui.dll', 'TinyClips.Photo.dll')
+                            for p in share.rglob('*')), 'The Share Extension must not bundle the full editor.')
         if not store:
             # Simulator entitlements live in the executable, not the ad hoc signature.
             data = subprocess.check_output(['xcrun', 'segedit', bundle / info['CFBundleExecutable'],

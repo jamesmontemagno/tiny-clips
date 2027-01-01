@@ -1,7 +1,6 @@
 using CoreGraphics;
 using Foundation;
 using ImageIO;
-using Photos;
 using PhotosUI;
 using UIKit;
 using UniformTypeIdentifiers;
@@ -13,6 +12,37 @@ internal static partial class Media
     private static UIViewController Host => Platform.GetCurrentUIViewController() ?? throw new NotSupportedException();
     public static string PrivateFolder(string name) => Inbox.Protect(Path.Combine(FileSystem.AppDataDirectory, name));
     private static string HandoffFolder(string name) => Inbox.Protect(Path.Combine(FileSystem.CacheDirectory, name));
+
+    internal static void ReceiveDocument(Inbox inbox, bool autoOpen, NSUrl url, bool inPlace)
+    {
+        if (!url.IsFileUrl || url.Path is not { } path) throw new UnauthorizedAccessException();
+        bool scoped = url.StartAccessingSecurityScopedResource();
+        try
+        {
+            // Legacy Open In can instead deliver a sandbox copy without a security scope.
+            var parent = Path.GetDirectoryName(Path.GetFullPath(path));
+            bool inboxCopy = !inPlace && (parent == Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Inbox")
+                || parent == Path.Combine(Path.GetTempPath(), NSBundle.MainBundle.BundleIdentifier + "-Inbox"));
+            if (!scoped && !inboxCopy) throw new UnauthorizedAccessException();
+            using var coordinator = new NSFileCoordinator();
+            Exception? failure = null;
+            coordinator.CoordinateRead(url, NSFileCoordinatorReadingOptions.WithoutChanges, out var error, local =>
+            {
+                try
+                {
+                    if (!local.IsFileUrl || local.Path is not { } file || new FileInfo(file).LinkTarget != null)
+                        throw new UnauthorizedAccessException();
+                    using var input = File.OpenRead(file);
+                    inbox.Store(input, autoOpen);
+                }
+                catch (Exception e) when (IsUserError(e)) { failure = e; }
+            });
+            if (error != null) throw new NSErrorException(error);
+            if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+            if (inboxCopy) File.Delete(path);
+        }
+        finally { if (scoped) url.StopAccessingSecurityScopedResource(); }
+    }
 
     private static async Task<byte[]?> Pick(string action, long budget)
     {
@@ -40,7 +70,7 @@ internal static partial class Media
             case "Files":
                 using (var picker = new UIDocumentPickerViewController([UTTypes.Image], false))
                 {
-                    using var url = await Document(picker);
+                    using var url = await Document(Host, picker);
                     if (url == null) return null;
                     bool granted = url.StartAccessingSecurityScopedResource();
                     try
@@ -125,23 +155,6 @@ internal static partial class Media
         return png.ToArray();
     }
 
-    private static async Task<NSUrl?> Document(UIDocumentPickerViewController picker)
-    {
-        var result = new TaskCompletionSource<NSUrl?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        picker.ModalInPresentation = true;
-        picker.WasCancelled += (_, _) => result.TrySetResult(null);
-        picker.DidPickDocumentAtUrls += (_, args) => result.TrySetResult(args.Urls.FirstOrDefault());
-        await Host.PresentViewControllerAsync(picker, true);
-        return await result.Task;
-    }
-
-    private static void Copy(UTType type, NSObject value)
-    {
-        using var key = new NSString(type.Identifier);
-        using var item = new NSDictionary<NSString, NSObject>(key, value);
-        UIPasteboard.General.SetItems([item], new UIPasteboardOptions { LocalOnly = true });
-    }
-
     public static void CopyText(string text)
     {
         using var value = new NSString(text);
@@ -158,17 +171,8 @@ internal static partial class Media
         }
         if (destination == "Photos")
         {
-            var access = await PHPhotoLibrary.RequestAuthorizationAsync(PHAccessLevel.AddOnly);
-            if (access is not (PHAuthorizationStatus.Authorized or PHAuthorizationStatus.Limited)) throw new UnauthorizedAccessException();
             using var image = NSData.FromArray(data);
-            var saved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            PHPhotoLibrary.SharedPhotoLibrary.PerformChanges(() =>
-                PHAssetCreationRequest.CreationRequestForAsset().AddResource(PHAssetResourceType.Photo, image, null), (success, error) =>
-                {
-                    if (success) saved.TrySetResult();
-                    else saved.TrySetException(new IOException(error?.Domain));
-                });
-            await saved.Task;
+            await SavePhoto(image);
             return true;
         }
         var path = Path.Combine(HandoffFolder("Export"), FileName(extension));
@@ -179,7 +183,7 @@ internal static partial class Media
             if (destination == "Files")
             {
                 using var picker = new UIDocumentPickerViewController([url], true);
-                return await Document(picker) != null;
+                return await Document(Host, picker) != null;
             }
             if (destination != "Share") throw new NotSupportedException();
             using var sheet = new UIActivityViewController([url], null);

@@ -118,9 +118,13 @@
   <data name="Horizontal" xml:space="preserve"><value>水平</value></data>
   <data name="ImportFailed" xml:space="preserve"><value>画像を開けません。PNG、JPEG、WebPの静止画をお試しください。</value></data>
   <data name="InboxFailed" xml:space="preserve"><value>受信箱を開けません。再試行</value></data>
-  <data name="InboxSaved" xml:space="preserve"><value>Tiny Clips を開いて画像を編集するか破棄してください。それまではこのデバイス内の非公開の受信箱に保存されます。</value></data>
+  <data name="InboxSaved" xml:space="preserve"><value>Tiny Clips を開くと編集を続けられます。レイヤーを統合したコピーが非公開の受信箱に保存されています。</value></data>
+  <data name="ContinueInApp" xml:space="preserve"><value>Tiny Clips で続ける</value></data>
+  <data name="SharedWaiting" xml:space="preserve"><value>共有した画像はライブラリにあります。先に現在の編集を終えてください。</value></data>
+  <data name="ShareReduced" xml:space="preserve"><value>{0} に縮小</value></data>
   <data name="IncludeBackground" xml:space="preserve"><value>背景を含める</value></data>
   <data name="Incoming" xml:space="preserve"><value>共有された画像を開く</value></data>
+  <data name="OpeningImage" xml:space="preserve"><value>画像を開いています…</value></data>
   <data name="InnerRadius" xml:space="preserve"><value>内半径</value></data>
   <data name="InvalidColor" xml:space="preserve"><value>16 進数を 6 桁で入力してください（例：#3385F5）。</value></data>
   <data name="Italic" xml:space="preserve"><value>斜体</value></data>

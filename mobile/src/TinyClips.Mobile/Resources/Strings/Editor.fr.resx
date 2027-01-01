@@ -118,9 +118,13 @@
   <data name="Horizontal" xml:space="preserve"><value>Horizontal</value></data>
   <data name="ImportFailed" xml:space="preserve"><value>Impossible d’ouvrir l’image. Essayez une image fixe PNG, JPEG ou WebP.</value></data>
   <data name="InboxFailed" xml:space="preserve"><value>Boîte de réception inaccessible. Réessayer</value></data>
-  <data name="InboxSaved" xml:space="preserve"><value>Ouvrez Tiny Clips pour modifier ou supprimer l’image. Elle reste en attendant dans la boîte de réception privée de cet appareil.</value></data>
+  <data name="InboxSaved" xml:space="preserve"><value>Ouvrez Tiny Clips pour poursuivre vos retouches. Une copie aux calques fusionnés vous attend dans votre boîte de réception privée.</value></data>
+  <data name="ContinueInApp" xml:space="preserve"><value>Continuer dans Tiny Clips</value></data>
+  <data name="SharedWaiting" xml:space="preserve"><value>L’image partagée vous attend dans la bibliothèque. Terminez d’abord la retouche en cours.</value></data>
+  <data name="ShareReduced" xml:space="preserve"><value>Réduite à {0}</value></data>
   <data name="IncludeBackground" xml:space="preserve"><value>Inclure l’arrière-plan</value></data>
   <data name="Incoming" xml:space="preserve"><value>Ouvrir l’image partagée</value></data>
+  <data name="OpeningImage" xml:space="preserve"><value>Ouverture de l’image…</value></data>
   <data name="InnerRadius" xml:space="preserve"><value>Rayon intérieur</value></data>
   <data name="InvalidColor" xml:space="preserve"><value>Saisissez six chiffres hexadécimaux, par exemple #3385F5.</value></data>
   <data name="Italic" xml:space="preserve"><value>Italique</value></data>
