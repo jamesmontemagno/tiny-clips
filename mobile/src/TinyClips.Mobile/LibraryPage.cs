@@ -190,10 +190,13 @@ internal sealed class LibraryPage : ContentPage
 
     private Task Begin(PhotoAsset source, bool quick)
     {
-        var scene = PhotoScene.Open(source);
-        var defaults = Media.Library.LoadStyles().FirstOrDefault(l => l.Id == Guid.Empty);
-        if (defaults != null) scene = scene with { Style = scene.Style with { Tools = defaults.Style.Tools } };
-        return Edit(new(scene), quick ? null : Guid.NewGuid());
+        PhotoLook? defaults = null;
+        try { defaults = Media.Library.LoadStyles().FirstOrDefault(l => l.Id == Guid.Empty); }
+        catch (Exception e) when (IsUserError(e))
+        {
+            System.Diagnostics.Trace.TraceWarning("Tool defaults unavailable: {0}", e.GetType().Name);
+        }
+        return Edit(new(PhotoScene.Open(source, defaults)), quick ? null : Guid.NewGuid());
     }
 
     private async Task Edit(PhotoSession session, Guid? id)

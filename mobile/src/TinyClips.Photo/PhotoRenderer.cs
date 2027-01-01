@@ -74,13 +74,17 @@ public sealed class PhotoRenderer : IDisposable
             using var paint = new SKPaint { IsAntialias = true, Color = new SKColor(0, 0, 0, 105), MaskFilter = blur };
             canvas.DrawRoundRect(clip, paint);
         }
+        var light = scene.Layers.FirstOrDefault(l => l.Mark.Tool == EditTool.Spotlight)?.Mark;
+        // SrcATop must see the source alpha, not the backdrop, shadow or JPEG matte.
+        var isolate = light is { Spotlight.IncludeBackground: false };
+        if (isolate) canvas.SaveLayer(image, null);
         using (new SKAutoCanvasRestore(canvas))
         {
             canvas.ClipRoundRect(clip, antialias: style.Corners > 0);
             canvas.DrawBitmap(pixels, image, Linear);
         }
-        if (scene.Layers.FirstOrDefault(l => l.Mark.Tool == EditTool.Spotlight) is { } light)
-            DrawSpotlight(canvas, light.Mark, frame, image, clip);
+        if (light != null) DrawSpotlight(canvas, light, frame, image);
+        if (isolate) canvas.Restore();
 
         if (!scene.Expands) canvas.ClipRoundRect(clip, antialias: style.Corners > 0);
         canvas.Translate(image.Left - visible.X, image.Top - visible.Y);
@@ -118,7 +122,7 @@ public sealed class PhotoRenderer : IDisposable
         }
     }
 
-    private void DrawSpotlight(SKCanvas canvas, AnnotationSnapshot m, SKRect frame, SKRect image, SKRoundRect clip)
+    private void DrawSpotlight(SKCanvas canvas, AnnotationSnapshot m, SKRect frame, SKRect image)
     {
         var bounds = ScreenshotCropFrame.Translate(m.Bounds, -visible.X, -visible.Y);
         if (!SpotlightGeometry.IsVisible(bounds, visible.Width, visible.Height)) return;
@@ -126,13 +130,13 @@ public sealed class PhotoRenderer : IDisposable
         var style = m.Spotlight.Sanitized();
         var opening = bounds.Skia();
         opening.Offset(image.Left, image.Top);
-        if (!style.IncludeBackground) canvas.ClipRoundRect(clip, antialias: true);
         using var builder = new SKPathBuilder();
         if (style.Shape == SpotlightShape.Ellipse) builder.AddOval(opening);
         else builder.AddRect(opening);
         using var path = builder.Detach();
         canvas.ClipPath(path, SKClipOperation.Difference, antialias: true);
-        using var paint = new SKPaint { Color = style.Color.Skia().WithAlpha(MarkRenderer.Alpha(style.Opacity)), BlendMode = SKBlendMode.SrcATop };
+        using var paint = new SKPaint { Color = style.Color.Skia().WithAlpha(MarkRenderer.Alpha(style.Opacity)),
+            BlendMode = style.IncludeBackground ? SKBlendMode.SrcOver : SKBlendMode.SrcATop };
         canvas.DrawRect(frame, paint);
     }
 

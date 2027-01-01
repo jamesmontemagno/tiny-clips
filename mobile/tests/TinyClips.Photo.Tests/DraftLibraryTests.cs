@@ -44,6 +44,28 @@ public sealed class DraftLibraryTests : IDisposable
     }
 
     [Fact]
+    public void NewPhotosInheritPaintAndExplicitWidthsButNotAutomaticSizes()
+    {
+        var large = PhotoScene.Open(PhotoSceneTests.Source(SKColors.White, 1200, 1000));
+        var arrow = PhotoTools.Template(large, EditTool.Arrow) with { Color = Color.Black, Thickness = 8 };
+        var label = PhotoTools.Template(large, EditTool.Callout) with { Color = Color.Black };
+        var tools = PhotoTools.Remember(PhotoTools.Remember(large.Style.Tools, arrow, 1000), label, 1000);
+        var style = large.Style with { Tools = tools };
+        Library.SaveStyles([new(Guid.Empty, "", style, 1000), new(id, "Notes", style)]);
+        var saved = Library.LoadStyles();
+        var source = PhotoSceneTests.Source(SKColors.White);
+        var small = PhotoScene.Open(source, saved[0]).Style.Tools;
+        var expected = PhotoTools.DefaultStyle(source).Tools;
+        Assert.Equal(8, small.Strokes.Arrow.Width);
+        Assert.Equal(expected.Strokes.Pen.Width, small.Strokes.Pen.Width);
+        Assert.Equal(expected.PointerSize, small.PointerSize);
+        Assert.Equal(Color.Black, small.Labels.Rectangle.Color);
+        Assert.Equal(expected.Labels.Rectangle.Size, small.Labels.Rectangle.Size);
+        Assert.Equal(expected.Labels.Rectangle.Box.Padding, small.Labels.Rectangle.Box.Padding);
+        Assert.Equal(style, saved[1].Style);
+    }
+
+    [Fact]
     public void InterruptedPublishPreservesLastRevisionHidesOldThumbnailAndCanRetry()
     {
         var scene = PhotoSceneTests.Protected(SKColors.Black);

@@ -323,7 +323,7 @@ internal sealed partial class EditorPage
             panel.Number("Width", b.Width, 1, max, v => Size(true, v), slider: false);
             panel.Number("Height", b.Height, 1, max, v => Size(false, v), slider: false);
         }
-        if (tool.SupportsRotation()) panel.Number("Rotation", current().Rotation, -180, 180,
+        if (tool.StoresRotation()) panel.Number("Rotation", current().Rotation, -180, 180,
             n => change(PhotoTools.Rotate(current(), n)), slider: false);
         if (tool is EditTool.Arrow or EditTool.Line or EditTool.Callout)
             for (int i = 0; i < current().Points.Length; i++)

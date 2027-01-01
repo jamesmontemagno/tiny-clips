@@ -5,9 +5,32 @@ namespace TinyClips.Photo;
 
 public static class PhotoTools
 {
-    public static ScreenshotLookStyle DefaultStyle(PhotoAsset source)
+    public static ScreenshotLookStyle DefaultStyle(PhotoAsset source, PhotoLook? preferences = null)
     {
-        double side = Math.Min(source.Width, source.Height);
+        var current = AutomaticStyle(Math.Min(source.Width, source.Height));
+        if (preferences?.DefaultSide is not { } side) return current;
+        var automatic = AutomaticStyle(side).Tools;
+        var tools = current.Tools.RememberChanges(automatic, preferences.Style.Tools);
+        // RememberChanges treats a label as one setting. Rebase its automatic metrics even after a color edit.
+        LookText Label(CalloutShape? shape)
+        {
+            var label = tools.Labels.For(shape);
+            var before = automatic.Labels.For(shape);
+            if (label.Size != before.Size) return label;
+            var next = current.Tools.Labels.For(shape);
+            var box = label.Box;
+            return label with { Size = next.Size, Box = box with
+            {
+                Padding = box.Overrides.HasFlag(TextStyleOverrides.Padding) ? box.Padding : next.Box.Padding,
+                CornerRadius = box.Overrides.HasFlag(TextStyleOverrides.Radius) ? box.CornerRadius : next.Box.CornerRadius,
+            } };
+        }
+        return current with { Tools = tools with { Redaction = RedactionStyle.Solid,
+            Labels = new(Label(null), Label(CalloutShape.Rectangle), Label(CalloutShape.Oval), Label(CalloutShape.Thought)) } };
+    }
+
+    private static ScreenshotLookStyle AutomaticStyle(double side)
+    {
         var ink = CalloutAppearance.AgentKey;
         var tools = ScreenshotLookTools.Default.WithPaint(new(ink, Math.Clamp(Math.Round(side / 80), 2, 40),
             default, InkColor.White, 0, InkColor.White, null, null, null));

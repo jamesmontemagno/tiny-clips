@@ -9,10 +9,12 @@ internal sealed record DraftLayer(Guid Id, AnnotationSnapshot Mark, Guid? Asset)
 internal sealed record DraftFile(int Version, long Revision, DateTimeOffset Edited, string? Name, bool Replacement,
     Guid Source, Guid? Backdrop, PixelRect? Crop, ScreenshotLookStyle Style, DraftLayer[] Layers);
 
+public sealed record PhotoLook(Guid Id, string Name, ScreenshotLookStyle Style, int? DefaultSide = null);
+
 [JsonSourceGenerationOptions(IncludeFields = true, IgnoreReadOnlyProperties = true, UseStringEnumConverter = true,
     RespectRequiredConstructorParameters = true, RespectNullableAnnotations = true)]
 [JsonSerializable(typeof(DraftFile))]
-[JsonSerializable(typeof(ScreenshotLook[]))]
+[JsonSerializable(typeof(PhotoLook[]))]
 internal partial class DraftJson : JsonSerializerContext;
 
 /// <summary>Single writer. The manifest rename publishes an entire revision; asset files are immutable.</summary>
@@ -167,18 +169,18 @@ public sealed class DraftLibrary(string root)
 
     public void Delete(Guid id) => Directory.Delete(Folder(id), recursive: true);
 
-    public ScreenshotLook[] LoadStyles()
+    public PhotoLook[] LoadStyles()
     {
         if (!File.Exists(StylesPath)) return [];
         using var stream = File.OpenRead(StylesPath);
-        var looks = JsonSerializer.Deserialize(stream, DraftJson.Default.ScreenshotLookArray);
+        var looks = JsonSerializer.Deserialize(stream, DraftJson.Default.PhotoLookArray);
         if (looks == null || looks.Any(l => l is not { Style.IsValid: true })) throw new InvalidDataException("Invalid styles.");
         return looks;
     }
 
-    public void SaveStyles(ScreenshotLook[] looks)
+    public void SaveStyles(PhotoLook[] looks)
     {
         if (looks.Any(l => !l.Style.IsValid)) throw new InvalidDataException("Invalid style.");
-        Write(StylesPath, stream => JsonSerializer.Serialize(stream, looks, DraftJson.Default.ScreenshotLookArray));
+        Write(StylesPath, stream => JsonSerializer.Serialize(stream, looks, DraftJson.Default.PhotoLookArray));
     }
 }

@@ -143,6 +143,46 @@ public class PhotoSceneTests
     }
 
     [Fact]
+    public void GradientsSpanTheFrameAndOffsetShapeInPixels()
+    {
+        var scene = PhotoScene.Open(Source(SKColors.White));
+        var canvas = scene.Style.Canvas with { Backdrop = LookBackdrop.Gradient, Primary = Color.Black,
+            Secondary = Color.White, Direction = 0, Padding = 20 };
+        var shape = PhotoTools.Template(scene, EditTool.Shape) with { Bounds = new(80, 40, 120, 80),
+            FillGradient = new(Color.Black, Color.White, 90) };
+        scene = scene.Put(Layer.Create(shape)) with { Style = scene.Style with { Canvas = canvas } };
+        using var bitmap = SKBitmap.Decode(PhotoRenderer.Encode(scene, new(), Token));
+        Assert.InRange((int)bitmap.GetPixel(90, 8).Red, 62, 66);
+        Assert.InRange((int)bitmap.GetPixel(270, 8).Red, 190, 194);
+        Assert.InRange((int)bitmap.GetPixel(160, 80).Red, 62, 66);
+        Assert.InRange((int)bitmap.GetPixel(160, 120).Red, 190, 194);
+    }
+
+    [Fact]
+    public void SpotlightCanTintTheFrameOrOnlyTheOpaquePartsOfThePhoto()
+    {
+        using var pixels = new SKBitmap(80, 40);
+        pixels.Erase(SKColors.Transparent);
+        pixels.SetPixel(65, 18, SKColors.White);
+        using var data = pixels.Encode(SKEncodedImageFormat.Png, 100);
+        var scene = PhotoScene.Open(PhotoAsset.Decode(data.ToArray()));
+        var canvas = scene.Style.Canvas with { Backdrop = LookBackdrop.Solid, Primary = Color.White, Padding = 10 };
+        scene = scene with { Style = scene.Style with { Canvas = canvas } };
+        var light = PhotoTools.Template(scene, EditTool.Spotlight) with { Bounds = new(20, 10, 30, 20),
+            Spotlight = SpotlightStyle.Default with { IncludeBackground = false, Opacity = 0.5 } };
+        using var local = SKBitmap.Decode(PhotoRenderer.Encode(scene.Put(Layer.Create(light)), new(), Token));
+        Assert.Equal(SKColors.White, local.GetPixel(70, 28));
+        Assert.InRange((int)local.GetPixel(75, 28).Red, 126, 128);
+
+        canvas = canvas with { Backdrop = LookBackdrop.None, Primary = null };
+        scene = scene with { Style = scene.Style with { Canvas = canvas } };
+        light = light with { Spotlight = light.Spotlight with { IncludeBackground = true } };
+        using var full = SKBitmap.Decode(PhotoRenderer.Encode(scene.Put(Layer.Create(light)), new(), Token));
+        Assert.Equal(128, full.GetPixel(5, 5).Alpha);
+        Assert.Equal(0, full.GetPixel(40, 30).Alpha);
+    }
+
+    [Fact]
     public void CropDoesNotRescaleOrDiscardPathsAndLabels()
     {
         var scene = PhotoScene.Open(Source(SKColors.White));

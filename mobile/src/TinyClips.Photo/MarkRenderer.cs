@@ -67,9 +67,12 @@ internal static class MarkRenderer
     public static SKShader? Gradient(AnnotationGradient? gradient, SKRect bounds, AnnotationSnapshot? mark = null)
     {
         if (gradient is null) return null;
-        var ends = ScreenshotGradientMath.Endpoints(gradient.Angle ?? 45, Math.Max(1, bounds.Width), Math.Max(1, bounds.Height));
-        var start = ends.Start.Skia() + bounds.Location;
-        var end = ends.End.Skia() + bounds.Location;
+        var width = Math.Max(1, bounds.Width);
+        var height = Math.Max(1, bounds.Height);
+        var ends = ScreenshotGradientMath.Endpoints(gradient.Angle ?? 45, width, height);
+        SKPoint Pixel(PointD p) => new((float)(bounds.Left + p.X * width), (float)(bounds.Top + p.Y * height));
+        var start = Pixel(ends.Start);
+        var end = Pixel(ends.End);
         if (gradient.Angle is null && mark is { Tool: EditTool.Arrow or EditTool.Line, Points.Length: >= 2 })
         {
             start = PhotoTools.Point(mark.Points[0]).Skia();

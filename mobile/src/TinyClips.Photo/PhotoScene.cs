@@ -11,7 +11,7 @@ public sealed record Layer(Guid Id, AnnotationSnapshot Mark, PhotoAsset? Image =
 public sealed record PhotoScene(PhotoAsset Source, ImmutableArray<Layer> Layers, ScreenshotLookStyle Style,
     PixelRect? Crop = null, PhotoAsset? Backdrop = null)
 {
-    public static PhotoScene Open(PhotoAsset source) => new(source, [], PhotoTools.DefaultStyle(source));
+    public static PhotoScene Open(PhotoAsset source, PhotoLook? preferences = null) => new(source, [], PhotoTools.DefaultStyle(source, preferences));
     public PixelRect Visible => ScreenshotCropFrame.Resolve(Crop, Source.Width, Source.Height);
     public RectD Image => new(Visible.X, Visible.Y, Visible.Width, Visible.Height);
     public bool Expands => Crop is null && Style.Canvas.Frame.Expand;

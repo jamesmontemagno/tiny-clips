@@ -67,17 +67,25 @@ internal sealed partial class EditorPage
     private void RememberDefault(ScreenshotLookTools tools)
     {
         if (draft == null || styleId != Guid.Empty || Scene.Style.Tools == tools) return;
-        var library = Media.Library;
-        var initial = PhotoTools.DefaultStyle(Scene.Source);
-        var defaults = initial with { Tools = tools with { Redaction = RedactionStyle.Solid } };
-        library.SaveStyles([new(Guid.Empty, "", defaults), .. library.LoadStyles().Where(l => l.Id != Guid.Empty)]);
+        try
+        {
+            var library = Media.Library;
+            var source = Scene.Source;
+            var defaults = PhotoTools.DefaultStyle(source) with { Tools = tools with { Redaction = RedactionStyle.Solid } };
+            library.SaveStyles([new(Guid.Empty, "", defaults, Math.Min(source.Width, source.Height)),
+                .. library.LoadStyles().Where(l => l.Id != Guid.Empty)]);
+        }
+        catch (Exception e) when (IsUserError(e))
+        {
+            System.Diagnostics.Trace.TraceWarning("Tool defaults not saved: {0}", e.GetType().Name);
+        }
     }
 
     private async Task Styles()
     {
         var library = Media.Library;
         var looks = library.LoadStyles().ToList();
-        var initial = looks.FirstOrDefault(l => l.Id == Guid.Empty)?.Style ?? PhotoTools.DefaultStyle(Scene.Source);
+        var initial = PhotoTools.DefaultStyle(Scene.Source, looks.FirstOrDefault(l => l.Id == Guid.Empty));
         var panel = new Panel(this, L("Styles"));
         var restyle = false;
         var active = styleId == Guid.Empty ? initial : looks.Find(l => l.Id == styleId)?.Style;
@@ -112,7 +120,7 @@ internal sealed partial class EditorPage
                 if (await Prompt(null) is { } name) Store(null, new(Guid.NewGuid(), name, Scene.Style));
             })));
         }
-        async Task<string?> Prompt(ScreenshotLook? old)
+        async Task<string?> Prompt(PhotoLook? old)
         {
             var name = await LibraryPage.PromptName(panel.Owner, old?.Name);
             if (name == null) return null;
@@ -123,7 +131,7 @@ internal sealed partial class EditorPage
             }
             return name;
         }
-        void Store(ScreenshotLook? old, ScreenshotLook? item)
+        void Store(PhotoLook? old, PhotoLook? item)
         {
             var next = looks.Where(l => l != old).ToList();
             if (item != null) next.Add(item);
