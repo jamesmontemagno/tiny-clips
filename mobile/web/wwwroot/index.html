@@ -6,13 +6,153 @@
     <title>Tiny Clips</title>
     <style>
         @font-face { font-family: Symbols; src: url('./Symbols.ttf') format('truetype'); }
-        :root { accent-color: #075cc7; color-scheme: light dark; }
+        :root {
+            color-scheme: light dark;
+            --paper: #f4f6fa; --raised: white; --ink: #121c2b; --muted: #526175;
+            --blue: #075cc7; --on-blue: white; --track: #dbe3ef;
+            accent-color: var(--blue);
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --paper: #13161c; --raised: #242932; --ink: #eff3fa; --muted: #bac6d5;
+                --blue: #9dcbff; --on-blue: #121c2b; --track: #323d4c;
+            }
+        }
         :focus-visible { outline: 3px solid #3182ef; outline-offset: 2px; }
+        #loading {
+            position: fixed; inset: 0; z-index: 1;
+            display: grid; align-content: safe center; justify-items: center; gap: 20px;
+            overflow: auto; padding: 24px; text-align: center;
+            font: 1rem/1.4 system-ui, sans-serif; color: var(--ink); background: var(--paper);
+        }
+        #loading strong { font-size: 1.5rem; letter-spacing: -.02em; }
+        #loading svg {
+            width: min(128px, 32vmin); border-radius: 23%; overflow: hidden;
+            background: linear-gradient(115deg, #166ef1, #3e9cfe 65%, #65d6ff 83%, #2882ee);
+            box-shadow: inset 0 1px 2px #fffa, inset 0 -3px 6px #0646ad66, 0 12px 24px -8px #075cc755;
+        }
+        #loading svg > * { transform-origin: center; }
+        #loading .frame, #loading .shutter { filter: drop-shadow(0 1px 1.5px #093270b3); }
+        #loading progress {
+            appearance: none; width: min(160px, 100%); height: 6px; overflow: hidden;
+            border: 0; border-radius: 8px; background: var(--track); color: var(--blue);
+        }
+        #loading progress::-webkit-progress-bar { background: var(--track); }
+        #loading progress::-webkit-progress-value { background: var(--blue); border-radius: 8px; }
+        #loading progress::-moz-progress-bar { background: var(--blue); border-radius: 8px; }
+        @media (prefers-reduced-motion: no-preference) {
+            #loading:has(progress) .frame { animation: focus 2.4s ease-in-out infinite; }
+            #loading:has(progress) .shutter { animation: capture 2.4s ease-out infinite; }
+            #loading:has(progress) .ripple { animation: expose 2.4s ease-out infinite; }
+            @keyframes focus {
+                18% { transform: scale(1.24, .81); }
+                46%, 100% { transform: none; }
+            }
+            @keyframes capture {
+                38%, 60% { transform: none; }
+                48% { transform: scale(.72); }
+            }
+            @keyframes expose {
+                46% { opacity: 0; transform: none; }
+                50% { opacity: .75; }
+                82%, 100% { opacity: 0; transform: scale(4); }
+            }
+        }
+        [data-automation-id="PasteImage"]::after {
+            content: attr(data-shortcut) / ""; padding: 2px 6px; border-radius: 6px;
+            font-size: .8125rem; white-space: nowrap; background: var(--paper); color: var(--muted);
+        }
+        [data-automation-id="Export"] { anchor-name: --export; }
+        #desktop-invite {
+            position: fixed; inset: 64px 12px auto auto;
+            top: calc(anchor(--export bottom, 56px) + 8px); right: anchor(--export right, 12px);
+            margin: 0; padding: 12px 20px 20px; box-sizing: border-box;
+            width: min(372px, calc(100vw - 24px)); max-height: calc(100dvh - 76px);
+            overflow: auto; border: 0; border-radius: 16px; box-shadow: 0 8px 32px #0004;
+            background: var(--raised); color: var(--ink); font: 1rem/1.45 system-ui, sans-serif;
+        }
+        #desktop-invite header { display: flex; align-items: center; gap: 8px; margin-right: -8px; }
+        #desktop-invite h2 { font-size: 1.125rem; line-height: 1.25; text-wrap: balance; margin: 0; flex: 1; }
+        #desktop-invite p { margin: 4px 0 16px; color: var(--muted); text-wrap: pretty; }
+        #desktop-invite button {
+            display: grid; place-items: center; flex: 0 0 48px; height: 48px; cursor: pointer;
+            border: none; border-radius: 50%; color: var(--ink); background: transparent;
+        }
+        #desktop-invite button:hover { background: var(--paper); }
+        #desktop-invite svg { flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+        #desktop-invite a, #loading button {
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+            padding: 8px 16px; min-height: 48px; border: none; border-radius: 24px;
+            background: var(--blue); color: var(--on-blue); cursor: pointer;
+            font: inherit; font-weight: 700; text-decoration: none; text-align: center;
+        }
+        #desktop-invite a:hover, #loading button:hover { text-decoration: underline; }
+        #desktop-invite :active, #loading button:active { filter: brightness(.93); }
+        @media (forced-colors: active) {
+            #loading svg { forced-color-adjust: none; }
+            #desktop-invite, #desktop-invite a, #loading button, #loading progress { border: 1px solid; }
+        }
         /* Shiny maps the current MAUI track color to --maui-switch-on in both states. */
         .maui-switch { --maui-switch-off: var(--maui-switch-on, var(--maui-border)); }
         .maui-switch > input[role="switch"] { height: 48px; margin-top: -24px; }
     </style>
-    <script type="module" src="./main.js"></script>
 </head>
-<body><progress id="loading" aria-label="Tiny Clips"></progress></body>
+<body>
+    <div id="loading">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+            <path class="frame" d="M41 18H18V41 M59 18H82V41 M18 59V82H41 M59 82H82V59"
+                  fill="none" stroke="white" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M37 50H63 M50 37V63" stroke="white" stroke-width="1.6" stroke-linecap="round" opacity=".5" />
+            <circle class="ripple" cx="50" cy="50" r="10" stroke="white" fill="none" opacity="0" />
+            <circle class="shutter" cx="50" cy="50" r="10" fill="white" />
+        </svg>
+        <strong id="load-title">Tiny Clips</strong>
+        <progress aria-labelledby="load-title"></progress>
+    </div>
+    <template id="desktop-template">
+        <section id="desktop-invite" popover role="dialog" aria-labelledby="desktop-title" aria-describedby="desktop-detail">
+            <header>
+                <h2 id="desktop-title"></h2>
+                <button type="button" popovertarget="desktop-invite" popovertargetaction="hide" autofocus>
+                    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                </button>
+            </header>
+            <p id="desktop-detail"></p>
+            <a href="https://tinyclips.app/#download" target="_blank" rel="noopener noreferrer">
+                <span></span>
+                <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18L18 6M6 6h12v12" /></svg>
+            </a>
+        </section>
+    </template>
+    <script type="module">
+        import('./main.js').catch(error => {
+            // The runtime and its translation catalogs may not have loaded.
+            const messages = {
+                en: ['Couldn’t load the editor.', 'Reload'],
+                de: ['Der Editor konnte nicht geladen werden.', 'Neu laden'],
+                es: ['No se pudo cargar el editor.', 'Volver a cargar'],
+                fr: ['Impossible de charger l’éditeur.', 'Recharger'],
+                it: ['Impossibile caricare l’editor.', 'Ricarica'],
+                ja: ['エディターを読み込めませんでした。', '再読み込み'],
+                ko: ['편집기를 불러오지 못했습니다.', '새로 고침'],
+                'pt-BR': ['Não foi possível carregar o editor.', 'Recarregar'],
+                'zh-Hans': ['无法加载编辑器。', '重新加载']
+            };
+            for (const tag of navigator.languages) {
+                const { language, script, region } = new Intl.Locale(tag).maximize();
+                const match = [`${language}-${script}`, `${language}-${region}`, language].find(key => messages[key]);
+                if (match) { document.documentElement.lang = match; break; }
+            }
+            const [message, label] = messages[document.documentElement.lang];
+            const notice = document.createElement('span');
+            notice.setAttribute('role', 'alert');
+            notice.textContent = message;
+            const retry = document.createElement('button');
+            retry.textContent = label;
+            retry.onclick = () => location.reload();
+            document.querySelector('#loading progress').replaceWith(notice, retry);
+            throw error;
+        });
+    </script>
+</body>
 </html>

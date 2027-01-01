@@ -315,8 +315,14 @@
   <data name="UnreadableDraft" xml:space="preserve"><value>O rascunho está danificado ou requer uma versão mais recente do app.</value></data>
   <data name="UpdateStyle" xml:space="preserve"><value>Usar ajustes atuais</value></data>
   <data name="Vertical" xml:space="preserve"><value>Vertical</value></data>
+  <data name="WebDesktopAction" xml:space="preserve"><value>Baixar o app para computador</value></data>
+  <data name="WebDesktopDetail" xml:space="preserve"><value>Faça capturas de tela com um atalho de teclado. Grave a tela em vídeo ou GIF.</value></data>
+  <data name="WebDesktopTitle" xml:space="preserve"><value>Tiny Clips para Mac e Windows</value></data>
   <data name="WebFont" xml:space="preserve"><value>Alguns caracteres não estão na fonte da web. Edite o texto no app para celular.</value></data>
   <data name="WebHint" xml:space="preserve"><value>Nada é enviado. Baixe sua edição antes de fechar esta aba.</value></data>
+  <data name="WebNewTab" xml:space="preserve"><value>Abre em uma nova aba</value></data>
+  <data name="WebPasteBlocked" xml:space="preserve"><value>O navegador não consegue ler a área de transferência aqui. Cole com Ctrl+V ou ⌘V ou abra um arquivo de imagem.</value></data>
+  <data name="WebPasteImage" xml:space="preserve"><value>Colar imagem</value></data>
   <data name="Welcome" xml:space="preserve"><value>Edite uma foto ou captura de tela</value></data>
   <data name="Width" xml:space="preserve"><value>Largura</value></data>
   <data name="YourImage" xml:space="preserve"><value>Sua imagem</value></data>

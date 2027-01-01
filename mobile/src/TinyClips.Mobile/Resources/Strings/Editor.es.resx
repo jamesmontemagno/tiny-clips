@@ -315,8 +315,14 @@
   <data name="UnreadableDraft" xml:space="preserve"><value>El borrador está dañado o requiere una versión más reciente de la app.</value></data>
   <data name="UpdateStyle" xml:space="preserve"><value>Usar ajustes actuales</value></data>
   <data name="Vertical" xml:space="preserve"><value>Vertical</value></data>
+  <data name="WebDesktopAction" xml:space="preserve"><value>Obtener la app de escritorio</value></data>
+  <data name="WebDesktopDetail" xml:space="preserve"><value>Haz capturas de pantalla con un atajo de teclado. Graba la pantalla como vídeo o GIF.</value></data>
+  <data name="WebDesktopTitle" xml:space="preserve"><value>Tiny Clips para Mac y Windows</value></data>
   <data name="WebFont" xml:space="preserve"><value>La fuente web no incluye algunos caracteres. Edita el texto en la app móvil.</value></data>
   <data name="WebHint" xml:space="preserve"><value>No se sube nada. Descarga la imagen editada antes de cerrar la pestaña.</value></data>
+  <data name="WebNewTab" xml:space="preserve"><value>Se abre en una pestaña nueva</value></data>
+  <data name="WebPasteBlocked" xml:space="preserve"><value>El navegador no puede leer el portapapeles aquí. Pega con Ctrl+V o ⌘V, o abre un archivo de imagen.</value></data>
+  <data name="WebPasteImage" xml:space="preserve"><value>Pegar imagen</value></data>
   <data name="Welcome" xml:space="preserve"><value>Edita una foto o captura de pantalla</value></data>
   <data name="Width" xml:space="preserve"><value>Ancho</value></data>
   <data name="YourImage" xml:space="preserve"><value>Tu imagen</value></data>

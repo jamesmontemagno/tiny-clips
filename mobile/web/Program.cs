@@ -23,16 +23,24 @@ internal sealed partial class WebApp : Application
     [JSImport("cover", "navigation")] private static partial void Cover(JSObject previous);
     [JSImport("show", "navigation")] private static partial void Show(JSObject page, string title);
     [JSImport("restore", "navigation")] private static partial void Restore();
+    [JSImport("onPaste", "images")] private static partial void OnPaste([JSMarshalAs<JSType.Function<JSType.Object>>] Action<JSObject> open);
 
     protected override Window CreateWindow(IActivationState? activationState)
     {
         var home = new ContentPage { Title = "Tiny Clips", SafeAreaEdges = SafeAreaEdges.All };
         Surface(home);
-        home.Content = new Welcome(async _ => await Guard(home, async () =>
+        async void Start(bool paste, JSObject? image = null)
         {
-            if (await Media.Import(home) is { } source)
-                await home.Navigation.PushModalAsync(new EditorPage(new(PhotoScene.Open(source))));
-        }, "ImportFailed"));
+            using var clipboardImage = image;
+            if (home.Navigation.ModalStack.Count > 0) return;
+            await Guard(home, async () =>
+            {
+                if (await Media.Import(home, paste: paste, image: clipboardImage) is { } source)
+                    await home.Navigation.PushModalAsync(new EditorPage(new(PhotoScene.Open(source))));
+            }, "ImportFailed");
+        }
+        home.Content = new Welcome(paste => Start(paste));
+        OnPaste(image => Start(true, image));
         var root = new NavigationPage(home);
         var window = new Window(root);
         // Capture the trigger before the transition: a nested push can finish before its parent.
@@ -47,28 +55,49 @@ internal sealed partial class WebApp : Application
 
 internal static partial class Media
 {
-    [JSImport("choose", "images")] private static partial Task<int> Choose(int maximum);
+    [JSImport("choose", "images")] private static partial Task<string> Choose(int maximum, bool paste, JSObject? image);
     [JSImport("take", "images")] private static partial byte[] Take();
     [JSImport("download", "images")] private static partial void Download(byte[] bytes, string type);
+    [JSImport("offerDesktop", "navigation")] private static partial void OfferDesktop(
+        string heading, string detail, string action, string newTab, string dismiss);
+    private static bool readingImage;
+    private static bool offeredDesktop;
 
-    public static async Task<PhotoAsset?> Import(Page page, long budget = PhotoAsset.MaximumPixels)
+    public static async Task<PhotoAsset?> Import(Page page, long budget = PhotoAsset.MaximumPixels,
+        bool paste = false, JSObject? image = null)
     {
+        if (readingImage) return null;
+        readingImage = true;
+        string notice;
         try
         {
-            return await Choose(PhotoAsset.MaximumBytes) switch
+            switch (await Choose(PhotoAsset.MaximumBytes, paste, image))
             {
-                0 => null,
-                1 => PhotoAsset.Decode(Take(), budget),
-                _ => throw new PhotoLimitException(),
-            };
+                case "image": return PhotoAsset.Decode(Take(), budget);
+                case "cancel": return null;
+                case "limit": throw new PhotoLimitException();
+                case "empty": notice = L("EmptyClipboard"); break;
+                case "blocked": notice = L("WebPasteBlocked"); break;
+                default: throw new InvalidDataException("Unsupported image.");
+            }
         }
         catch (JSException e) { throw new IOException("Could not load image.", e); }
+        finally { readingImage = false; }
+        // Shiny closes the dialog before its task completes. Allow an immediate paste retry.
+        await page.DisplayAlertAsync(L("WebPasteImage"), notice, L("Ok"));
+        return null;
     }
 
     public static Task<bool> Send(string destination, byte[] data, string extension)
     {
         if (destination != "Download") throw new NotSupportedException();
-        Download(data, extension);
+        try { Download(data, extension); }
+        catch (JSException e) { throw new IOException("Could not start download.", e); }
+        if (!offeredDesktop)
+        {
+            OfferDesktop(L("WebDesktopTitle"), L("WebDesktopDetail"), L("WebDesktopAction"), L("WebNewTab"), L("Dismiss"));
+            offeredDesktop = true;
+        }
         return Task.FromResult(false); // Browsers don't report download completion.
     }
 }

@@ -315,8 +315,14 @@
   <data name="UnreadableDraft" xml:space="preserve"><value>Der Entwurf ist beschädigt oder benötigt eine neuere App-Version.</value></data>
   <data name="UpdateStyle" xml:space="preserve"><value>Aktuelle Einstellungen verwenden</value></data>
   <data name="Vertical" xml:space="preserve"><value>Vertikal</value></data>
+  <data name="WebDesktopAction" xml:space="preserve"><value>Desktop-App herunterladen</value></data>
+  <data name="WebDesktopDetail" xml:space="preserve"><value>Erstelle Bildschirmfotos per Tastenkürzel. Nimm deinen Bildschirm als Video oder GIF auf.</value></data>
+  <data name="WebDesktopTitle" xml:space="preserve"><value>Tiny Clips für Mac und Windows</value></data>
   <data name="WebFont" xml:space="preserve"><value>Einige Zeichen fehlen in der Webschrift. Bearbeite den Text in der mobilen App.</value></data>
   <data name="WebHint" xml:space="preserve"><value>Nichts wird hochgeladen. Lade das bearbeitete Bild vor dem Schließen des Tabs herunter.</value></data>
+  <data name="WebNewTab" xml:space="preserve"><value>Öffnet sich in einem neuen Tab</value></data>
+  <data name="WebPasteBlocked" xml:space="preserve"><value>Der Browser kann hier nicht auf die Zwischenablage zugreifen. Füge das Bild mit Strg+V oder ⌘V ein oder öffne eine Bilddatei.</value></data>
+  <data name="WebPasteImage" xml:space="preserve"><value>Bild einfügen</value></data>
   <data name="Welcome" xml:space="preserve"><value>Foto oder Bildschirmfoto bearbeiten</value></data>
   <data name="Width" xml:space="preserve"><value>Breite</value></data>
   <data name="YourImage" xml:space="preserve"><value>Eigenes Bild</value></data>
