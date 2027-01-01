@@ -7,7 +7,7 @@ namespace TinyClips.Photo;
 public sealed record DraftInfo(Guid Id, string? Name, DateTimeOffset Edited, bool Review, string? Thumbnail, bool Unreadable = false);
 internal sealed record DraftLayer(Guid Id, AnnotationSnapshot Mark, Guid? Asset);
 internal sealed record DraftFile(int Version, long Revision, DateTimeOffset Edited, string? Name, bool Replacement,
-    Guid Source, Guid? Backdrop, PixelRect? Crop, ScreenshotLookStyle Style, DraftLayer[] Layers);
+    Guid Source, Guid? Backdrop, PixelRect? Crop, ScreenshotLookStyle Style, DraftLayer[] Layers, string? GalleryId = null);
 
 public sealed record PhotoLook(Guid Id, string Name, ScreenshotLookStyle Style, int? DefaultSide = null);
 
@@ -57,10 +57,14 @@ public sealed class DraftLibrary(string root)
             || file.Source == Guid.Empty || file.Layers.Any(l => l is null || !Valid(l))
             || file.Layers.DistinctBy(l => l.Id).Count() != file.Layers.Length
             || file.Layers.Count(l => l.Mark.Tool == EditTool.Spotlight) > 1
-            || (file.Style.Canvas.Backdrop == LookBackdrop.Keep) != file.Backdrop.HasValue)
+            || !ValidBackdrop(file))
             throw new InvalidDataException("Unreadable draft.");
         return file;
     }
+
+    private static bool ValidBackdrop(DraftFile file) =>
+        (file.Style.Canvas.Backdrop == LookBackdrop.Keep) == file.Backdrop.HasValue &&
+        (file.GalleryId == null || file.Backdrop.HasValue);
 
     private static bool Valid(DraftLayer layer)
     {
@@ -122,8 +126,9 @@ public sealed class DraftLibrary(string root)
         if (previous is not null) File.Delete(Thumbnail(folder, previous.Revision));
         var file = new DraftFile(1, revision, DateTimeOffset.UtcNow, previous?.Name,
             replacement || previous is { Replacement: true }, scene.Source.Id, scene.Backdrop?.Id,
-            scene.Crop, scene.Style, [.. scene.Layers.Select(l => new DraftLayer(l.Id, l.Mark, l.Image?.Id))]);
-        if (!scene.Style.IsValid || file.Layers.Any(l => !Valid(l))) throw new InvalidDataException("Invalid draft.");
+            scene.Crop, scene.Style, [.. scene.Layers.Select(l => new DraftLayer(l.Id, l.Mark, l.Image?.Id))], scene.GalleryId);
+        if (!scene.Style.IsValid || !ValidBackdrop(file) || file.Layers.Any(l => !Valid(l)))
+            throw new InvalidDataException("Invalid draft.");
         foreach (var asset in scene.Assets)
         {
             var path = AssetPath(folder, asset.Id);
@@ -157,7 +162,7 @@ public sealed class DraftLibrary(string root)
         if (file.Crop != ScreenshotCropFrame.Normalize(file.Crop, source.Width, source.Height))
             throw new InvalidDataException("Invalid crop.");
         var layers = file.Layers.Select(l => new Layer(l.Id, l.Mark, l.Asset is { } key ? Get(key) : null)).ToImmutableArray();
-        return new(new(source, layers, file.Style, file.Crop, file.Backdrop is { } backdrop ? Get(backdrop) : null),
+        return new(new(source, layers, file.Style, file.Crop, file.Backdrop is { } backdrop ? Get(backdrop) : null, file.GalleryId),
             file.Replacement, file.Revision);
     }
 

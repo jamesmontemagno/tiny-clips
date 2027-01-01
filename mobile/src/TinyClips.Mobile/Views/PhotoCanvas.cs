@@ -95,6 +95,13 @@ internal sealed class PhotoCanvas : SKCanvasView
     public void ActualSize() { focus = null; zoom = 1 / (FitScale * density); pan = default; Refresh(); }
     public void Focus(RectD area) { focus = area; UpdateViewport(); }
 
+    public Action FitForPreview()
+    {
+        var before = (zoom, pan, focus);
+        Fit();
+        return () => { (zoom, pan, focus) = before; UpdateViewport(); };
+    }
+
     private void UpdateViewport()
     {
         // Keep the target in source coordinates when rotation or the keyboard changes the viewport.

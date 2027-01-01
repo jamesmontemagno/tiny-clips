@@ -38,6 +38,7 @@
   <data name="CopyText" xml:space="preserve"><value>텍스트 복사</value></data>
   <data name="Corners" xml:space="preserve"><value>모서리 반경</value></data>
   <data name="Custom" xml:space="preserve"><value>사용자 지정</value></data>
+  <data name="CustomColor" xml:space="preserve"><value>사용자 지정 색</value></data>
   <data name="Default" xml:space="preserve"><value>기본</value></data>
   <data name="Delete" xml:space="preserve"><value>삭제</value></data>
   <data name="DeleteDraft" xml:space="preserve"><value>초안과 편집 가능한 레이어를 삭제할까요? 원본과 내보낸 사본은 바뀌지 않습니다.</value></data>
@@ -113,6 +114,7 @@
   <data name="Gradient" xml:space="preserve"><value>그라데이션</value></data>
   <data name="HeadSize" xml:space="preserve"><value>화살촉 크기</value></data>
   <data name="Height" xml:space="preserve"><value>높이</value></data>
+  <data name="HideInspector" xml:space="preserve"><value>속성 창 숨기기</value></data>
   <data name="Horizontal" xml:space="preserve"><value>가로</value></data>
   <data name="ImportFailed" xml:space="preserve"><value>이미지를 열지 못했습니다. 정지 이미지 PNG, JPEG 또는 WebP를 사용하세요.</value></data>
   <data name="InboxFailed" xml:space="preserve"><value>받은 편지함을 열 수 없습니다. 재시도</value></data>
@@ -120,6 +122,7 @@
   <data name="IncludeBackground" xml:space="preserve"><value>배경 포함</value></data>
   <data name="Incoming" xml:space="preserve"><value>공유 이미지 열기</value></data>
   <data name="InnerRadius" xml:space="preserve"><value>안쪽 반경</value></data>
+  <data name="InvalidColor" xml:space="preserve"><value>16진수 여섯 자리를 입력하세요(예: #3385F5).</value></data>
   <data name="Italic" xml:space="preserve"><value>기울임꼴</value></data>
   <data name="Join" xml:space="preserve"><value>선 연결</value></data>
   <data name="Layers" xml:space="preserve"><value>레이어</value></data>
@@ -148,6 +151,7 @@
   <data name="NoMatches" xml:space="preserve"><value>일치하는 항목이 없습니다. 더 짧은 구문으로 시도하거나 직접 가리세요.</value></data>
   <data name="NoSensitive" xml:space="preserve"><value>민감할 수 있는 텍스트를 찾지 못했습니다. 이미지를 직접 검토하세요.</value></data>
   <data name="NoText" xml:space="preserve"><value>선택한 영역에서 텍스트를 찾지 못했습니다.</value></data>
+  <data name="None" xml:space="preserve"><value>없음</value></data>
   <data name="Number" xml:space="preserve"><value>번호</value></data>
   <data name="OcrFailed" xml:space="preserve"><value>민감한 텍스트를 찾는 데 실패했습니다. 다시 시도하거나 직접 가리세요.</value></data>
   <data name="OcrWarning" xml:space="preserve"><value>기기 내 OCR에서 여러 줄에 걸친 문구 등 일부 텍스트를 놓칠 수 있습니다. 공유하기 전에 이미지 전체를 확인하세요.</value></data>
@@ -165,6 +169,41 @@
   <data name="OutlineWidth" xml:space="preserve"><value>윤곽선 두께</value></data>
   <data name="OutputHint" xml:space="preserve"><value>내보낸 사본은 레이어를 병합하고 원본 메타데이터를 제거합니다.</value></data>
   <data name="Padding" xml:space="preserve"><value>여백</value></data>
+  <data name="Paint_aurora" xml:space="preserve"><value>오로라</value></data>
+  <data name="Paint_black" xml:space="preserve"><value>검정</value></data>
+  <data name="Paint_blue" xml:space="preserve"><value>파랑</value></data>
+  <data name="Paint_brown" xml:space="preserve"><value>갈색</value></data>
+  <data name="Paint_bubblegum" xml:space="preserve"><value>버블검 핑크</value></data>
+  <data name="Paint_candy" xml:space="preserve"><value>사탕</value></data>
+  <data name="Paint_coral" xml:space="preserve"><value>산호색</value></data>
+  <data name="Paint_ember" xml:space="preserve"><value>불씨</value></data>
+  <data name="Paint_forest" xml:space="preserve"><value>숲</value></data>
+  <data name="Paint_glacier" xml:space="preserve"><value>빙하</value></data>
+  <data name="Paint_gray" xml:space="preserve"><value>회색</value></data>
+  <data name="Paint_green" xml:space="preserve"><value>초록색</value></data>
+  <data name="Paint_ink" xml:space="preserve"><value>잉크색</value></data>
+  <data name="Paint_lagoon" xml:space="preserve"><value>라군</value></data>
+  <data name="Paint_lemon" xml:space="preserve"><value>레몬색</value></data>
+  <data name="Paint_lilac" xml:space="preserve"><value>연보라색</value></data>
+  <data name="Paint_mango" xml:space="preserve"><value>망고</value></data>
+  <data name="Paint_midnight" xml:space="preserve"><value>한밤중</value></data>
+  <data name="Paint_mint" xml:space="preserve"><value>민트색</value></data>
+  <data name="Paint_neon" xml:space="preserve"><value>네온</value></data>
+  <data name="Paint_ocean" xml:space="preserve"><value>바다</value></data>
+  <data name="Paint_orange" xml:space="preserve"><value>주황색</value></data>
+  <data name="Paint_peach" xml:space="preserve"><value>복숭아색</value></data>
+  <data name="Paint_pink" xml:space="preserve"><value>분홍색</value></data>
+  <data name="Paint_plum" xml:space="preserve"><value>자두색</value></data>
+  <data name="Paint_prism" xml:space="preserve"><value>프리즘</value></data>
+  <data name="Paint_purple" xml:space="preserve"><value>보라색</value></data>
+  <data name="Paint_red" xml:space="preserve"><value>빨강</value></data>
+  <data name="Paint_sky" xml:space="preserve"><value>하늘색</value></data>
+  <data name="Paint_slate" xml:space="preserve"><value>슬레이트 그레이</value></data>
+  <data name="Paint_sunset" xml:space="preserve"><value>노을</value></data>
+  <data name="Paint_tangerine" xml:space="preserve"><value>귤색</value></data>
+  <data name="Paint_teal" xml:space="preserve"><value>청록색</value></data>
+  <data name="Paint_white" xml:space="preserve"><value>흰색</value></data>
+  <data name="Paint_yellow" xml:space="preserve"><value>노랑</value></data>
   <data name="Paste" xml:space="preserve"><value>붙여넣기</value></data>
   <data name="Photos" xml:space="preserve"><value>사진</value></data>
   <data name="Phrase" xml:space="preserve"><value>이름 또는 문구</value></data>
@@ -230,6 +269,7 @@
   <data name="ShapeKind_Triangle" xml:space="preserve"><value>삼각형</value></data>
   <data name="ShapeKind_XMark" xml:space="preserve"><value>X 표시</value></data>
   <data name="Share" xml:space="preserve"><value>공유</value></data>
+  <data name="ShowInspector" xml:space="preserve"><value>속성 창 표시</value></data>
   <data name="Sides" xml:space="preserve"><value>변 수</value></data>
   <data name="Snap" xml:space="preserve"><value>각도 및 비율 맞추기</value></data>
   <data name="SoftWarning" xml:space="preserve"><value>‘가리기’에는 흐리게, 픽셀화, 단색 스타일이 있습니다. 흐리게 처리하거나 픽셀화해도 아래의 글자를 읽을 수 있으므로 비밀번호, 키 등 기밀 정보에는 ‘단색’을 사용하세요.</value></data>
@@ -276,6 +316,7 @@
   <data name="WebHint" xml:space="preserve"><value>업로드되는 내용은 없습니다. 이 탭을 닫기 전에 편집한 이미지를 다운로드하세요.</value></data>
   <data name="Welcome" xml:space="preserve"><value>사진 또는 스크린샷 편집</value></data>
   <data name="Width" xml:space="preserve"><value>너비</value></data>
+  <data name="YourImage" xml:space="preserve"><value>내 이미지</value></data>
   <data name="Zoom" xml:space="preserve"><value>확대/축소</value></data>
   <data name="ZoomHint" xml:space="preserve"><value>화면 맞춤과 실제 크기 전환</value></data>
 </root>

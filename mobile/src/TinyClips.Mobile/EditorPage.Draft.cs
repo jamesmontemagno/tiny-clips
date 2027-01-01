@@ -98,10 +98,11 @@ internal sealed partial class EditorPage
         }
         void Build()
         {
-            panel.Fields.Clear();
+            panel.Form.Reset();
             panel.Toggle("Restyle", restyle, v => restyle = v);
             panel.Fields.Add(ActionButton(L("Default"), () => Select(Guid.Empty, initial), current == Guid.Empty));
             panel.Fields.Add(ActionButton(L("Custom"), () => Select(null, Scene.Style), current == null));
+            panel.Form.NextColumn();
             foreach (var item in looks.Where(l => l.Id != Guid.Empty))
             {
                 var row = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
@@ -142,6 +143,6 @@ internal sealed partial class EditorPage
             Build();
         }
         Build();
-        await panel.Show(true);
+        await ShowInspector(panel, true);
     }
 }

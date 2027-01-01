@@ -15,6 +15,7 @@
     <PackageReference Include="Platform.Maui.Web" Version="0.9.7-beta" />
     <PackageReference Include="Platform.Maui.Web.Essentials" Version="0.9.7-beta" />
     <PackageReference Include="Platform.Maui.Web.SkiaSharp" Version="0.9.7-beta" />
+    <PackageReference Include="Shiny.Maui.Controls" Version="3.2.3" />
     <!-- 4.152.1 selects Emscripten 3 binaries incompatible with the .NET 11 browser linker. -->
     <PackageReference Include="SkiaSharp.NativeAssets.WebAssembly" Version="4.159.0" />
     <PackageReference Include="SkiaSharp.Views.Maui.Controls" Version="4.159.0" />
@@ -22,7 +23,9 @@
     <PackageReference Include="HarfBuzzSharp.NativeAssets.WebAssembly" Version="15.0.0.100" />
     <Compile Include="../src/TinyClips.Mobile/Views/*.cs" LinkBase="Views" />
     <EmbeddedResource Include="../src/TinyClips.Mobile/Resources/Strings/*.resx" LinkBase="Resources/Strings" />
-    <EmbeddedResource Include="../../shared/backgrounds/images/cobalt-silk.jpg" LogicalName="Gallery.cobalt-silk" />
+    <EmbeddedResource Include="../../shared/backgrounds/catalog.json" LogicalName="Gallery" />
+    <EmbeddedResource Include="../../shared/backgrounds/images/*.jpg" LogicalName="Gallery.%(Filename)" />
+    <EmbeddedResource Include="../../shared/backgrounds/thumbnails/*.jpg" LogicalName="Swatch.%(Filename)" />
     <EmbeddedResource Include="OpenSans-Regular.ttf" LogicalName="PhotoFont" />
     <Content Include="../src/TinyClips.Mobile/Resources/Fonts/Symbols.ttf" Link="wwwroot/Symbols.ttf" />
     <Content Include="../src/TinyClips.Mobile/Resources/Fonts/LICENSE.txt" Link="wwwroot/LICENSE-Symbols.txt" />

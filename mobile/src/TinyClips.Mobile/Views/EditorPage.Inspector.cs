@@ -2,6 +2,32 @@ namespace TinyClips.Mobile;
 
 internal sealed partial class EditorPage
 {
+    private (EditTool Tool, InkColor Color)? pendingInk;
+
+    private static AnnotationSnapshot WithInk(AnnotationSnapshot mark, InkColor color) =>
+        mark.Tool is EditTool.Text or EditTool.Callout
+            ? mark with { Color = color, TextBoxStyle = mark.TextBoxStyle.WithExplicitForeground() }
+            : mark with { Color = color, Gradient = null, StrokeGradient = null };
+
+    private void QuickInks(VerticalStackLayout fields, AnnotationSnapshot mark)
+    {
+        if (mark.Tool is not (EditTool.Arrow or EditTool.Line or EditTool.Pen or EditTool.Shape or
+            EditTool.Text or EditTool.Callout or EditTool.Counter)) return;
+        var choices = SwatchGrid.Inks(color => Run(() =>
+        {
+            if (Selected is { } layer) Put(layer with { Mark = WithInk(layer.Mark, color) }, true);
+            else
+            {
+                // Don't create a draft or an undo step until a mark is actually drawn.
+                pendingInk = (mark.Tool, color);
+                Present(mark.Tool);
+            }
+            return Task.CompletedTask;
+        }));
+        if (mark.StrokeGradient == null && mark.Gradient == null) choices.SelectInk(mark.Color);
+        fields.Add(choices);
+    }
+
     private async Task EditLabel(EditTool tool)
     {
         var template = PhotoTools.Template(Scene, tool, label: callout);
@@ -77,32 +103,31 @@ internal sealed partial class EditorPage
         }
         void Paint(bool fill)
         {
-            bool gradient = fill ? mark.FillGradient != null : mark.StrokeGradient != null;
-            var current = fill ? mark.FillColor : mark.Color;
-            var key = fill ? "Fill" : "Color";
-            void Set(AnnotationGradient? g, bool rebuild) => Change(fill ? mark with { FillGradient = g }
-                : mark with { StrokeGradient = g, Gradient = null }, rebuild);
-            if (!gradient)
-                panel.Swatch(key, current, c => Change(fill ? mark with { FillColor = c } : mark with { Color = c }));
+            var gradient = fill ? mark.FillGradient : mark.StrokeGradient ?? (mark.Gradient is { } named ? AnnotationGradient.For(named) : null);
+            void Set(AnnotationGradient? g, bool rebuild = true)
+            {
+                gradient = g;
+                Change(fill ? mark with { FillGradient = g } : mark with { StrokeGradient = g, Gradient = null }, rebuild);
+            }
+            if (gradient == null)
+                panel.Swatch(fill ? "Fill" : "Color", fill ? mark.FillColor : mark.Color,
+                    c => Change(fill ? mark with { FillColor = c } : mark with { Color = c }), inks: !fill);
             if (!mark.Tool.UsesGradient()) return;
-            panel.Toggle(fill ? "FillGradient" : "Gradient", gradient, b => Set(b ? AnnotationGradient.For(StrokeGradient.Lagoon) : null, true));
-            if (!gradient) return;
-            AnnotationGradient Active() => (fill ? mark.FillGradient : mark.StrokeGradient)!;
-            var colors = Active();
-            var row = new HorizontalStackLayout { Spacing = 8 };
+            panel.Toggle(fill ? "FillGradient" : "Gradient", gradient != null,
+                b => Set(b ? AnnotationGradient.For(StrokeGradient.Lagoon) : null));
+            if (gradient == null) return;
+            var choices = new SwatchGrid(3);
             foreach (var preset in Enum.GetValues<StrokeGradient>())
             {
                 var pair = AnnotationGradient.For(preset);
-                var chip = new Button { WidthRequest = 60, HeightRequest = 48, CornerRadius = 20,
-                    Background = new LinearGradientBrush([new GradientStop(pair.Start.MauiColor(), 0), new GradientStop(pair.End.MauiColor(), 1)], new(0, 0), new(1, 1)) };
-                SemanticProperties.SetDescription(chip, Name(preset));
-                chip.Clicked += (_, _) => Set(pair, true);
-                row.Add(chip);
+                var key = "StrokeGradient_" + preset;
+                choices.Choice(key, SwatchGrid.Paint(pair.Start, pair.End), () => Set(pair with { Angle = gradient.Angle }));
+                if (pair.Start == gradient.Start && pair.End == gradient.End) choices.Select(key);
             }
-            panel.Fields.Add(new ScrollView { Orientation = ScrollOrientation.Horizontal, HeightRequest = 48, Content = row });
-            panel.Swatch("Start", colors.Start, c => Set(Active() with { Start = c }, false));
-            panel.Swatch("End", colors.End, c => Set(Active() with { End = c }, false));
-            panel.Number("Angle", colors.Angle ?? 45, 0, 360, n => Set(Active() with { Angle = n }, false));
+            panel.Fields.Add(choices);
+            panel.Swatch("Start", gradient.Start, c => Set(gradient with { Start = c }));
+            panel.Swatch("End", gradient.End, c => Set(gradient with { End = c }));
+            panel.Number("Angle", gradient.Angle ?? 45, 0, 360, n => Set(gradient with { Angle = n }, false), suffix: "\u00b0");
         }
         void Stroke()
         {
@@ -181,7 +206,8 @@ internal sealed partial class EditorPage
             panel.Choice("Font", new[] { "sans-serif", "serif", "monospace" }, mark.FontFamily,
                 font => L(font == "serif" ? "Serif" : font == "monospace" ? "Mono" : "System"), f => Change(mark with { FontFamily = f }));
 #endif
-            panel.Swatch("Color", mark.Color, c => Change(mark with { Color = c, TextBoxStyle = mark.TextBoxStyle.WithExplicitForeground() }));
+            if (addingLabel) panel.Form.NextColumn();
+            panel.Swatch("Color", mark.Color, c => Change(WithInk(mark, c)), inks: true);
             panel.Toggle("Bold", mark.Bold, v => Change(mark with { Bold = v }));
             panel.Toggle("Italic", mark.Italic, v => Change(mark with { Italic = v }));
             panel.Toggle("Underline", mark.Underline, v => Change(mark with { Underline = v }));
@@ -236,7 +262,7 @@ internal sealed partial class EditorPage
         }
         void Build()
         {
-            panel.Fields.Clear();
+            panel.Form.Reset();
             switch (mark.Tool)
             {
                 case EditTool.Arrow or EditTool.Line or EditTool.Pen or EditTool.Shape: Stroke(); break;
@@ -247,7 +273,7 @@ internal sealed partial class EditorPage
                     var p = mark.Pointer ?? PointerAppearance.Default;
                     void Pointer(PointerAppearance v) { p = v; Change(mark with { Pointer = v }); }
                     panel.Options("Style", p.Style, v => Pointer(p with { Style = v }));
-                    panel.Swatch("Fill", p.Fill, v => Pointer(p with { Fill = v }));
+                    panel.Swatch("Fill", p.Fill, v => Pointer(p with { Fill = v }), inks: true);
                     panel.Swatch("Outline", p.Stroke, v => Pointer(p with { Stroke = v }));
                     panel.Number("StrokeWidth", p.StrokeWidth, 0, 20, v => Pointer(p with { StrokeWidth = v }));
                     panel.Number("Opacity", p.Opacity, 0, 1, v => Pointer(p with { Opacity = v }), .01);
@@ -255,7 +281,7 @@ internal sealed partial class EditorPage
                     break;
                 case EditTool.Counter:
                     panel.Number("Number", mark.Number, 1, 9999, v => Change(mark with { Number = (int)v }), slider: false);
-                    panel.Swatch("Fill", mark.Color, c => Change(mark with { Color = c }));
+                    panel.Swatch("Fill", mark.Color, c => Change(mark with { Color = c }), inks: true);
                     panel.Swatch("EditTool_Text", mark.TextColor, c => Change(mark with { TextColor = c }));
                     break;
                 case EditTool.Magnify:
@@ -271,12 +297,13 @@ internal sealed partial class EditorPage
                     var light = mark.Spotlight;
                     void Tint(SpotlightStyle v) { light = v; Change(mark with { Spotlight = v }); }
                     panel.Options("Shape", light.Shape, s => Tint(light with { Shape = s }));
-                    panel.Swatch("Color", light.Color, c => Tint(light with { Color = c }), true);
+                    panel.Swatch("Color", light.Color, c => Tint(light with { Color = c }), opaque: true, inks: true);
                     panel.Number("Opacity", light.Opacity, 0, 1, n => Tint(light with { Opacity = n }), .01);
                     panel.Toggle("IncludeBackground", light.IncludeBackground, b => Tint(light with { IncludeBackground = b }));
                     break;
             }
             if (addingLabel) return;
+            panel.Form.NextColumn();
             panel.Heading("Position");
             panel.Toggle("Snap", snap, b => snap = b);
             PositionFields(panel, () => mark, m => Change(m, true), () => lockAspect, layer.Image);

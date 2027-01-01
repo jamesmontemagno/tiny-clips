@@ -38,6 +38,7 @@
   <data name="CopyText" xml:space="preserve"><value>复制文字</value></data>
   <data name="Corners" xml:space="preserve"><value>圆角半径</value></data>
   <data name="Custom" xml:space="preserve"><value>自定义</value></data>
+  <data name="CustomColor" xml:space="preserve"><value>自定义颜色</value></data>
   <data name="Default" xml:space="preserve"><value>默认</value></data>
   <data name="Delete" xml:space="preserve"><value>删除</value></data>
   <data name="DeleteDraft" xml:space="preserve"><value>删除此草稿和可编辑图层？原图和导出的副本不会改变。</value></data>
@@ -113,6 +114,7 @@
   <data name="Gradient" xml:space="preserve"><value>渐变</value></data>
   <data name="HeadSize" xml:space="preserve"><value>箭头大小</value></data>
   <data name="Height" xml:space="preserve"><value>高度</value></data>
+  <data name="HideInspector" xml:space="preserve"><value>隐藏检查器</value></data>
   <data name="Horizontal" xml:space="preserve"><value>水平</value></data>
   <data name="ImportFailed" xml:space="preserve"><value>无法打开图片。请尝试静态 PNG、JPEG 或 WebP。</value></data>
   <data name="InboxFailed" xml:space="preserve"><value>无法打开收件箱。重试</value></data>
@@ -120,6 +122,7 @@
   <data name="IncludeBackground" xml:space="preserve"><value>包括背景</value></data>
   <data name="Incoming" xml:space="preserve"><value>打开共享图像</value></data>
   <data name="InnerRadius" xml:space="preserve"><value>内半径</value></data>
+  <data name="InvalidColor" xml:space="preserve"><value>请输入六位十六进制数，例如 #3385F5。</value></data>
   <data name="Italic" xml:space="preserve"><value>斜体</value></data>
   <data name="Join" xml:space="preserve"><value>线条连接</value></data>
   <data name="Layers" xml:space="preserve"><value>图层</value></data>
@@ -148,6 +151,7 @@
   <data name="NoMatches" xml:space="preserve"><value>没有匹配项。请尝试更短的短语或手动遮盖。</value></data>
   <data name="NoSensitive" xml:space="preserve"><value>未找到可能敏感的文本。请手动检查图片。</value></data>
   <data name="NoText" xml:space="preserve"><value>在所选区域中未找到文本。</value></data>
+  <data name="None" xml:space="preserve"><value>无</value></data>
   <data name="Number" xml:space="preserve"><value>编号</value></data>
   <data name="OcrFailed" xml:space="preserve"><value>查找敏感文本失败。请重试或手动遮盖。</value></data>
   <data name="OcrWarning" xml:space="preserve"><value>设备上的 OCR 可能漏掉文本，包括跨行短语。分享前请检查整张图像。</value></data>
@@ -165,6 +169,41 @@
   <data name="OutlineWidth" xml:space="preserve"><value>轮廓宽度</value></data>
   <data name="OutputHint" xml:space="preserve"><value>导出的副本不含可编辑图层或原始元数据。</value></data>
   <data name="Padding" xml:space="preserve"><value>内边距</value></data>
+  <data name="Paint_aurora" xml:space="preserve"><value>极光</value></data>
+  <data name="Paint_black" xml:space="preserve"><value>黑色</value></data>
+  <data name="Paint_blue" xml:space="preserve"><value>蓝色</value></data>
+  <data name="Paint_brown" xml:space="preserve"><value>棕色</value></data>
+  <data name="Paint_bubblegum" xml:space="preserve"><value>泡泡糖粉</value></data>
+  <data name="Paint_candy" xml:space="preserve"><value>糖果</value></data>
+  <data name="Paint_coral" xml:space="preserve"><value>珊瑚色</value></data>
+  <data name="Paint_ember" xml:space="preserve"><value>余烬</value></data>
+  <data name="Paint_forest" xml:space="preserve"><value>森林</value></data>
+  <data name="Paint_glacier" xml:space="preserve"><value>冰川</value></data>
+  <data name="Paint_gray" xml:space="preserve"><value>灰色</value></data>
+  <data name="Paint_green" xml:space="preserve"><value>绿色</value></data>
+  <data name="Paint_ink" xml:space="preserve"><value>墨色</value></data>
+  <data name="Paint_lagoon" xml:space="preserve"><value>潟湖</value></data>
+  <data name="Paint_lemon" xml:space="preserve"><value>柠檬黄</value></data>
+  <data name="Paint_lilac" xml:space="preserve"><value>丁香紫</value></data>
+  <data name="Paint_mango" xml:space="preserve"><value>芒果</value></data>
+  <data name="Paint_midnight" xml:space="preserve"><value>午夜</value></data>
+  <data name="Paint_mint" xml:space="preserve"><value>薄荷绿</value></data>
+  <data name="Paint_neon" xml:space="preserve"><value>霓虹</value></data>
+  <data name="Paint_ocean" xml:space="preserve"><value>海洋</value></data>
+  <data name="Paint_orange" xml:space="preserve"><value>橙色</value></data>
+  <data name="Paint_peach" xml:space="preserve"><value>蜜桃色</value></data>
+  <data name="Paint_pink" xml:space="preserve"><value>粉色</value></data>
+  <data name="Paint_plum" xml:space="preserve"><value>李子紫</value></data>
+  <data name="Paint_prism" xml:space="preserve"><value>棱镜</value></data>
+  <data name="Paint_purple" xml:space="preserve"><value>紫色</value></data>
+  <data name="Paint_red" xml:space="preserve"><value>红色</value></data>
+  <data name="Paint_sky" xml:space="preserve"><value>天蓝色</value></data>
+  <data name="Paint_slate" xml:space="preserve"><value>岩灰色</value></data>
+  <data name="Paint_sunset" xml:space="preserve"><value>日落</value></data>
+  <data name="Paint_tangerine" xml:space="preserve"><value>橘色</value></data>
+  <data name="Paint_teal" xml:space="preserve"><value>蓝绿色</value></data>
+  <data name="Paint_white" xml:space="preserve"><value>白色</value></data>
+  <data name="Paint_yellow" xml:space="preserve"><value>黄色</value></data>
   <data name="Paste" xml:space="preserve"><value>粘贴</value></data>
   <data name="Photos" xml:space="preserve"><value>照片</value></data>
   <data name="Phrase" xml:space="preserve"><value>名称或短语</value></data>
@@ -230,6 +269,7 @@
   <data name="ShapeKind_Triangle" xml:space="preserve"><value>三角形</value></data>
   <data name="ShapeKind_XMark" xml:space="preserve"><value>叉号</value></data>
   <data name="Share" xml:space="preserve"><value>共享</value></data>
+  <data name="ShowInspector" xml:space="preserve"><value>显示检查器</value></data>
   <data name="Sides" xml:space="preserve"><value>边数</value></data>
   <data name="Snap" xml:space="preserve"><value>吸附角度与比例</value></data>
   <data name="SoftWarning" xml:space="preserve"><value>“遮盖”提供模糊、像素化和纯色三种样式。请用“纯色”遮盖密码、密钥等机密信息，因为模糊或像素化处理后，底下的文字仍可能清晰可辨。</value></data>
@@ -276,6 +316,7 @@
   <data name="WebHint" xml:space="preserve"><value>不会上传任何内容。关闭此标签页前，请下载编辑结果。</value></data>
   <data name="Welcome" xml:space="preserve"><value>编辑照片或截图</value></data>
   <data name="Width" xml:space="preserve"><value>宽度</value></data>
+  <data name="YourImage" xml:space="preserve"><value>自选图片</value></data>
   <data name="Zoom" xml:space="preserve"><value>缩放</value></data>
   <data name="ZoomHint" xml:space="preserve"><value>切换适应屏幕和实际大小</value></data>
 </root>

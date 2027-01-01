@@ -159,6 +159,37 @@ public class PhotoSceneTests
     }
 
     [Fact]
+    public void BrowsingBackgroundsKeepsTheLastPaintAndApplyingIsOneUndoStep()
+    {
+        var session = new PhotoSession(Protected(SKColors.White));
+        var original = session.Scene;
+        var edit = new PhotoBackgroundEdit(original);
+        edit.Select(LookBackdrop.Keep);
+        Assert.Equal(original, edit.Preview);
+        edit.Use(ScreenshotPalette.Gradients.First(p => p.Id == "ocean"));
+        edit.Canvas = edit.Canvas with { Direction = 90, Padding = 25 };
+        var gradient = edit.Preview;
+        edit.Select(LookBackdrop.Keep);
+        Assert.Equal(gradient, edit.Preview);
+        var image = Source(SKColors.Yellow);
+        edit.Use(image);
+        edit.Select(LookBackdrop.Gradient);
+        Assert.Equal(gradient, edit.Preview);
+        edit.Use(ScreenshotPalette.Gradients.First(p => p.Id == "sunset"));
+        Assert.Equal(90, edit.Canvas.Direction);
+        Assert.Equal(25, edit.Canvas.Padding);
+        edit.Select(LookBackdrop.Keep);
+        Assert.Same(image, edit.Preview.Backdrop);
+        edit.Use(ScreenshotPalette.Solids.First(p => p.Id == "mint"));
+        session.Commit(edit.Preview);
+        using var bitmap = SKBitmap.Decode(PhotoRenderer.Encode(session.Scene, new(), Token));
+        Assert.Equal(new SKColor(105, 219, 158), bitmap.GetPixel(4, 4));
+        session.Undo();
+        Assert.Same(original, session.Scene);
+        Assert.False(session.CanUndo);
+    }
+
+    [Fact]
     public void SpotlightCanTintTheFrameOrOnlyTheOpaquePartsOfThePhoto()
     {
         using var pixels = new SKBitmap(80, 40);

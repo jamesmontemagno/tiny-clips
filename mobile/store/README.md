@@ -38,7 +38,8 @@ Use the **uncaptioned** Android tablet images, not the promotional composites, f
 | 02 Mask private details | In the dark editor, solid black masks cover a guest's email and entry code on a check-in pass. |
 | 03 Number each step | A coastal map has a drawn route, three numbered stops and a Start here callout. Stop 2 is selected. |
 | 04 Frame your photos (phone) | An italic Riviera title sits above a lighthouse in a photo with rounded corners and a pearlescent background. |
-| 04 Frame your photos (tablet) | Beside a lighthouse photo, the Background panel shows color swatches and controls for padding and rounded corners. |
+| 04 Frame your photos (iPad and 7-inch tablet) | A lighthouse photo framed in Prism Bloom sits beside 11 background thumbnails and a plus button to add your own. |
+| 04 Frame your photos (10-inch tablet) | A blue-to-teal gradient frames a lighthouse. Both colors, the angle and 12 presets are beside the photo. |
 
 ## Listing copy
 
@@ -54,7 +55,7 @@ Use the **uncaptioned** Android tablet images, not the promotional composites, f
 
 Show someone where to tap, explain a route or hide a code before you send a screenshot. Tiny Clips edits photos and screenshots on your device, without an account.
 
-Point to a detail with a curved arrow or a magnifying lens. Draw, add a callout or number the steps. Crop the image, choose a background and adjust the corners, padding and shadow. On a tablet, keep the layers and adjustments beside your work.
+Point to a detail with a curved arrow or a magnifying lens. Draw, add a callout or number the steps. Frame your photo with a color, a two-color gradient, a built-in background or your own picture. Adjust the crop, corners, padding and shadow. On a tablet, keep tools, colors and layers in view while you work.
 
 Search for text in an image and review suggested redactions. Use solid masks for secrets. Text recognition can miss things, and blur or pixelation can leave details readable. Check the finished image before sharing.
 
@@ -64,4 +65,4 @@ Keep an editable draft or choose Quick Edit to skip saving one. Drafts retain th
 
 The artwork shows the running Release app, not a mock interface. The medium and large iPhone posters scale the same iPhone 17 capture proportionally. For iPhone Duo, capture the same edit on the outer display, then unfold the simulator to capture the inner display with its tool rail and inspector. The iPad Pro and both Android tablets use their own landscape layouts. The travel examples are fictional; the lighthouse is generated artwork. The headline typeface is [Bricolage Grotesque](https://fonts.google.com/specimen/Bricolage+Grotesque).
 
-Capture without personal data or notifications. In order: point an arrow at a lens; select Redact in dark mode with two solid masks; move the second numbered marker on a route; show a framed image with a title on phones or the Background panel on tablets. Keep native controls visible. Save opaque RGB JPEGs without location metadata. From the repo root on macOS, run `python3 mobile/ci/check_artwork.py` and inspect the images at thumbnail and full size.
+Capture without personal data or notifications. In order: point an arrow at a lens; select Redact in dark mode with two solid masks; select the second numbered marker on a route; show a framed image with a title on phones, the image gallery on iPad and the 7-inch tablet, or the gradient presets on the 10-inch tablet. Keep native controls visible. Save opaque RGB JPEGs without location metadata. From the repo root on macOS, run `python3 mobile/ci/check_artwork.py` and inspect the images at thumbnail and full size.

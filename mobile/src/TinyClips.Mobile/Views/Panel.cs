@@ -1,13 +1,60 @@
 using System.Globalization;
+#if BROWSER
+using Microsoft.Maui.Platform.Web;
+#endif
 
 namespace TinyClips.Mobile;
+
+internal sealed class InspectorFields : Grid
+{
+    private readonly VerticalStackLayout first = new() { Spacing = 8 };
+    private readonly VerticalStackLayout second = new() { Spacing = 8, IsVisible = false };
+    public VerticalStackLayout Current => second.IsVisible ? second : first;
+
+    public InspectorFields()
+    {
+        ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star)];
+        RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto)];
+        Add(first);
+        this.Add(second, 0, 1);
+        ArrangeGroups();
+        SizeChanged += (_, _) => ArrangeGroups();
+    }
+
+    public void Reset()
+    {
+        first.Clear();
+        second.Clear();
+        second.IsVisible = false;
+        ArrangeGroups();
+    }
+
+    public void NextColumn()
+    {
+        second.IsVisible = true;
+        ArrangeGroups();
+    }
+
+    private void ArrangeGroups()
+    {
+        // Keep the same inputs (and focus) when a side inspector moves below the canvas.
+        var split = second.IsVisible && Width >= 680;
+        ColumnSpacing = split ? 24 : 0;
+        RowSpacing = !split && second.IsVisible ? 8 : 0;
+        Grid.SetColumnSpan(first, split ? 1 : 2);
+        Grid.SetColumnSpan(second, split ? 1 : 2);
+        Grid.SetColumn(second, split ? 1 : 0);
+        Grid.SetRow(second, split ? 0 : 1);
+    }
+}
 
 internal sealed partial class Panel : Grid
 {
     private readonly TaskCompletionSource<bool> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Label title;
     private readonly Button? apply;
-    public VerticalStackLayout Fields { get; } = new() { Spacing = 12, Padding = new Thickness(20, 4, 20, 24) };
+    public InspectorFields Form { get; } = new() { Padding = new Thickness(16, 4, 16, 24) };
+    public VerticalStackLayout Fields => Form.Current;
     public Page Owner { get; private set; }
     public Task<bool> Result => completion.Task;
     public void End(bool accepted) => completion.TrySetResult(accepted);
@@ -28,7 +75,7 @@ internal sealed partial class Panel : Grid
             header.Add(apply, 2, 0);
         }
         Add(header);
-        this.Add(new ScrollView { Content = Fields }, 0, 2);
+        this.Add(new ScrollView { Content = Form }, 0, 2);
     }
 
     public void Preview(PhotoCanvas canvas)
@@ -47,10 +94,17 @@ internal sealed partial class Panel : Grid
         var page = new ContentPage { Title = title.Text, Content = this, SafeAreaEdges = SafeAreaEdges.All };
         Surface(page);
         var navigation = Owner.Navigation;
-        Owner = page;
 #if IOS
         ConfigurePresentation(page, large);
+#elif BROWSER
+        if (Owner.Window is { Width: >= 560, Height: >= 440 })
+        {
+            WebPage.SetModalPresentationStyle(page, WebModalPresentationStyle.Dialog);
+            WebPage.SetModalWidth(page, 424);
+            WebPage.SetModalHeight(page, large ? 600 : 420);
+        }
 #endif
+        Owner = page;
         var app = Application.Current!;
         void Popped(object? sender, ModalPoppedEventArgs e) { if (e.Modal == page) End(false); }
         app.ModalPopped += Popped;
@@ -75,7 +129,7 @@ internal sealed partial class Panel : Grid
         return await panel.Show() ? choice : null;
     }
 
-    public static View Item(string glyph, string text, Action tap)
+    public static View Item(string glyph, string text, Action tap, bool selected = false)
     {
         var icon = Icon(glyph, tap, label: text);
         icon.InputTransparent = true;
@@ -85,8 +139,15 @@ internal sealed partial class Panel : Grid
         label.Margin = new Thickness(0, 4, 8, 4);
         AutomationProperties.SetIsInAccessibleTree(label, false);
         var target = ActionButton("", tap);
-        SemanticProperties.SetDescription(target, text);
+        SemanticProperties.SetDescription(target, selected ? Format("Selected", text) : text);
         target.AutomationId = "Choice_" + glyph;
+        if (selected)
+        {
+            target.CornerRadius = 14;
+            target.BorderWidth = 2;
+            target.SetAppThemeColor(Button.BorderColorProperty, Blue, Sky);
+            label.FontAttributes = FontAttributes.Bold;
+        }
         var row = new Grid { ColumnDefinitions = [new(48), new(GridLength.Star)] };
         row.Add(icon);
         row.Add(label, 1, 0);
@@ -168,10 +229,12 @@ internal sealed partial class Panel : Grid
             SemanticProperties.SetDescription(readout, L(key) + ", " + readout.Text);
             change(current);
         }
-        Field(key, readout);
+        readout.Padding = new Thickness(4, 0);
+        readout.MinimumWidthRequest = 54;
+        var row = Field(key, readout);
         SemanticProperties.SetDescription(readout, L(key) + ", " + readout.Text);
         if (!slider || min >= max) return;
-        bar = new Slider { Maximum = max, Minimum = min, Value = value, Margin = new Thickness(0, -14, 0, 0), MinimumHeightRequest = 48 };
+        bar = new Slider { Maximum = max, Minimum = min, Value = value, MinimumHeightRequest = 48 };
         bar.SetAppThemeColor(Slider.MinimumTrackColorProperty, Blue, Sky);
 #if ANDROID
         bar.SetAppThemeColor(Slider.ThumbColorProperty, Blue, Sky);
@@ -179,60 +242,115 @@ internal sealed partial class Panel : Grid
 #endif
         bar.ValueChanged += (_, e) => Update(e.NewValue);
         SemanticProperties.SetDescription(bar, L(key));
-        Fields.Add(bar);
+        var track = new ColumnDefinition(new GridLength(1.2, GridUnitType.Star));
+        row.ColumnDefinitions.Insert(1, track);
+        row.RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto)];
+        Grid.SetColumn(readout, 2);
+        row.Add(bar, 1, 0);
+        row.SizeChanged += (_, _) =>
+        {
+            var stack = row.Width - readout.Width < 196;
+            track.Width = stack ? new(0) : new(1.2, GridUnitType.Star);
+            Grid.SetColumn(bar, stack ? 0 : 1);
+            Grid.SetColumnSpan(bar, stack ? 3 : 1);
+            Grid.SetRow(bar, stack ? 1 : 0);
+        };
     }
 
-    public void Swatch(string key, InkColor color, Action<InkColor> change, bool opaque = false)
+    public void Swatch(string key, InkColor color, Action<InkColor> change, bool opaque = false, bool inks = false)
     {
-        var chip = new Button { WidthRequest = 68, HeightRequest = 48, CornerRadius = 24,
-            BorderWidth = 1, BorderColor = MutedInk, BackgroundColor = color.MauiColor() };
-        chip.Clicked += async (_, _) =>
+        var row = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(40)], ColumnSpacing = 10 };
+        var name = Caption(L(key));
+        var value = Caption("", 15, muted: true);
+        var chip = new ContentView { HeightRequest = 32, WidthRequest = 32, VerticalOptions = LayoutOptions.Center };
+        SwatchGrid? choices = null;
+        var target = ActionButton("", () => { });
+        target.Clicked += async (_, _) => await Guard(Owner, async () =>
         {
-            if (await PickColor(Owner, color, opaque) is not { } picked) return;
-            chip.BackgroundColor = picked.MauiColor();
+            if (await PickColor(Owner, color, opaque) is { } picked) Choose(picked);
+        });
+        target.AutomationId = key;
+        ToolTipProperties.SetText(target, L("CustomColor"));
+        SemanticProperties.SetHint(target, L("CustomColor"));
+        AutomationProperties.SetIsInAccessibleTree(name, false);
+        AutomationProperties.SetIsInAccessibleTree(value, false);
+        row.Add(name);
+        row.Add(value, 1, 0);
+        row.Add(chip, 2, 0);
+        row.Add(target);
+        Grid.SetColumnSpan(target, 3);
+        Fields.Add(row);
+        if (inks) Fields.Add(choices = SwatchGrid.Inks(Choose));
+        void Choose(InkColor picked)
+        {
             color = picked;
-            change(picked);
-        };
-        Field(key, chip);
+            Sync();
+            change(color);
+        }
+        void Sync()
+        {
+            value.Text = color.A == 0 ? L("None") : SpotlightStyle.FormatColor(color) + (color.A == 255 ? "" : $"  {color.A / 255d:P0}");
+            chip.Content = SwatchGrid.Paint(color);
+            SemanticProperties.SetDescription(target, L(key) + ", " + value.Text);
+            choices?.SelectInk(color);
+        }
+        Sync();
     }
 
 #if !IOS
     public static async Task<InkColor?> PickColor(Page page, InkColor initial, bool opaque)
     {
-        var panel = new Panel(page, L("Color"), true);
+        var panel = new Panel(page, L("CustomColor"), true);
         var color = opaque ? initial with { A = byte.MaxValue } : initial;
         var hex = new Entry { Text = SpotlightStyle.FormatColor(color), Placeholder = "#RRGGBB",
             IsTextPredictionEnabled = false, IsSpellCheckEnabled = false, MinimumHeightRequest = 48 };
         TextField(hex);
         SemanticProperties.SetDescription(hex, L("Color"));
-#if ANDROID
         var picker = new Shiny.Maui.Controls.ColorPicker.ColorPicker { SelectedColor = (color with { A = byte.MaxValue }).MauiColor(),
-            ShowOpacity = false, ShowHexInput = false, ShowPreview = false };
-        picker.ColorChanged += (_, _) => hex.Text = SpotlightStyle.FormatColor(InkColorOf(picker.SelectedColor));
-        panel.Fields.Add(picker);
+            ShowOpacity = false, ShowHexInput = false, ShowPreview = false, AutomationId = "Spectrum" };
+#if ANDROID
+        // A vertical spectrum drag must not scroll the form or dismiss the Material sheet.
+        foreach (var surface in picker.GetVisualTreeDescendants().OfType<GraphicsView>())
+            surface.StartInteraction += (_, _) =>
+                (surface.Handler?.PlatformView as Android.Views.View)?.Parent?.RequestDisallowInterceptTouchEvent(true);
 #endif
-        var swatch = new BoxView { Color = color.MauiColor(), CornerRadius = 12, HeightRequest = 48, VerticalOptions = LayoutOptions.Center };
+        panel.Fields.Add(picker);
+        var swatch = new BoxView { Color = color.MauiColor() };
         var row = new Grid { ColumnDefinitions = [new(48), new(GridLength.Star)], ColumnSpacing = 12 };
-        row.Add(swatch);
+        row.Add(SwatchGrid.OverCheckerboard(swatch));
         row.Add(hex, 1, 0);
         panel.Fields.Add(row);
-        hex.TextChanged += (_, e) =>
-        {
-            var text = e.NewTextValue;
-            var valid = SpotlightStyle.TryParseColor(text?.Length == 6 ? "#" + text : text, out var rgb);
-            panel.AllowApply(valid);
-            if (!valid) return;
-            color = rgb with { A = color.A };
-            swatch.Color = color.MauiColor();
-#if ANDROID
-            if (InkColorOf(picker.SelectedColor) != rgb) picker.SelectedColor = rgb.MauiColor();
-#endif
-        };
+        var error = Caption(L("InvalidColor"), 15);
+        error.IsVisible = false;
+        panel.Fields.Add(error);
         if (!opaque) panel.Number("Opacity", Math.Round(color.A * 100d / 255), 0, 100, v =>
         {
             color = color with { A = (byte)Math.Round(v * 255 / 100) };
             swatch.Color = color.MauiColor();
         }, suffix: "%");
+        var inks = SwatchGrid.Inks(ink => hex.Text = SpotlightStyle.FormatColor(ink));
+        inks.SelectInk(color with { A = byte.MaxValue });
+        panel.Fields.Add(inks);
+        bool syncing = false;
+        picker.ColorChanged += (_, _) =>
+        {
+            if (!syncing) hex.Text = SpotlightStyle.FormatColor(InkColorOf(picker.SelectedColor));
+        };
+        hex.TextChanged += (_, e) =>
+        {
+            var text = e.NewTextValue?.Trim();
+            var valid = SpotlightStyle.TryParseColor(text?.Length == 6 ? "#" + text : text, out var rgb);
+            panel.AllowApply(valid);
+            error.IsVisible = !valid;
+            if (!valid) return;
+            color = rgb with { A = color.A };
+            swatch.Color = color.MauiColor();
+            inks.SelectInk(rgb);
+            if (InkColorOf(picker.SelectedColor) == rgb) return;
+            syncing = true;
+            picker.SelectedColor = rgb.MauiColor();
+            syncing = false;
+        };
         return await panel.Show(true) ? color : null;
     }
 #endif

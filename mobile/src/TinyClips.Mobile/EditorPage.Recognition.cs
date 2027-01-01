@@ -29,6 +29,7 @@ internal sealed partial class EditorPage
         panel.Fields.Add(search);
         var controls = new VerticalStackLayout { Spacing = 8 };
         panel.Fields.Add(controls);
+        panel.Form.NextColumn();
         var apply = ActionButton(L("ApplyMasks"), () => panel.End(true), true);
         panel.Fields.Add(apply);
         panel.Note(L("OcrWarning"));

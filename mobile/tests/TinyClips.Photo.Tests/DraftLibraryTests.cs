@@ -66,6 +66,31 @@ public sealed class DraftLibraryTests : IDisposable
     }
 
     [Fact]
+    public void GallerySelectionSurvivesReopeningButOlderImageDraftsDontNeedACatalogEntry()
+    {
+        var edit = new PhotoBackgroundEdit(PhotoSceneTests.Protected(SKColors.White));
+        edit.Use(PhotoSceneTests.Source(SKColors.Green), "jade-glass");
+        Library.Save(id, edit.Preview, 1, false);
+        var saved = Library.Open(id).Scene;
+        Assert.Equal("jade-glass", saved.GalleryId);
+        using var export = SKBitmap.Decode(PhotoRenderer.Encode(saved, new(), Token));
+        Assert.Equal(saved.Visible.Width + 96, export.Width);
+
+        var path = FileInDraft("draft.json");
+        var older = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        older.Remove("GalleryId");
+        File.WriteAllText(path, older.ToJsonString());
+        var restored = Library.Open(id).Scene;
+        Assert.Null(restored.GalleryId);
+        Assert.Equal(PhotoRenderer.Encode(saved, new(), Token), PhotoRenderer.Encode(restored, new(), Token));
+        edit.Use(PhotoSceneTests.Source(SKColors.Red));
+        Assert.Null(edit.Preview.GalleryId);
+        edit.Select(LookBackdrop.None);
+        Assert.Throws<InvalidDataException>(() => Library.Save(id, edit.Preview with { GalleryId = "jade-glass" }, 2, false));
+        Assert.NotNull(Library.Open(id).Scene.Backdrop);
+    }
+
+    [Fact]
     public void InterruptedPublishPreservesLastRevisionHidesOldThumbnailAndCanRetry()
     {
         var scene = PhotoSceneTests.Protected(SKColors.Black);

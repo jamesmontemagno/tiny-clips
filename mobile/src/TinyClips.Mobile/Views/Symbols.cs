@@ -13,6 +13,7 @@ internal static class Symbols
         "Export" => ("square.and.arrow.up", "\ue6b8"),
         "Tools" => ("square.grid.2x2", "\ue9b0"),
         "Layers" => ("square.3.layers.3d", "\ue53b"),
+        "HideInspector" => ("sidebar.right", "\ue53b"),
         "Adjust" => ("slider.horizontal.3", "\ue429"),
         "Delete" or "Discard" => ("trash", "\ue92e"),
         "Rename" => ("pencil", "\ue746"),

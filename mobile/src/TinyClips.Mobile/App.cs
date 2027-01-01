@@ -11,7 +11,9 @@ internal sealed class App : Application
     public static MauiApp Create()
     {
         var builder = MauiApp.CreateBuilder().UseMauiApp<App>().UseSkiaSharp();
-#if ANDROID
+#if IOS
+        builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<GlassGroup, GlassGroupHandler>());
+#elif ANDROID
         builder.UseShinyControls().ConfigureFonts(fonts => fonts.AddFont("Symbols.ttf", "Symbols"));
 #endif
         return builder.Build();

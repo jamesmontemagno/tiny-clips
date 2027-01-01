@@ -12,11 +12,13 @@ internal sealed partial class EditorPage : ContentPage
     private readonly ContentView side = new();
     private readonly Dictionary<EditTool, SymbolButton> toolButtons = [];
     private readonly Button zoom;
-    private readonly SymbolButton undo, redo, more, export;
+    private readonly SymbolButton undo, redo, more, export, inspector;
     private readonly View bar;
     private View? toolbar, context;
     private Panel? inline;
-    private bool wide, rail, busy, reporting;
+    private bool wide, rail, collapsed, busy, reporting;
+    private int railColumns = 1;
+    private bool HasInspector => wide && !collapsed && !canvas.Cropping;
     private ShapeKind shape;
     private CalloutShape callout;
     private long delivered;
@@ -30,6 +32,8 @@ internal sealed partial class EditorPage : ContentPage
         EditTool.Emoji,
 #endif
         EditTool.Pointer, EditTool.Image];
+    private static readonly EditTool[] FocusTools = [EditTool.Redact, EditTool.Spotlight, EditTool.Magnify];
+    private static readonly EditTool[] WideTools = [EditTool.Select, EditTool.Crop, .. DrawingTools, .. FocusTools];
 
     internal EditorPage(PhotoSession session)
     {
@@ -59,7 +63,9 @@ internal sealed partial class EditorPage : ContentPage
             ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto)], ColumnSpacing = 6 };
         header.Add(Group(Icon("Back", Back)));
         header.Add(Group(undo, redo), 1, 0);
-        header.Add(Group(more), 3, 0);
+        inspector = Icon("HideInspector", ToggleInspector);
+        inspector.IsVisible = false;
+        header.Add(Group(inspector, more), 3, 0);
         header.Add(export, 4, 0);
         bar = header;
         stage.Add(header);
@@ -126,51 +132,71 @@ internal sealed partial class EditorPage : ContentPage
         canvas.Release();
     }
 
-    private void Adapt(bool panelClosed = false)
+    private void Adapt(bool force = false)
     {
         // A docked keyboard reduces height, not the space available beside the inspector.
         bool nextWide = Width >= 740 && (Height >= 440 || inline != null);
         bool nextRail = nextWide || Width > Height && Width >= 560;
-        root.ColumnDefinitions[1].Width = new GridLength(nextWide ? Math.Clamp(Width * .32, 288, 344) : 0);
-        if (!panelClosed && nextWide == wide && nextRail == rail) return;
+        bool rebuild = nextWide != wide || nextRail != rail;
         wide = nextWide;
-        if (nextRail != rail)
+        side.IsVisible = HasInspector || inline != null;
+        var frame = Scene.Layout().FrameSize;
+        bool below = side.IsVisible && (!wide || Height > Width * 1.1 && frame.Width >= frame.Height);
+        double panelHeight = below ? wide ? Math.Min(Height * .38, 520) : Height * .6 : 0;
+        root.ColumnDefinitions[1].Width = new GridLength(side.IsVisible && !below ? Math.Clamp(Width * .33, 320, 376) : 0);
+        root.RowDefinitions[1].Height = new GridLength(panelHeight);
+        Grid.SetColumn(side, below ? 0 : 1);
+        Grid.SetRow(side, below ? 1 : 0);
+
+        int columns = wide && Height - panelHeight < (WideTools.Length + 1) * 49 + 90 ? 2 : 1;
+        rebuild |= columns != railColumns;
+        if (!force && !rebuild) return;
+        inspector.IsVisible = wide;
+        if (rebuild)
         {
             rail = nextRail;
+            railColumns = columns;
             BuildToolbar();
         }
-        if (wide) BuildInspector();
-        else if (inline == null) side.Content = null;
-        PositionPanel();
+        if (inline == null) side.Content = HasInspector ? BuildInspector() : null;
+        bar.IsVisible = inline == null && !canvas.Cropping;
+        if (toolbar != null) toolbar.IsVisible = bar.IsVisible;
+        ContextBar();
     }
 
     private void BuildToolbar()
     {
         if (toolbar != null) stage.Remove(toolbar);
         toolButtons.Clear();
-        EditTool[] main = [EditTool.Select, EditTool.Crop, EditTool.Arrow, EditTool.Pen, EditTool.Text, EditTool.Redact];
-        StackBase stack = rail ? new VerticalStackLayout() : new HorizontalStackLayout();
-        foreach (var tool in main)
+        EditTool[] main = wide ? WideTools : [EditTool.Select, EditTool.Crop, EditTool.Arrow, EditTool.Pen, EditTool.Text, EditTool.Redact];
+        var columns = rail ? railColumns : main.Length + 1;
+        var rows = main.Length / columns + 1;
+        var grid = new Grid();
+        for (int i = 0; i < columns; i++) grid.ColumnDefinitions.Add(new(48));
+        for (int i = 0; i < rows; i++) grid.RowDefinitions.Add(new(48));
+        for (int i = 0; i < main.Length; i++)
         {
+            var tool = main[i];
             var button = Icon("EditTool_" + tool, () => Run(() => ChooseTool(tool)));
             toolButtons.Add(tool, button);
-            stack.Add(button);
+            grid.Add(button, i % columns, i / columns);
         }
-        stack.Add(Icon("Tools", () => Run(AllTools)));
-        var scroll = new ScrollView { Content = stack, Orientation = rail ? ScrollOrientation.Vertical : ScrollOrientation.Horizontal,
+        var tools = Icon("Tools", () => Run(AllTools));
+        grid.Add(tools, main.Length % columns, rows - 1);
+        if (railColumns == 2 && main.Length % 2 == 0) Grid.SetColumnSpan(tools, 2);
+        var scroll = new ScrollView { Content = grid, Orientation = rail ? ScrollOrientation.Vertical : ScrollOrientation.Horizontal,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Never, VerticalScrollBarVisibility = ScrollBarVisibility.Never };
         toolbar = Floating(scroll, rail);
         // Maximum requests include the dock inset. Allow native rounding at fractional densities.
-        var length = stack.Children.Count * 49;
         if (rail)
         {
-            scroll.WidthRequest = 48;
-            scroll.MaximumHeightRequest = length + scroll.Margin.VerticalThickness;
+            scroll.WidthRequest = columns * 48;
+            scroll.MaximumHeightRequest = rows * 49 + scroll.Margin.VerticalThickness;
         }
         else
         {
             scroll.HeightRequest = 48;
-            scroll.MaximumWidthRequest = length + scroll.Margin.HorizontalThickness;
+            scroll.MaximumWidthRequest = columns * 49 + scroll.Margin.HorizontalThickness;
         }
         toolbar.VerticalOptions = rail ? LayoutOptions.Center : LayoutOptions.End;
         toolbar.HorizontalOptions = rail ? LayoutOptions.Start : LayoutOptions.Center;
@@ -190,14 +216,14 @@ internal sealed partial class EditorPage : ContentPage
         canvas.Show(Scene, tool, selected);
         canvas.Template = tool is EditTool.Select or EditTool.Crop or EditTool.Image or EditTool.Text or EditTool.Callout or EditTool.Emoji
             ? null : PhotoTools.Template(Scene, tool, shape, callout);
+        if (pendingInk is { } ink && ink.Tool == tool && canvas.Template is { } template && Selected == null)
+            canvas.Template = WithInk(template, ink.Color);
+        else pendingInk = null;
         undo.IsEnabled = session.CanUndo;
         redo.IsEnabled = session.CanRedo;
-        bar.IsVisible = !canvas.Cropping;
-        if (toolbar != null) toolbar.IsVisible = !canvas.Cropping;
         SelectTool();
         RefreshZoom();
-        ContextBar();
-        BuildInspector();
+        Adapt(force: true);
     }
 
     private void Commit(PhotoScene next, EditTool tool, Guid? selected = null)
@@ -211,6 +237,7 @@ internal sealed partial class EditorPage : ContentPage
     private void Put(Layer layer, bool remember)
     {
         var next = Scene.Put(layer);
+        if (pendingInk?.Tool == layer.Mark.Tool && next.Layers.Length > Scene.Layers.Length) remember = true;
         if (remember && next != Scene)
         {
             next = Remember(next, layer.Mark);
@@ -249,13 +276,14 @@ internal sealed partial class EditorPage : ContentPage
     private void ContextBar()
     {
         if (context != null) stage.Remove(context);
-        if (zoom.Parent is Layout parent) parent.Remove(zoom);
-        if (inline != null)
+        context = null;
+        int left = rail && !canvas.Cropping ? 40 + railColumns * 48 : 18;
+        if (inline != null || HasInspector)
         {
-            context = null;
-            canvas.Insets = new Thickness(16, 8);
+            canvas.Insets = inline != null ? new Thickness(20, 16) : new Thickness(left, 74, 18, 24);
             return;
         }
+        if (zoom.Parent is Layout parent) parent.Remove(zoom);
         var items = new HorizontalStackLayout();
         if (canvas.Cropping)
         {
@@ -265,7 +293,7 @@ internal sealed partial class EditorPage : ContentPage
             items.Add(DockAction($"{crop.Width} × {crop.Height}", () => Run(AdjustCrop)));
             items.Add(Icon("Apply", () => Commit(Scene with { Crop = canvas.ProposedCrop }, EditTool.Select), true));
         }
-        else if (!wide && (Selected != null || canvas.Template != null))
+        else if (Selected != null || canvas.Template != null)
         {
             var mark = Selected?.Mark ?? canvas.Template!;
             var label = DockAction(Name(mark), () => Run(EditMark));
@@ -284,9 +312,9 @@ internal sealed partial class EditorPage : ContentPage
         context.HorizontalOptions = LayoutOptions.Center;
         context.VerticalOptions = LayoutOptions.End;
         var bottom = canvas.Cropping || rail ? 8 : 72;
-        context.Margin = new Thickness(rail && !canvas.Cropping ? 72 : 8, 0, 8, bottom);
+        context.Margin = new Thickness(left - 10, 0, 8, bottom);
         stage.Add(context);
-        canvas.Insets = new Thickness(rail && !canvas.Cropping ? 88 : 18, canvas.Cropping ? 28 : 74, 18, bottom + 70);
+        canvas.Insets = new Thickness(left, canvas.Cropping ? 28 : 74, 18, bottom + 70);
         canvas.Refresh();
     }
 
@@ -311,39 +339,54 @@ internal sealed partial class EditorPage : ContentPage
         return Task.CompletedTask;
     }
 
-    private void BuildInspector()
+    private void ToggleInspector()
     {
-        if (!wide || inline != null) return;
-        var fields = new VerticalStackLayout { Padding = 20, Spacing = 12 };
+        collapsed = !collapsed;
+        inspector.Describe(L(collapsed ? "ShowInspector" : "HideInspector"));
+        Adapt(force: true);
+    }
+
+    private ScrollView BuildInspector()
+    {
+        var form = new InspectorFields { Padding = 16 };
+        var fields = form.Current;
         var mark = Selected?.Mark ?? canvas.Template;
-        fields.Add(Caption(mark != null ? Name(mark) : canvas.Cropping ? Name(Tool) : L("Editor"), 24, true));
+        var header = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 8 };
+        var info = new VerticalStackLayout { Spacing = 2 };
+        info.Add(Caption(mark != null ? Name(mark) : L("Editor"), 22, true));
         var size = ScreenshotExportSize.Create(Scene.Layout().FrameSize, 100);
-        fields.Add(Caption($"{size.Width} × {size.Height} px", 15, muted: true));
-        if (canvas.Cropping)
+        info.Add(Caption($"{size.Width} × {size.Height} px", 15, muted: true));
+        header.Add(info);
+        if (zoom.Parent is Layout parent) parent.Remove(zoom);
+        header.Add(zoom, 1, 0);
+        fields.Add(header);
+        if (mark != null)
         {
-            fields.Add(ActionButton(L("Adjust"), () => Run(AdjustCrop)));
+            var row = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 8 };
+            row.Add(ActionButton(L("Adjust"), () => Run(EditMark), true));
+            var actions = new HorizontalStackLayout();
+            AddMarkActions(actions);
+            row.Add(actions, 1, 0);
+            fields.Add(row);
+            QuickInks(fields, mark);
         }
-        else
-        {
-            if (mark != null)
-            {
-                var actions = new HorizontalStackLayout();
-                actions.Add(Icon("Adjust", () => Run(EditMark), true));
-                AddMarkActions(actions);
-                fields.Add(actions);
-            }
-            else
-            {
-                fields.Add(Panel.Item("EditTool_Background", Name(EditTool.Background), () => Run(BackgroundSettings)));
+        var background = ActionButton(Name(EditTool.Background), () => Run(BackgroundSettings));
+        background.FontSize = 18;
+        background.Padding = 0;
+        background.HorizontalOptions = LayoutOptions.Start;
+        fields.Add(background);
+        fields.Add(BackgroundChoices(new PhotoBackgroundEdit(Scene), kind => Run(() => BackgroundSettings(kind))));
+        form.NextColumn();
+        fields = form.Current;
 #if !BROWSER
-                fields.Add(Panel.Item("Scan", L("Scan"), () => Run(Recognize)));
-                fields.Add(Panel.Item("Styles", L("Styles"), () => Run(Styles)));
+        fields.Add(Panel.Item("Scan", L("Scan"), () => Run(Recognize)));
+        fields.Add(Panel.Item("Styles", L("Styles"), () => Run(Styles)));
 #endif
-            }
-            fields.Add(Caption(L("Layers"), 18, true));
-            AddLayerRows(fields, PickLayer);
-        }
-        side.Content = new ScrollView { Content = fields };
+        var layers = Caption(L("Layers"), 18, true);
+        layers.Margin = new Thickness(0, 16, 0, 2);
+        fields.Add(layers);
+        AddLayerRows(fields, PickLayer);
+        return new ScrollView { Content = form };
     }
 
     private void AddLayerRows(VerticalStackLayout fields, Action<Layer> pick)
@@ -352,8 +395,8 @@ internal sealed partial class EditorPage : ContentPage
         for (int i = Scene.Layers.Length - 1; i >= 0; i--)
         {
             var l = Scene.Layers[i];
-            var row = ActionButton($"{i + 1}   {Name(l.Mark)}", () => pick(l), l == Selected);
-            fields.Add(row);
+            var text = $"{i + 1}   {Name(l.Mark)}";
+            fields.Add(Panel.Item("EditTool_" + l.Mark.Tool, text, () => pick(l), l == Selected));
         }
     }
 
@@ -372,29 +415,17 @@ internal sealed partial class EditorPage : ContentPage
         if (await ShowInspector(panel) && picked != null) PickLayer(picked);
     }
 
-    private void PositionPanel()
-    {
-        var stacked = inline != null && !wide;
-        side.IsVisible = wide || stacked;
-        Grid.SetColumn(side, stacked ? 0 : 1);
-        Grid.SetRow(side, stacked ? 1 : 0);
-        root.RowDefinitions[1].Height = stacked ? new GridLength(2, GridUnitType.Star) : new GridLength(0);
-        bar.IsVisible = inline == null && !canvas.Cropping;
-        if (toolbar != null) toolbar.IsVisible = bar.IsVisible;
-        ContextBar();
-    }
-
     private async Task<bool> ShowInspector(Panel panel, bool large = false)
     {
         if (!wide) return await panel.Show(large);
         inline = panel;
-        PositionPanel();
         side.Content = panel;
+        Adapt(force: true);
         try { return await panel.Result; }
         finally
         {
             inline = null;
-            Adapt(panelClosed: true);
+            Adapt(force: true);
         }
     }
 
@@ -440,13 +471,14 @@ internal sealed partial class EditorPage : ContentPage
             panel.Fields.Add(grid);
         }
         Section("Markup", DrawingTools);
-        Section("Focus", EditTool.Redact, EditTool.Spotlight, EditTool.Magnify);
+        panel.Form.NextColumn();
+        Section("Focus", FocusTools);
 #if !BROWSER
         panel.Fields.Add(Panel.Item("Scan", L("Scan"), () => panel.End(true)));
 #endif
         Section("Frame", EditTool.Crop, EditTool.Background);
         panel.Toggle("Snap", canvas.Snap, b => canvas.Snap = b);
-        if (!await panel.Show(true)) return;
+        if (!await ShowInspector(panel, true)) return;
         if (choice.HasValue) await ChooseTool(choice.Value);
 #if !BROWSER
         else await Recognize();

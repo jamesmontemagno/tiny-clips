@@ -38,6 +38,7 @@
   <data name="CopyText" xml:space="preserve"><value>Copier le texte</value></data>
   <data name="Corners" xml:space="preserve"><value>Rayon des angles</value></data>
   <data name="Custom" xml:space="preserve"><value>Personnalisé</value></data>
+  <data name="CustomColor" xml:space="preserve"><value>Couleur personnalisée</value></data>
   <data name="Default" xml:space="preserve"><value>Par défaut</value></data>
   <data name="Delete" xml:space="preserve"><value>Supprimer</value></data>
   <data name="DeleteDraft" xml:space="preserve"><value>Supprimer ce brouillon et ses calques modifiables ? L’original et les copies exportées resteront intacts.</value></data>
@@ -113,6 +114,7 @@
   <data name="Gradient" xml:space="preserve"><value>Dégradé</value></data>
   <data name="HeadSize" xml:space="preserve"><value>Taille de la pointe</value></data>
   <data name="Height" xml:space="preserve"><value>Hauteur</value></data>
+  <data name="HideInspector" xml:space="preserve"><value>Masquer l’inspecteur</value></data>
   <data name="Horizontal" xml:space="preserve"><value>Horizontal</value></data>
   <data name="ImportFailed" xml:space="preserve"><value>Impossible d’ouvrir l’image. Essayez une image fixe PNG, JPEG ou WebP.</value></data>
   <data name="InboxFailed" xml:space="preserve"><value>Boîte de réception inaccessible. Réessayer</value></data>
@@ -120,6 +122,7 @@
   <data name="IncludeBackground" xml:space="preserve"><value>Inclure l’arrière-plan</value></data>
   <data name="Incoming" xml:space="preserve"><value>Ouvrir l’image partagée</value></data>
   <data name="InnerRadius" xml:space="preserve"><value>Rayon intérieur</value></data>
+  <data name="InvalidColor" xml:space="preserve"><value>Saisissez six chiffres hexadécimaux, par exemple #3385F5.</value></data>
   <data name="Italic" xml:space="preserve"><value>Italique</value></data>
   <data name="Join" xml:space="preserve"><value>Jonction</value></data>
   <data name="Layers" xml:space="preserve"><value>Calques</value></data>
@@ -148,6 +151,7 @@
   <data name="NoMatches" xml:space="preserve"><value>Aucune correspondance. Essayez une expression plus courte ou masquez le texte manuellement.</value></data>
   <data name="NoSensitive" xml:space="preserve"><value>Aucun texte potentiellement sensible détecté. Vérifiez l’image manuellement.</value></data>
   <data name="NoText" xml:space="preserve"><value>Aucun texte trouvé dans la zone sélectionnée.</value></data>
+  <data name="None" xml:space="preserve"><value>Aucune</value></data>
   <data name="Number" xml:space="preserve"><value>Numéro</value></data>
   <data name="OcrFailed" xml:space="preserve"><value>La recherche de texte sensible a échoué. Réessayez ou masquez le texte manuellement.</value></data>
   <data name="OcrWarning" xml:space="preserve"><value>L’OCR de l’appareil peut manquer du texte, notamment les expressions sur plusieurs lignes. Vérifiez toute l’image avant de la partager.</value></data>
@@ -165,6 +169,41 @@
   <data name="OutlineWidth" xml:space="preserve"><value>Épaisseur du contour</value></data>
   <data name="OutputHint" xml:space="preserve"><value>Les copies exportées sont aplaties et sans métadonnées d’origine.</value></data>
   <data name="Padding" xml:space="preserve"><value>Marge</value></data>
+  <data name="Paint_aurora" xml:space="preserve"><value>Aurore</value></data>
+  <data name="Paint_black" xml:space="preserve"><value>Noir</value></data>
+  <data name="Paint_blue" xml:space="preserve"><value>Bleu</value></data>
+  <data name="Paint_brown" xml:space="preserve"><value>Marron</value></data>
+  <data name="Paint_bubblegum" xml:space="preserve"><value>Rose bonbon</value></data>
+  <data name="Paint_candy" xml:space="preserve"><value>Bonbon</value></data>
+  <data name="Paint_coral" xml:space="preserve"><value>Corail</value></data>
+  <data name="Paint_ember" xml:space="preserve"><value>Braise</value></data>
+  <data name="Paint_forest" xml:space="preserve"><value>Forêt</value></data>
+  <data name="Paint_glacier" xml:space="preserve"><value>Glacier</value></data>
+  <data name="Paint_gray" xml:space="preserve"><value>Gris</value></data>
+  <data name="Paint_green" xml:space="preserve"><value>Vert</value></data>
+  <data name="Paint_ink" xml:space="preserve"><value>Encre</value></data>
+  <data name="Paint_lagoon" xml:space="preserve"><value>Lagon</value></data>
+  <data name="Paint_lemon" xml:space="preserve"><value>Citron</value></data>
+  <data name="Paint_lilac" xml:space="preserve"><value>Lilas</value></data>
+  <data name="Paint_mango" xml:space="preserve"><value>Mangue</value></data>
+  <data name="Paint_midnight" xml:space="preserve"><value>Minuit</value></data>
+  <data name="Paint_mint" xml:space="preserve"><value>Menthe</value></data>
+  <data name="Paint_neon" xml:space="preserve"><value>Néon</value></data>
+  <data name="Paint_ocean" xml:space="preserve"><value>Océan</value></data>
+  <data name="Paint_orange" xml:space="preserve"><value>Orange</value></data>
+  <data name="Paint_peach" xml:space="preserve"><value>Pêche</value></data>
+  <data name="Paint_pink" xml:space="preserve"><value>Rose</value></data>
+  <data name="Paint_plum" xml:space="preserve"><value>Prune</value></data>
+  <data name="Paint_prism" xml:space="preserve"><value>Prisme</value></data>
+  <data name="Paint_purple" xml:space="preserve"><value>Violet</value></data>
+  <data name="Paint_red" xml:space="preserve"><value>Rouge</value></data>
+  <data name="Paint_sky" xml:space="preserve"><value>Ciel</value></data>
+  <data name="Paint_slate" xml:space="preserve"><value>Ardoise</value></data>
+  <data name="Paint_sunset" xml:space="preserve"><value>Crépuscule</value></data>
+  <data name="Paint_tangerine" xml:space="preserve"><value>Mandarine</value></data>
+  <data name="Paint_teal" xml:space="preserve"><value>Bleu sarcelle</value></data>
+  <data name="Paint_white" xml:space="preserve"><value>Blanc</value></data>
+  <data name="Paint_yellow" xml:space="preserve"><value>Jaune</value></data>
   <data name="Paste" xml:space="preserve"><value>Coller</value></data>
   <data name="Photos" xml:space="preserve"><value>Photos</value></data>
   <data name="Phrase" xml:space="preserve"><value>Nom ou expression</value></data>
@@ -230,6 +269,7 @@
   <data name="ShapeKind_Triangle" xml:space="preserve"><value>Triangle</value></data>
   <data name="ShapeKind_XMark" xml:space="preserve"><value>Croix</value></data>
   <data name="Share" xml:space="preserve"><value>Partager</value></data>
+  <data name="ShowInspector" xml:space="preserve"><value>Afficher l’inspecteur</value></data>
   <data name="Sides" xml:space="preserve"><value>Côtés</value></data>
   <data name="Snap" xml:space="preserve"><value>Aligner angles et proportions</value></data>
   <data name="SoftWarning" xml:space="preserve"><value>L’outil Masquer permet de flouter, de pixelliser ou de recouvrir d’une couleur unie. Utilisez Uni pour les mots de passe, les clés et les autres données secrètes : le texte peut rester lisible sous le flou ou la pixellisation.</value></data>
@@ -276,6 +316,7 @@
   <data name="WebHint" xml:space="preserve"><value>Rien n’est envoyé. Téléchargez l’image avant de fermer cet onglet.</value></data>
   <data name="Welcome" xml:space="preserve"><value>Retouchez une photo ou une capture d’écran</value></data>
   <data name="Width" xml:space="preserve"><value>Largeur</value></data>
+  <data name="YourImage" xml:space="preserve"><value>Votre image</value></data>
   <data name="Zoom" xml:space="preserve"><value>Zoom</value></data>
   <data name="ZoomHint" xml:space="preserve"><value>Alterner entre taille ajustée et taille réelle</value></data>
 </root>

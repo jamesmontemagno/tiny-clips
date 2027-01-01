@@ -6,7 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Internal
-- The screenshot editor shares its geometry, history and sensitive-text rules with the mobile photo editor. Windows still renders with Win2D and keeps its existing editing and Agent APIs.
+- The screenshot editor shares its geometry, history, color palettes and sensitive-text rules with the mobile photo editor. Windows keeps its Win2D renderer, existing presets, editing behavior and Agent APIs.
 
 ### Added
 - **Diagnostic reporting:** In Settings → About, turn off **Send diagnostic reports** to stop Sentry reporting. Reports include error types and codes, stack traces, the step of a recording or Studio export that failed, app and OS versions, and sampled time until Tiny Clips is ready to use, not error messages, file paths, captures, or account and device IDs. Sentry is configured not to store client IPs in events. Direct (including WinGet), Store, and nightly builds upload x64 and ARM64 PDBs for symbolication before distribution.

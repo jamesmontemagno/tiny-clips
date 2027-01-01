@@ -91,8 +91,7 @@ internal static partial class Ui
     {
         var button = ActionButton(text, tap);
 #if IOS
-        // The glass takes its color from the image. Accent-colored text can disappear into it.
-        button.SetAppThemeColor(Button.TextColorProperty, Colors.Black, Colors.White);
+        UseGlassLabel(button);
 #endif
         return button;
     }
@@ -100,23 +99,23 @@ internal static partial class Ui
     public static SymbolButton Icon(string name, Action tap, bool prominent = false, string? label = null) =>
         new(name, label ?? L(name), tap, prominent);
 
-    public static Grid Floating(View content, bool vertical = false)
+    public static View Floating(View content, bool vertical = false)
     {
-        var container = new Grid { HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
+        content.Margin = vertical ? new Thickness(5, 7) : new Thickness(5, 4);
 #if IOS
-        container.Add(Glass());
+        return new GlassGroup { Content = content, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
 #else
+        var container = new Grid { HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
         var surface = Round(new BoxView { Color = Colors.Transparent }, 30);
         surface.InputTransparent = true;
         surface.Shadow = new Shadow { Brush = Brush.Black, Opacity = .15f, Radius = 10, Offset = new(0, 3) };
         container.Add(surface);
-#endif
-        content.Margin = vertical ? new Thickness(5, 7) : new Thickness(5, 4);
         container.Add(content);
         return container;
+#endif
     }
 
-    public static Grid Group(params View[] views)
+    public static View Group(params View[] views)
     {
         var row = new HorizontalStackLayout();
         foreach (var view in views) row.Add(view);
@@ -181,13 +180,18 @@ internal sealed class SymbolButton : Button
         FontSize = 24;
         PropertyChanged += (_, e) => { if (e.PropertyName == nameof(IsEnabled)) Opacity = IsEnabled ? 1 : .36; };
         Text = Symbols.Get(name).Material;
-        ToolTipProperties.SetText(this, description);
 #endif
+    }
+
+    public void Describe(string text)
+    {
+        SemanticProperties.SetDescription(this, text);
+        ToolTipProperties.SetText(this, text);
     }
 
     public void Select(bool selected)
     {
-        SemanticProperties.SetDescription(this, selected ? Format("Selected", description) : description);
+        Describe(selected ? Format("Selected", description) : description);
         if (prominent || selected)
         {
             this.SetAppThemeColor(BackgroundColorProperty, Blue, Sky);
@@ -196,7 +200,12 @@ internal sealed class SymbolButton : Button
         else
         {
             this.SetAppThemeColor(BackgroundColorProperty, Colors.Transparent, Colors.Transparent);
+#if IOS
+            RemoveBinding(TextColorProperty);
+            ClearValue(TextColorProperty);
+#else
             this.SetAppThemeColor(TextColorProperty, Ink, Chalk);
+#endif
         }
 #if IOS
         Ui.SetSymbol(this, Symbols.Get(name).Apple, prominent);

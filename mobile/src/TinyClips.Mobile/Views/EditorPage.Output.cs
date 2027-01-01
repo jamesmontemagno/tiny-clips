@@ -67,7 +67,7 @@ internal sealed partial class EditorPage
         }
         void Build()
         {
-            panel.Fields.Clear();
+            panel.Form.Reset();
             panel.Fields.Add(dimensions);
             Measure();
             panel.Note(L("OutputHint"));
@@ -84,6 +84,7 @@ internal sealed partial class EditorPage
                 panel.Number("Quality", settings.Quality, 1, 100, n => settings = settings with { Quality = (int)n }, suffix: "%");
             if (settings.Format == SKEncodedImageFormat.Jpeg)
                 panel.Swatch("Matte", settings.Matte!.Value, c => settings = settings with { Matte = c }, opaque: true);
+            panel.Form.NextColumn();
             void Destination(string key, string label) => panel.Fields.Add(Panel.Item(key, L(label), () => { destination = key; panel.End(true); }));
 #if BROWSER
             Destination("Download", "Download");
@@ -95,7 +96,7 @@ internal sealed partial class EditorPage
 #endif
         }
         Build();
-        if (!await panel.Show(true) || destination == null) return;
+        if (!await ShowInspector(panel, true) || destination == null) return;
         output = settings;
         // Image clipboards on both platforms accept PNG regardless of the file format.
         var recipe = destination == "Copy" ? settings with { Format = SKEncodedImageFormat.Png, Matte = null } : settings;

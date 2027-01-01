@@ -38,6 +38,7 @@
   <data name="CopyText" xml:space="preserve"><value>テキストをコピー</value></data>
   <data name="Corners" xml:space="preserve"><value>角の半径</value></data>
   <data name="Custom" xml:space="preserve"><value>カスタム</value></data>
+  <data name="CustomColor" xml:space="preserve"><value>カスタムカラー</value></data>
   <data name="Default" xml:space="preserve"><value>デフォルト</value></data>
   <data name="Delete" xml:space="preserve"><value>削除</value></data>
   <data name="DeleteDraft" xml:space="preserve"><value>下書きと編集可能なレイヤーを削除しますか？元の画像と書き出したコピーは変わりません。</value></data>
@@ -113,6 +114,7 @@
   <data name="Gradient" xml:space="preserve"><value>グラデーション</value></data>
   <data name="HeadSize" xml:space="preserve"><value>矢印の先端サイズ</value></data>
   <data name="Height" xml:space="preserve"><value>高さ</value></data>
+  <data name="HideInspector" xml:space="preserve"><value>インスペクタを隠す</value></data>
   <data name="Horizontal" xml:space="preserve"><value>水平</value></data>
   <data name="ImportFailed" xml:space="preserve"><value>画像を開けません。PNG、JPEG、WebPの静止画をお試しください。</value></data>
   <data name="InboxFailed" xml:space="preserve"><value>受信箱を開けません。再試行</value></data>
@@ -120,6 +122,7 @@
   <data name="IncludeBackground" xml:space="preserve"><value>背景を含める</value></data>
   <data name="Incoming" xml:space="preserve"><value>共有された画像を開く</value></data>
   <data name="InnerRadius" xml:space="preserve"><value>内半径</value></data>
+  <data name="InvalidColor" xml:space="preserve"><value>16 進数を 6 桁で入力してください（例：#3385F5）。</value></data>
   <data name="Italic" xml:space="preserve"><value>斜体</value></data>
   <data name="Join" xml:space="preserve"><value>線の結合</value></data>
   <data name="Layers" xml:space="preserve"><value>レイヤー</value></data>
@@ -148,6 +151,7 @@
   <data name="NoMatches" xml:space="preserve"><value>一致するものがありません。より短い語句で検索するか、手動で黒塗りしてください。</value></data>
   <data name="NoSensitive" xml:space="preserve"><value>機密情報と思われるテキストは見つかりませんでした。画像を目視で確認してください。</value></data>
   <data name="NoText" xml:space="preserve"><value>選択した範囲にテキストが見つかりませんでした。</value></data>
+  <data name="None" xml:space="preserve"><value>なし</value></data>
   <data name="Number" xml:space="preserve"><value>番号</value></data>
   <data name="OcrFailed" xml:space="preserve"><value>機密情報を含むテキストの検索に失敗しました。もう一度試すか、手動で黒塗りしてください。</value></data>
   <data name="OcrWarning" xml:space="preserve"><value>デバイス上のOCRでは、複数行にまたがる語句などを見落とす場合があります。共有前に画像全体を確認してください。</value></data>
@@ -165,6 +169,41 @@
   <data name="OutlineWidth" xml:space="preserve"><value>輪郭の太さ</value></data>
   <data name="OutputHint" xml:space="preserve"><value>書き出すコピーではレイヤーを統合し、元のメタデータを削除します。</value></data>
   <data name="Padding" xml:space="preserve"><value>余白</value></data>
+  <data name="Paint_aurora" xml:space="preserve"><value>オーロラ</value></data>
+  <data name="Paint_black" xml:space="preserve"><value>黒</value></data>
+  <data name="Paint_blue" xml:space="preserve"><value>青</value></data>
+  <data name="Paint_brown" xml:space="preserve"><value>茶色</value></data>
+  <data name="Paint_bubblegum" xml:space="preserve"><value>バブルガム</value></data>
+  <data name="Paint_candy" xml:space="preserve"><value>キャンディ</value></data>
+  <data name="Paint_coral" xml:space="preserve"><value>コーラル</value></data>
+  <data name="Paint_ember" xml:space="preserve"><value>残り火</value></data>
+  <data name="Paint_forest" xml:space="preserve"><value>森</value></data>
+  <data name="Paint_glacier" xml:space="preserve"><value>氷河</value></data>
+  <data name="Paint_gray" xml:space="preserve"><value>グレー</value></data>
+  <data name="Paint_green" xml:space="preserve"><value>緑</value></data>
+  <data name="Paint_ink" xml:space="preserve"><value>墨色</value></data>
+  <data name="Paint_lagoon" xml:space="preserve"><value>ラグーン</value></data>
+  <data name="Paint_lemon" xml:space="preserve"><value>レモン</value></data>
+  <data name="Paint_lilac" xml:space="preserve"><value>ライラック</value></data>
+  <data name="Paint_mango" xml:space="preserve"><value>マンゴー</value></data>
+  <data name="Paint_midnight" xml:space="preserve"><value>真夜中</value></data>
+  <data name="Paint_mint" xml:space="preserve"><value>ミント</value></data>
+  <data name="Paint_neon" xml:space="preserve"><value>ネオン</value></data>
+  <data name="Paint_ocean" xml:space="preserve"><value>海</value></data>
+  <data name="Paint_orange" xml:space="preserve"><value>オレンジ</value></data>
+  <data name="Paint_peach" xml:space="preserve"><value>ピーチ</value></data>
+  <data name="Paint_pink" xml:space="preserve"><value>ピンク</value></data>
+  <data name="Paint_plum" xml:space="preserve"><value>プラム</value></data>
+  <data name="Paint_prism" xml:space="preserve"><value>プリズム</value></data>
+  <data name="Paint_purple" xml:space="preserve"><value>紫</value></data>
+  <data name="Paint_red" xml:space="preserve"><value>赤</value></data>
+  <data name="Paint_sky" xml:space="preserve"><value>空色</value></data>
+  <data name="Paint_slate" xml:space="preserve"><value>スレート</value></data>
+  <data name="Paint_sunset" xml:space="preserve"><value>夕焼け</value></data>
+  <data name="Paint_tangerine" xml:space="preserve"><value>みかん色</value></data>
+  <data name="Paint_teal" xml:space="preserve"><value>青緑</value></data>
+  <data name="Paint_white" xml:space="preserve"><value>白</value></data>
+  <data name="Paint_yellow" xml:space="preserve"><value>黄</value></data>
   <data name="Paste" xml:space="preserve"><value>貼り付け</value></data>
   <data name="Photos" xml:space="preserve"><value>写真</value></data>
   <data name="Phrase" xml:space="preserve"><value>名前または語句</value></data>
@@ -230,6 +269,7 @@
   <data name="ShapeKind_Triangle" xml:space="preserve"><value>三角形</value></data>
   <data name="ShapeKind_XMark" xml:space="preserve"><value>バツ印</value></data>
   <data name="Share" xml:space="preserve"><value>共有</value></data>
+  <data name="ShowInspector" xml:space="preserve"><value>インスペクタを表示</value></data>
   <data name="Sides" xml:space="preserve"><value>辺の数</value></data>
   <data name="Snap" xml:space="preserve"><value>角度と比率をスナップ</value></data>
   <data name="SoftWarning" xml:space="preserve"><value>「墨消し」では、ぼかし、モザイク、単色を選べます。ぼかしやモザイクでは下の文字が読めることがあるため、パスワードやキーなどの機密情報には「単色」を使ってください。</value></data>
@@ -276,6 +316,7 @@
   <data name="WebHint" xml:space="preserve"><value>画像はアップロードされません。タブを閉じる前に編集結果をダウンロードしてください。</value></data>
   <data name="Welcome" xml:space="preserve"><value>写真やスクリーンショットを編集</value></data>
   <data name="Width" xml:space="preserve"><value>幅</value></data>
+  <data name="YourImage" xml:space="preserve"><value>自分の画像</value></data>
   <data name="Zoom" xml:space="preserve"><value>ズーム</value></data>
   <data name="ZoomHint" xml:space="preserve"><value>全体表示と実際のサイズを切り替え</value></data>
 </root>

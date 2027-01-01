@@ -18,8 +18,12 @@ internal sealed class Program : WebMauiApplication
     }
 }
 
-internal sealed class WebApp : Application
+internal sealed partial class WebApp : Application
 {
+    [JSImport("cover", "navigation")] private static partial void Cover(JSObject previous);
+    [JSImport("show", "navigation")] private static partial void Show(JSObject page, string title);
+    [JSImport("restore", "navigation")] private static partial void Restore();
+
     protected override Window CreateWindow(IActivationState? activationState)
     {
         var home = new ContentPage { Title = "Tiny Clips", SafeAreaEdges = SafeAreaEdges.All };
@@ -29,8 +33,16 @@ internal sealed class WebApp : Application
             if (await Media.Import(home) is { } source)
                 await home.Navigation.PushModalAsync(new EditorPage(new(PhotoScene.Open(source))));
         }, "ImportFailed"));
-        return new Window(new NavigationPage(home));
+        var root = new NavigationPage(home);
+        var window = new Window(root);
+        // Capture the trigger before the transition: a nested push can finish before its parent.
+        window.ModalPushing += (_, _) => Cover(Element(window.Navigation.ModalStack.LastOrDefault() ?? root));
+        window.ModalPushed += (_, e) => Show(Element(e.Modal), e.Modal.Title);
+        window.ModalPopped += (_, _) => Restore();
+        return window;
     }
+
+    private static JSObject Element(Page page) => ((WebElement)page.Handler!.PlatformView!).Js;
 }
 
 internal static partial class Media

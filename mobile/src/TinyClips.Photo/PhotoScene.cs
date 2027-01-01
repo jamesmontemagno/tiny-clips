@@ -9,7 +9,7 @@ public sealed record Layer(Guid Id, AnnotationSnapshot Mark, PhotoAsset? Image =
 
 /// <summary>Marks stay in upright source pixels. Frame translation happens only at the boundary.</summary>
 public sealed record PhotoScene(PhotoAsset Source, ImmutableArray<Layer> Layers, ScreenshotLookStyle Style,
-    PixelRect? Crop = null, PhotoAsset? Backdrop = null)
+    PixelRect? Crop = null, PhotoAsset? Backdrop = null, string? GalleryId = null)
 {
     public static PhotoScene Open(PhotoAsset source, PhotoLook? preferences = null) => new(source, [], PhotoTools.DefaultStyle(source, preferences));
     public PixelRect Visible => ScreenshotCropFrame.Resolve(Crop, Source.Width, Source.Height);

@@ -21,31 +21,48 @@ internal static partial class Ui
         }
         else
         {
-            native.TintColor = button.TextColor.ToPlatform();
-            native.SetImage(image, UIControlState.Normal);
+            native.TintColor = button.TextColor?.ToPlatform() ?? UIColor.Label;
+            native.SetImage(image?.ImageWithRenderingMode(UIImageRenderingMode.AlwaysTemplate), UIControlState.Normal);
         }
         native.AccessibilityLabel = SemanticProperties.GetDescription(button);
     }
 
-    private static View Glass()
+    private static void UseGlassLabel(Button button)
     {
-        var backdrop = new Microsoft.Maui.Controls.ContentView { InputTransparent = true };
-        backdrop.HandlerChanged += (_, _) =>
+        button.RemoveBinding(Button.TextColorProperty);
+        button.ClearValue(Button.TextColorProperty);
+        button.HandlerChanged += (_, _) =>
         {
-            if (backdrop.Handler?.PlatformView is not UIView host) return;
-            UIVisualEffect effect = OperatingSystem.IsIOSVersionAtLeast(26)
-                ? UIGlassEffect.Create(UIGlassEffectStyle.Regular)
-                : UIBlurEffect.FromStyle(UIBlurEffectStyle.SystemMaterial);
-            var material = new UIVisualEffectView(effect)
-            {
-                Frame = host.Bounds,
-                AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight,
-                UserInteractionEnabled = false,
-            };
-            material.Layer.CornerRadius = 28;
-            material.ClipsToBounds = true;
-            host.AddSubview(material);
+            if (button.Handler?.PlatformView is UIButton native) native.SetTitleColor(UIColor.Label, UIControlState.Normal);
         };
-        return backdrop;
+    }
+}
+
+internal sealed class GlassGroup : Microsoft.Maui.Controls.ContentView;
+
+internal sealed class GlassGroupHandler() : Microsoft.Maui.Handlers.ContentViewHandler(GlassMapper)
+{
+    private static readonly PropertyMapper<IContentView, GlassGroupHandler> GlassMapper = new(Mapper)
+    {
+        [nameof(IContentView.Content)] = MapMaterial,
+    };
+
+    private static void MapMaterial(GlassGroupHandler handler, IContentView group)
+    {
+        var host = handler.PlatformView;
+        host.ClearSubviews();
+        if (group.PresentedContent is not { } content) return;
+        UIVisualEffect effect = OperatingSystem.IsIOSVersionAtLeast(26)
+            ? UIGlassEffect.Create(UIGlassEffectStyle.Regular)
+            : UIBlurEffect.FromStyle(UIBlurEffectStyle.SystemMaterial);
+        var material = new UIVisualEffectView(effect)
+        {
+            Frame = host.Bounds, ClipsToBounds = true,
+            AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight,
+        };
+        material.Layer.CornerRadius = 28;
+        // Only descendants of the material inherit its light/dark appearance as the photo moves.
+        material.ContentView.AddSubview(content.ToPlatform(handler.MauiContext!));
+        host.AddSubview(material);
     }
 }

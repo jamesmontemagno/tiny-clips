@@ -1,7 +1,8 @@
 # Tiny Clips screenshot editor code and fixtures
 
 [**TinyClips.Editing**](TinyClips.Editing/) shares C# screenshot geometry, history,
-layout, still-image decoding and sensitive-text rules. Windows Core links its top-level
+layout, [annotation and background palettes](TinyClips.Editing/ScreenshotPalette.cs),
+still-image decoding and sensitive-text rules. Windows Core links its top-level
 sources to keep WinRT types and assembly identity; Studio gradient conversions stay
 in Windows Core. The portable `net11.0` project uses the types in `Portable/` instead.
 The [mobile editor](../../mobile/README.md) uses the portable assembly and a Skia renderer.
