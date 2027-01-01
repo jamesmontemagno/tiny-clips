@@ -315,8 +315,14 @@
   <data name="UnreadableDraft" xml:space="preserve"><value>초안이 손상되었거나 더 최신 앱이 필요합니다.</value></data>
   <data name="UpdateStyle" xml:space="preserve"><value>현재 설정 사용</value></data>
   <data name="Vertical" xml:space="preserve"><value>세로</value></data>
+  <data name="WebDesktopAction" xml:space="preserve"><value>데스크톱 앱 받기</value></data>
+  <data name="WebDesktopDetail" xml:space="preserve"><value>단축키로 스크린샷을 찍고 화면을 동영상이나 GIF로 녹화하세요.</value></data>
+  <data name="WebDesktopTitle" xml:space="preserve"><value>Mac 및 Windows용 Tiny Clips</value></data>
   <data name="WebFont" xml:space="preserve"><value>웹 글꼴에 없는 문자가 있습니다. 모바일 앱에서 텍스트를 편집하세요.</value></data>
   <data name="WebHint" xml:space="preserve"><value>업로드되는 내용은 없습니다. 이 탭을 닫기 전에 편집한 이미지를 다운로드하세요.</value></data>
+  <data name="WebNewTab" xml:space="preserve"><value>새 탭에서 열립니다</value></data>
+  <data name="WebPasteBlocked" xml:space="preserve"><value>여기서는 브라우저가 클립보드를 읽을 수 없습니다. Ctrl+V 또는 ⌘V로 붙여넣거나 이미지 파일을 여세요.</value></data>
+  <data name="WebPasteImage" xml:space="preserve"><value>이미지 붙여넣기</value></data>
   <data name="Welcome" xml:space="preserve"><value>사진 또는 스크린샷 편집</value></data>
   <data name="Width" xml:space="preserve"><value>너비</value></data>
   <data name="YourImage" xml:space="preserve"><value>내 이미지</value></data>

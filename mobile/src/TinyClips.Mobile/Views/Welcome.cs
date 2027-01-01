@@ -24,7 +24,12 @@ internal sealed class Welcome : ScrollView
         var open = ActionButton(L("New"), () => start(false), true);
         open.MinimumHeightRequest = 54;
         content.Add(open);
-#if !BROWSER
+#if BROWSER
+        var paste = ActionButton(L("WebPasteImage"), () => start(true));
+        paste.AutomationId = "PasteImage";
+        Surface(paste, true);
+        content.Add(paste);
+#else
         var quick = ActionButton(L("Quick"), () => start(true));
         SemanticProperties.SetHint(quick, L("QuickHint"));
         content.Add(quick);

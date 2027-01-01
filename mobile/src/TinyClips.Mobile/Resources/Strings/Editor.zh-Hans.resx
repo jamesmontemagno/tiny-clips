@@ -315,8 +315,14 @@
   <data name="UnreadableDraft" xml:space="preserve"><value>此草稿已损坏或需要较新版本的应用。</value></data>
   <data name="UpdateStyle" xml:space="preserve"><value>使用当前设置</value></data>
   <data name="Vertical" xml:space="preserve"><value>垂直</value></data>
+  <data name="WebDesktopAction" xml:space="preserve"><value>获取桌面版</value></data>
+  <data name="WebDesktopDetail" xml:space="preserve"><value>用快捷键截图，也可以录制屏幕并保存为视频或 GIF。</value></data>
+  <data name="WebDesktopTitle" xml:space="preserve"><value>Tiny Clips Mac 版和 Windows 版</value></data>
   <data name="WebFont" xml:space="preserve"><value>网页字体不支持某些字符。请在移动应用中编辑此文本。</value></data>
   <data name="WebHint" xml:space="preserve"><value>不会上传任何内容。关闭此标签页前，请下载编辑结果。</value></data>
+  <data name="WebNewTab" xml:space="preserve"><value>在新标签页中打开</value></data>
+  <data name="WebPasteBlocked" xml:space="preserve"><value>浏览器无法在此处读取剪贴板。请按 Ctrl+V 或 ⌘V 粘贴，或打开图片文件。</value></data>
+  <data name="WebPasteImage" xml:space="preserve"><value>粘贴图片</value></data>
   <data name="Welcome" xml:space="preserve"><value>编辑照片或截图</value></data>
   <data name="Width" xml:space="preserve"><value>宽度</value></data>
   <data name="YourImage" xml:space="preserve"><value>自选图片</value></data>

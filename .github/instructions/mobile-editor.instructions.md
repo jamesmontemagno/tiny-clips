@@ -27,6 +27,11 @@ Start with the [mobile guide](../../mobile/README.md). This is an offline photo 
 - In [PhotoCanvas](../../mobile/src/TinyClips.Mobile/Views/PhotoCanvas.cs), preview pointer samples and coalesce redraws. Commit once on release, not per sample. In Adjust / More settings, **stage movement and styling together**: Apply is one undo step; Cancel or dismissal discards both. A queued color change must not cancel a drag of the same layer. Keep vertical drags on the preview, not the sheet.
 - Selecting a layer reveals it without zooming in. Shapes start proportional without Shift; allow free resize when unlocked. Keep the four-way move handle, numeric controls and 48-unit touch targets. Give icon buttons accessible names and selected states, not color alone. Follow the [localization rules](localization.instructions.md) for all nine languages.
 
+## Shiny Web interop
+
+- Register JS imports before `runMain()` in [main.js](../../mobile/web/wwwroot/main.js). Decorate initial controls **after** it resolves: a MAUI `Loaded` callback can precede creation of the DOM handler. Keep the localized startup error and reload action in the [entry page](../../mobile/web/wwwroot/index.html), independent of WASM.
+- Only a user-activated Paste button may read the clipboard. Shortcut/menu paste uses event files on Welcome, never during another edit or dialog. In [Media.Import](../../mobile/web/Program.cs) guard the read through decode, not the error dialog: its DOM can close before its MAUI task completes. Test an immediate retry. Requesting a browser download is not delivery; preserve the discard warning.
+
 ## Verify the affected paths
 
 - **Engine:** `dotnet test mobile/tests/TinyClips.Photo.Tests -c Release` needs no MAUI workload. Compare images differing **only** behind a solid mask or outside the crop; exports, lenses, thumbnails and OCR input must agree. See [pixel tests](../../mobile/tests/TinyClips.Photo.Tests/PhotoSceneTests.cs) and [draft recovery tests](../../mobile/tests/TinyClips.Photo.Tests/DraftLibraryTests.cs). Validate affected desktop consumers of shared code/fixtures too.

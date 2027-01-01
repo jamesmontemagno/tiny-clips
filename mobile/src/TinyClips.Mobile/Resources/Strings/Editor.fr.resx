@@ -315,8 +315,14 @@
   <data name="UnreadableDraft" xml:space="preserve"><value>Ce brouillon est endommagé ou nécessite une app plus récente.</value></data>
   <data name="UpdateStyle" xml:space="preserve"><value>Utiliser les réglages actuels</value></data>
   <data name="Vertical" xml:space="preserve"><value>Vertical</value></data>
+  <data name="WebDesktopAction" xml:space="preserve"><value>Obtenir l’app de bureau</value></data>
+  <data name="WebDesktopDetail" xml:space="preserve"><value>Faites des captures d’écran avec un raccourci clavier. Enregistrez votre écran en vidéo ou en GIF.</value></data>
+  <data name="WebDesktopTitle" xml:space="preserve"><value>Tiny Clips pour Mac et Windows</value></data>
   <data name="WebFont" xml:space="preserve"><value>Certains caractères manquent dans la police web. Modifiez ce texte dans l’app mobile.</value></data>
   <data name="WebHint" xml:space="preserve"><value>Rien n’est envoyé. Téléchargez l’image avant de fermer cet onglet.</value></data>
+  <data name="WebNewTab" xml:space="preserve"><value>S’ouvre dans un nouvel onglet</value></data>
+  <data name="WebPasteBlocked" xml:space="preserve"><value>Le navigateur ne peut pas lire le presse-papiers ici. Collez l’image avec Ctrl+V ou ⌘V, ou ouvrez un fichier image.</value></data>
+  <data name="WebPasteImage" xml:space="preserve"><value>Coller une image</value></data>
   <data name="Welcome" xml:space="preserve"><value>Retouchez une photo ou une capture d’écran</value></data>
   <data name="Width" xml:space="preserve"><value>Largeur</value></data>
   <data name="YourImage" xml:space="preserve"><value>Votre image</value></data>

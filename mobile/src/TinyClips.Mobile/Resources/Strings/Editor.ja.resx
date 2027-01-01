@@ -315,8 +315,14 @@
   <data name="UnreadableDraft" xml:space="preserve"><value>下書きが破損しているか、新しいバージョンのアプリが必要です。</value></data>
   <data name="UpdateStyle" xml:space="preserve"><value>現在の設定を使う</value></data>
   <data name="Vertical" xml:space="preserve"><value>垂直</value></data>
+  <data name="WebDesktopAction" xml:space="preserve"><value>デスクトップ版を入手</value></data>
+  <data name="WebDesktopDetail" xml:space="preserve"><value>キーボードショートカットでスクリーンショットを撮影できます。画面を録画して動画や GIF として保存することもできます。</value></data>
+  <data name="WebDesktopTitle" xml:space="preserve"><value>Mac・Windows 版 Tiny Clips</value></data>
   <data name="WebFont" xml:space="preserve"><value>Web フォントにない文字があります。モバイルアプリで編集してください。</value></data>
   <data name="WebHint" xml:space="preserve"><value>画像はアップロードされません。タブを閉じる前に編集結果をダウンロードしてください。</value></data>
+  <data name="WebNewTab" xml:space="preserve"><value>新しいタブで開きます</value></data>
+  <data name="WebPasteBlocked" xml:space="preserve"><value>ここではブラウザーがクリップボードを読み取れません。Ctrl+V または ⌘V で貼り付けるか、画像ファイルを開いてください。</value></data>
+  <data name="WebPasteImage" xml:space="preserve"><value>画像を貼り付け</value></data>
   <data name="Welcome" xml:space="preserve"><value>写真やスクリーンショットを編集</value></data>
   <data name="Width" xml:space="preserve"><value>幅</value></data>
   <data name="YourImage" xml:space="preserve"><value>自分の画像</value></data>

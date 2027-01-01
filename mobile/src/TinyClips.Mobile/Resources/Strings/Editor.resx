@@ -315,8 +315,14 @@
   <data name="UnreadableDraft" xml:space="preserve"><value>This draft is damaged or needs a newer app.</value></data>
   <data name="UpdateStyle" xml:space="preserve"><value>Use current settings</value></data>
   <data name="Vertical" xml:space="preserve"><value>Vertical</value></data>
+  <data name="WebDesktopAction" xml:space="preserve"><value>Get the desktop app</value></data>
+  <data name="WebDesktopDetail" xml:space="preserve"><value>Take screenshots with a keyboard shortcut. Record your screen as a video or GIF.</value></data>
+  <data name="WebDesktopTitle" xml:space="preserve"><value>Tiny Clips for Mac and Windows</value></data>
   <data name="WebFont" xml:space="preserve"><value>Some characters aren’t in the web font. Edit this text in the mobile app instead.</value></data>
   <data name="WebHint" xml:space="preserve"><value>Nothing is uploaded. Download your edit before closing this tab.</value></data>
+  <data name="WebNewTab" xml:space="preserve"><value>Opens in a new tab</value></data>
+  <data name="WebPasteBlocked" xml:space="preserve"><value>The browser can’t read the clipboard here. Paste with Ctrl+V or ⌘V, or open an image file.</value></data>
+  <data name="WebPasteImage" xml:space="preserve"><value>Paste image</value></data>
   <data name="Welcome" xml:space="preserve"><value>Edit a photo or screenshot</value></data>
   <data name="Width" xml:space="preserve"><value>Width</value></data>
   <data name="YourImage" xml:space="preserve"><value>Your image</value></data>
