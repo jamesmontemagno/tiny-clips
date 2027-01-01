@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net11.0-android;net11.0-ios</TargetFrameworks>
+    <TargetFrameworks Condition="'$(MobileTarget)' != ''">$(MobileTarget)</TargetFrameworks>
     <OutputType>Exe</OutputType>
     <UseMaui>true</UseMaui>
     <UseMaterial3>true</UseMaterial3>
@@ -26,6 +27,7 @@
   </ItemGroup>
   <PropertyGroup Condition="$(TargetFramework.Contains('-ios'))">
     <CodesignEntitlements>Platforms/iOS/Entitlements.plist</CodesignEntitlements>
+    <CodesignProvision Condition="'$(MobileAppProfile)' != ''">$(MobileAppProfile)</CodesignProvision>
   </PropertyGroup>
   <ItemGroup Condition="$(TargetFramework.Contains('-ios'))">
     <ProjectReference Include="../TinyClips.Share/TinyClips.Share.csproj" IsAppExtension="true" ReferenceOutputAssembly="false" />

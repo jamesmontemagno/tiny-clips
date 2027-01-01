@@ -1,0 +1,65 @@
+# Tiny Clips mobile store kit
+
+English (US) artwork and listing copy for the still-image editor. These are **store uploads**, not resources shipped inside the app. Upload each screenshot set in filename order.
+
+![Tiny Clips: Mark up and redact. A curved arrow points to a magnified gate number on a cruise ticket.](google/feature.png)
+
+## App Store Connect
+
+| Slot | Pixels | Files |
+| --- | ---: | --- |
+| iPhone, Dynamic Island (medium) | 1206 × 2622 | [4 screenshots](apple/iphone/) |
+| iPhone, Dynamic Island (large) | 1320 × 2868 | [4 screenshots](apple/iphone-large/) |
+| iPad, 13-inch landscape | 2752 × 2064 | [4 screenshots](apple/ipad/) |
+
+App Store Connect gets the opaque 1024 × 1024 [app icon](../src/TinyClips.Mobile/Resources/appicon.png) from the build. Check [Apple's screenshot requirements](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/) before submitting: starting April 2027, apps built with the iOS 27.1 SDK or newer also need iPhone Duo screenshots. These sets do not show the Duo layouts.
+
+## Google Play
+
+| Slot | Pixels | Files |
+| --- | ---: | --- |
+| Store icon | 512 × 512 | [32-bit PNG](google/icon.png) |
+| Feature graphic | 1024 × 500 | [24-bit PNG](google/feature.png) |
+| Phone | 1080 × 1920 | [4 screenshots](google/phone/) |
+| 7-inch tablet | 1920 × 1080 | [4 screenshots](google/tablet-7/) |
+| 10-inch tablet | 2560 × 1440 | [4 screenshots](google/tablet-10/) |
+
+Use the **uncaptioned** Android tablet images, not the promotional composites, for [Play's large-screen slots](https://support.google.com/googleplay/android-developer/answer/9866151?hl=en).
+
+### Alt text
+
+| Asset | Description |
+| --- | --- |
+| Icon | Four white focus brackets around a white dot on a blue square. |
+| Feature graphic | Tiny Clips: Mark up and redact. A curved arrow points to a magnified gate number on a cruise ticket. |
+| 01 Mark up screenshots | A curved red arrow points to a magnifying lens over gate B2 on a sunset cruise ticket. |
+| 02 Mask private details | In the dark editor, solid black masks cover a guest's email and entry code on a check-in pass. |
+| 03 Number each step | A coastal map has a drawn route, three numbered stops and a Start here callout. Stop 2 is selected. |
+| 04 Frame your photos (phone) | An italic Riviera title sits above a lighthouse in a photo with rounded corners and a pearlescent background. |
+| 04 Frame your photos (tablet) | Beside a lighthouse photo, the Background panel shows color swatches and controls for padding and rounded corners. |
+
+## Listing copy
+
+**App name (both):** Tiny Clips: Screenshot Editor
+
+**Apple subtitle:** Mark up photos & hide details
+
+**Apple keywords:** redact,magnify,arrow,callout,annotate,draw,number,crop,spotlight,privacy,blur,background
+
+**Play short description:** Draw arrows, magnify details and redact text in photos and screenshots offline
+
+### Full description (both)
+
+Show someone where to tap, explain a route or hide a code before you send a screenshot. Tiny Clips edits photos and screenshots on your device, without an account.
+
+Point to a detail with a curved arrow or a magnifying lens. Draw, add a callout or number the steps. Crop the image, choose a background and adjust the corners, padding and shadow. On a tablet, keep the layers and adjustments beside your work.
+
+Search for text in an image and review suggested redactions. Use solid masks for secrets. Text recognition can miss things, and blur or pixelation can leave details readable. Check the finished image before sharing.
+
+Keep an editable draft or choose Quick Edit to skip saving one. Drafts retain the original, including hidden details. Export a flattened PNG, JPEG or WebP without the original metadata. Your source image stays untouched.
+
+## Refreshing the kit
+
+The artwork shows the running Release app, not a mock interface. The two iPhone posters use the same iPhone 17 capture at proportional scales. The iPad Pro and both Android tablets use their own landscape layouts. The travel examples are fictional; the lighthouse is generated artwork. The headline typeface is [Bricolage Grotesque](https://fonts.google.com/specimen/Bricolage+Grotesque).
+
+Capture without personal data or notifications. In order: point an arrow at a lens; select Redact in dark mode with two solid masks; move the second numbered marker on a route; show a framed image with a title on phones or the Background panel on tablets. Keep native controls visible. Save opaque RGB JPEGs without location metadata. From the repo root on macOS, run `python3 mobile/ci/check_artwork.py` and inspect the images at thumbnail and full size.

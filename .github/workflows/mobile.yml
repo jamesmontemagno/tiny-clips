@@ -1,0 +1,318 @@
+name: Mobile editor
+
+on:
+  pull_request:
+    paths: &mobile_paths
+      - 'mobile/**'
+      - 'shared/screenshot/**'
+      - 'shared/backgrounds/**'
+      - 'mac/TinyClips/Assets.xcassets/AppIcon.appiconset/icon_256x256.png'
+      - 'windows/tests/TinyClips.Core.Tests/ScreenshotFixtureTests.cs'
+      - 'windows/tests/TinyClips.Core.Tests/SensitiveTextDetectorTests.cs'
+      - 'windows/tests/TinyClips.Core.Tests/AnnotationEditHistoryTests.cs'
+      - 'global.json'
+      - 'Directory.Build.*'
+      - '[Nn]u[Gg]et.[Cc]onfig'
+      - '.github/workflows/mobile.yml'
+  push:
+    branches: [main, develop]
+    paths: *mobile_paths
+  workflow_dispatch:
+    inputs:
+      base_version:
+        description: 'Store version (major.minor.patch)'
+        required: true
+        type: string
+        default: '1.0.0'
+      build_release:
+        description: 'Sign store artifacts on main after validation'
+        type: boolean
+        default: false
+      platform:
+        description: 'Artifacts to sign (all platforms are tested)'
+        type: choice
+        options: [both, ios, android]
+        default: both
+      upload_testflight:
+        description: 'Also upload the signed iOS build to TestFlight'
+        type: boolean
+        default: false
+      upload_play_internal:
+        description: 'Also release the signed Android bundle to Google Play internal testers'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ inputs.build_release && 'release' || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PROJECT_PATH: mobile/src/TinyClips.Mobile
+  BUNDLE_ID: com.refractored.tinyclips.mobile
+  WORKLOAD_VERSION: '11.0.101.1'
+  DISPLAY_VERSION: ${{ inputs.base_version || '1.0.0' }}
+
+jobs:
+  version:
+    name: Check version and release intent
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - id: version
+        env:
+          SIGN: ${{ inputs.build_release }}
+          PLATFORM: ${{ inputs.platform }}
+          TESTFLIGHT: ${{ inputs.upload_testflight }}
+          PLAY: ${{ inputs.upload_play_internal }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          part='(0|[1-9][0-9]*)'
+          [[ "$DISPLAY_VERSION" =~ ^${part}\.${part}\.${part}$ ]] || fail 'Use a numeric major.minor.patch version.'
+          if [[ "$SIGN" == true ]]; then
+            [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main ]] || fail 'Sign only by manual dispatch from main.'
+            [[ "$PLATFORM" =~ ^(both|ios|android)$ ]] || fail 'Select both, ios or android.'
+          fi
+          if [[ "$TESTFLIGHT" == true ]]; then
+            [[ "$SIGN" == true && "$PLATFORM" != android ]] || fail 'TestFlight requires build_release with iOS selected.'
+          fi
+          if [[ "$PLAY" == true ]]; then
+            [[ "$SIGN" == true && "$PLATFORM" != ios ]] || fail 'Play internal testing requires build_release with Android selected.'
+          fi
+          build=$((100 + GITHUB_RUN_NUMBER))
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "Tiny Clips $DISPLAY_VERSION ($build) at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+  ios:
+    name: iOS, Share Extension and photo tests
+    needs: version
+    runs-on: xcode-27
+    timeout-minutes: 35
+    env: &apple_build
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      MobileTarget: net11.0-ios
+      BUILD_NUMBER: ${{ needs.version.outputs.build }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &sdk
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Check store artwork and test the editor
+        run: |
+          python3 mobile/ci/check_artwork.py
+          dotnet test mobile/tests/TinyClips.Photo.Tests -c Release
+      - &ios_workload
+        name: Install the Apple workload
+        run: |
+          xcodebuild -version
+          dotnet workload install maui-ios --version "$WORKLOAD_VERSION"
+      - name: Build and verify the trimmed simulator app
+        run: |
+          dotnet build "$PROJECT_PATH" -c Release -f "$MobileTarget" -r iossimulator-arm64 \
+            -p:TrimMode=partial -p:ApplicationDisplayVersion="$DISPLAY_VERSION" -p:ApplicationVersion="$BUILD_NUMBER"
+          python3 mobile/ci/check_package.py simulator "$PROJECT_PATH/bin/Release/$MobileTarget/iossimulator-arm64/TinyClips.Mobile.app"
+      - name: Store listing kit
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-store-assets
+          path: |
+            mobile/store/
+            mobile/src/TinyClips.Mobile/Resources/appicon.png
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+  android:
+    name: Android app bundle
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      MobileTarget: net11.0-android
+      BUILD_NUMBER: ${{ needs.version.outputs.build }}
+    steps:
+      - *checkout
+      - *sdk
+      - &java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install Android workload and matching SDK
+        run: |
+          dotnet workload install maui-android --version "$WORKLOAD_VERSION"
+          dotnet build "$PROJECT_PATH" -f "$MobileTarget" -t:InstallAndroidDependencies \
+            -p:AndroidSdkDirectory="$ANDROID_HOME" -p:AcceptAndroidSDKLicenses=true
+      - name: Build and verify the unsigned Release bundle
+        run: |
+          dotnet build "$PROJECT_PATH" -c Release -f "$MobileTarget" -p:AndroidPackageFormats=aab \
+            -p:ApplicationDisplayVersion="$DISPLAY_VERSION" -p:ApplicationVersion="$BUILD_NUMBER" -warnaserror:XA0141
+          bundletool=$(dotnet msbuild "$PROJECT_PATH" -p:TargetFramework="$MobileTarget" \
+            -t:_ResolveMonoAndroidSdks -getProperty:AndroidBundleToolJarPath)
+          python3 mobile/ci/check_package.py android "$PROJECT_PATH/bin/Release/$MobileTarget/$BUNDLE_ID.aab" "$bundletool"
+      - name: Pass only the verified unsigned AAB to the signing job
+        if: github.event_name == 'workflow_dispatch' && inputs.build_release && inputs.platform != 'ios'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-android-input
+          path: ${{ env.PROJECT_PATH }}/bin/Release/${{ env.MobileTarget }}/${{ env.BUNDLE_ID }}.aab
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+
+  web:
+    name: Shiny browser build (no deployment)
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - *checkout
+      - *sdk
+      - run: |
+          dotnet workload install wasm-tools --version "$WORKLOAD_VERSION"
+          dotnet publish mobile/web -c Release -o "$RUNNER_TEMP/site"
+          test -s "$RUNNER_TEMP/site/wwwroot/index.html"
+
+  android-release:
+    name: Sign Android / optional internal testing
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.build_release && inputs.platform != 'ios'
+    needs: [version, android, ios, web]
+    runs-on: ubuntu-24.04
+    environment: mobile-android
+    timeout-minutes: 20
+    steps:
+      - *java
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-android-input
+          path: ${{ runner.temp }}/unsigned
+          digest-mismatch: error
+      - name: Sign and verify against the upload key
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          PLAY_KEY_MISSING: ${{ inputs.upload_play_internal && secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON == '' }}
+        run: |
+          : "${ANDROID_KEYSTORE:?Set ANDROID_KEYSTORE in mobile-android}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?Set ANDROID_KEYSTORE_PASSWORD in mobile-android}"
+          : "${ANDROID_KEY_ALIAS:?Set ANDROID_KEY_ALIAS in mobile-android}"
+          if [[ "$PLAY_KEY_MISSING" == true ]]; then
+            echo '::error::Set GOOGLE_PLAY_SERVICE_ACCOUNT_JSON for internal testing.'; exit 1
+          fi
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/upload.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE" | base64 --decode > "$key"
+          unset ANDROID_KEYSTORE
+          subject=$(keytool -exportcert -keystore "$key" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" | openssl x509 -inform DER -noout -subject)
+          if [[ "$subject" == *'Android Debug'* ]]; then echo '::error::Use a Play upload key, not a debug key.'; exit 1; fi
+          jarsigner -keystore "$key" -storepass:env ANDROID_KEYSTORE_PASSWORD -keypass:env ANDROID_KEYSTORE_PASSWORD \
+            -signedjar "$RUNNER_TEMP/TinyClips.aab" "$RUNNER_TEMP/unsigned/$BUNDLE_ID.aab" "$ANDROID_KEY_ALIAS"
+          jarsigner -verify -strict -keystore "$key" -storepass:env ANDROID_KEYSTORE_PASSWORD "$RUNNER_TEMP/TinyClips.aab" "$ANDROID_KEY_ALIAS"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: TinyClips-Android-${{ env.DISPLAY_VERSION }}-${{ needs.version.outputs.build }}
+          path: ${{ runner.temp }}/TinyClips.aab
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Release only to Google Play internal testers
+        if: inputs.upload_play_internal
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ env.BUNDLE_ID }}
+          releaseFiles: ${{ runner.temp }}/TinyClips.aab
+          track: internal
+          status: completed
+
+  ios-release:
+    name: Sign iOS / optional TestFlight
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.build_release && inputs.platform != 'android'
+    needs: [version, android, ios, web]
+    runs-on: xcode-27
+    environment: mobile-ios
+    timeout-minutes: 60
+    env: *apple_build
+    steps:
+      - name: Require distribution credentials
+        env:
+          CERT_READY: ${{ secrets.APPSTORE_CERTIFICATE_P12 != '' && secrets.APPSTORE_CERTIFICATE_P12_PASSWORD != '' && secrets.APPSTORE_CODESIGN_KEY != '' }}
+          API_READY: ${{ secrets.APPSTORE_KEY_ID != '' && secrets.APPSTORE_ISSUER_ID != '' && secrets.APPSTORE_PRIVATE_KEY != '' }}
+        run: |
+          if [[ "$CERT_READY" != true || "$API_READY" != true ]]; then
+            echo '::error::Configure all six APPSTORE_* secrets in mobile-ios. See mobile/README.md.'; exit 1
+          fi
+      - *checkout
+      - *sdk
+      - *ios_workload
+      - name: Import distribution certificate into a temporary keychain
+        uses: apple-actions/import-codesign-certs@288b8ec97b82c66b6f2a6baaf7acc8dfbcbe331c # v7.2.0
+        with:
+          p12-file-base64: ${{ secrets.APPSTORE_CERTIFICATE_P12 }}
+          p12-password: ${{ secrets.APPSTORE_CERTIFICATE_P12_PASSWORD }}
+      - id: app
+        uses: apple-actions/download-provisioning-profiles@233aa54e59082c0e8a8cf8b0b02c72dea2422ef9 # v7.1.0
+        with:
+          bundle-id: ${{ env.BUNDLE_ID }}
+          profile-type: IOS_APP_STORE
+          issuer-id: ${{ secrets.APPSTORE_ISSUER_ID }}
+          api-key-id: ${{ secrets.APPSTORE_KEY_ID }}
+          api-private-key: ${{ secrets.APPSTORE_PRIVATE_KEY }}
+      - id: share
+        uses: apple-actions/download-provisioning-profiles@233aa54e59082c0e8a8cf8b0b02c72dea2422ef9 # v7.1.0
+        with:
+          bundle-id: ${{ env.BUNDLE_ID }}.share
+          profile-type: IOS_APP_STORE
+          issuer-id: ${{ secrets.APPSTORE_ISSUER_ID }}
+          api-key-id: ${{ secrets.APPSTORE_KEY_ID }}
+          api-private-key: ${{ secrets.APPSTORE_PRIVATE_KEY }}
+      - name: Publish with separate profiles and verify both signed bundles
+        env:
+          CodesignKey: ${{ secrets.APPSTORE_CODESIGN_KEY }}
+          APP_PROFILES: ${{ steps.app.outputs.profiles }}
+          SHARE_PROFILES: ${{ steps.share.outputs.profiles }}
+        run: |
+          profile() {
+            jq -er 'if length == 1 and .[0].type == "IOS_APP_STORE" then .[0].udid
+                    else error("Require one active App Store profile per bundle ID.") end'
+          }
+          MobileAppProfile=$(profile <<< "$APP_PROFILES")
+          MobileShareProfile=$(profile <<< "$SHARE_PROFILES")
+          [[ -n "$MobileAppProfile" && -n "$MobileShareProfile" && "$MobileAppProfile" != "$MobileShareProfile" ]] || {
+            echo '::error::App and Share Extension require distinct provisioning UUIDs.'; exit 1;
+          }
+          export MobileAppProfile MobileShareProfile
+          dotnet publish "$PROJECT_PATH" -c Release -f "$MobileTarget" -r ios-arm64 -p:ArchiveOnBuild=true \
+            -p:ApplicationDisplayVersion="$DISPLAY_VERSION" -p:ApplicationVersion="$BUILD_NUMBER"
+          cp "$PROJECT_PATH"/bin/Release/"$MobileTarget"/ios-arm64/publish/*.ipa "$RUNNER_TEMP/TinyClips.ipa"
+          python3 mobile/ci/check_package.py store "$RUNNER_TEMP/TinyClips.ipa"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: TinyClips-iOS-${{ env.DISPLAY_VERSION }}-${{ needs.version.outputs.build }}
+          path: ${{ runner.temp }}/TinyClips.ipa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Upload to TestFlight and wait for processing
+        if: inputs.upload_testflight
+        uses: apple-actions/upload-testflight-build@665328adbecbc3ad929d3da710696d928b8a7ba9 # v5.9.0
+        with:
+          app-path: ${{ runner.temp }}/TinyClips.ipa
+          issuer-id: ${{ secrets.APPSTORE_ISSUER_ID }}
+          api-key-id: ${{ secrets.APPSTORE_KEY_ID }}
+          api-private-key: ${{ secrets.APPSTORE_PRIVATE_KEY }}
+          wait-for-processing: 'true'

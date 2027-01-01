@@ -1,6 +1,6 @@
 # Tiny Clips photo editor
 
-Source preview for **iPhone and iPad (iOS/iPadOS 16+)** and **Android phones and tablets (Android 10+)**. This is a local editor for still images, not a mobile screen recorder. There is no store build, account, sync, upload or mobile Agent Control. Access to personal media, OCR and privacy approval is intentionally through the UI only. Desktop capture, Studio and Agent APIs are unchanged.
+Source preview for **iPhone and iPad (iOS/iPadOS 16+)** and **Android phones and tablets (Android 10+)**. This is a local editor for still images, not a mobile screen recorder. There is no public store release, account, cloud sync, image upload service or mobile Agent Control. Access to personal media, OCR and privacy approval is intentionally through the UI only. Desktop capture, Studio and Agent APIs are unchanged.
 
 ## Try an edit
 
@@ -35,6 +35,38 @@ dotnet build mobile/src/TinyClips.Mobile -f net11.0-android -p:RuntimeIdentifier
 Use `-c Release` to test a trimmed build. On the iOS simulator also pass `-p:TrimMode=partial`; the simulator otherwise copies assemblies without trimming them. For signed iOS devices, provision `com.refractored.tinyclips.mobile` **and** `com.refractored.tinyclips.mobile.share` for the same team, with `group.com.refractored.tinyclips.mobile` and the Data Protection capability in both profiles. The app embeds the [share extension](src/TinyClips.Share/). On Android, use the system Photo Picker on API 33+ or the document picker, and the camera app via a scoped content URI. There is no broad storage permission or `INTERNET` permission.
 
 MAUI owns the controls. UIKit supplies SF Symbols, native menus and sheets, **Liquid Glass** on iOS/iPadOS 26+, and system material on earlier versions. Android uses **Material 3**, native sheets and menus, and a Shiny color picker. SkiaSharp and HarfBuzz draw the artwork, selection handles, thumbnails, review and output. The app and extension follow the [system UI language](../docs/localization.md); font availability and OCR languages vary by device.
+
+## Store builds and beta delivery
+
+The [Mobile editor workflow](../.github/workflows/mobile.yml) checks relevant PRs and pushes to `main` and `develop` without signing secrets. It tests the photo engine, checks image sizes and formats in the [store kit](store/README.md), builds a trimmed iOS simulator app with its extension, validates the unsigned Android App Bundle (including permissions) and publishes Shiny to a temporary directory **without deploying it**. CI sets `MobileTarget` to restore just one native platform per runner. Keep the workload set in the workflow in sync with the SDK, Xcode and Android toolchain.
+
+### One-time setup
+
+In GitHub **Settings → Environments**, create `mobile-ios` and `mobile-android`. Restrict each to the **main branch only** (no tags) and require a trusted reviewer before adding secrets. Workflow conditions do not configure those protections. Put each platform's credentials in its own environment as **secrets**, not repository variables. Use the following names; the signing inputs match Meissner. Do not copy another app's profiles or upload key.
+
+| Environment | Secret | Value |
+| --- | --- | --- |
+| `mobile-ios` | `APPSTORE_CERTIFICATE_P12` | Base64 of the Apple Distribution certificate and private key exported as a `.p12` |
+| | `APPSTORE_CERTIFICATE_P12_PASSWORD` | Password for the `.p12` |
+| | `APPSTORE_CODESIGN_KEY` | Exact distribution identity name in the certificate |
+| | `APPSTORE_ISSUER_ID` | App Store Connect team API issuer ID |
+| | `APPSTORE_KEY_ID` | ID of the team API key |
+| | `APPSTORE_PRIVATE_KEY` | Contents of the `.p8` in PKCS#8 PEM form, including header and footer; **not** base64-wrapped |
+| `mobile-android` | `ANDROID_KEYSTORE` | Base64 of the Android upload keystore (`.jks` or PKCS#12) |
+| | `ANDROID_KEYSTORE_PASSWORD` | Password for **both** the keystore and the key |
+| | `ANDROID_KEY_ALIAS` | Upload key alias, not a debug key |
+| | `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | **Only for Play upload**: service account key as raw JSON |
+
+- **Apple:** Register the two explicit IDs and shared App Group listed above. Enable **Complete** Data Protection for both. Generate one active `IOS_APP_STORE` profile per ID for the same distribution certificate. The API key needs access to read profiles and, for TestFlight, upload builds (App Manager). Signing downloads both profiles, selects their UUIDs separately and checks the embedded profiles, signed entitlements, team and versions. Create the app record and fill in TestFlight **Test Information** (primary locale, beta description and feedback email) before upload. Answer export-compliance questions in App Store Connect.
+- **Google:** Create the Play Console app for `com.refractored.tinyclips.mobile`, enable Play App Signing and keep a backup of your upload key. For a new listing, run a sign-only build and upload the first `.aab` to internal testing **manually**. Complete the required setup and tester list in Play Console. Enable the Google Play Android Developer API and grant the service account access to release to testing tracks for this app only, not production.
+
+### Run a release
+
+1. In **Actions → Mobile editor → Run workflow**, select `main`. Enter `base_version` as `major.minor.patch` (default `1.0.0`). Both stores and the Share Extension use build number `100 + github.run_number`. Dispatch a **new run** to get a new build number after an upload; a rerun reuses it.
+2. Leave all checkboxes off to validate and download `mobile-store-assets`. For signed downloads, enable `build_release` and select `ios`, `android` or `both`. All checks must pass before either environment is used. Approve the intended job and download `TinyClips-iOS-…` (`.ipa`) or `TinyClips-Android-…` (`.aab`) from the run's artifacts. These and the listing kit expire after 14 days. Do **not** distribute `unsigned-android-input`.
+3. To upload as well, explicitly select `upload_testflight` and/or `upload_play_internal` on the same dispatch. TestFlight waits for processing; tester access follows App Store Connect settings. Play releases to the **internal** track only. Each platform runs independently after validation; check the store before retrying if only one upload succeeded.
+
+Signing and uploads default to **off**. The workflow does not change listing metadata, submit for App Review, promote to production or publish the website. Before a public release, test on signed devices, verify sharing and redacted exports, supply a support URL and privacy policy, and complete each store's privacy, content and compliance declarations.
 
 ## Browser experiment
 

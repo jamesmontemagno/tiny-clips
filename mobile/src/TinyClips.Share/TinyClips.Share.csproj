@@ -12,6 +12,7 @@
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
     <CodesignEntitlements>../TinyClips.Mobile/Platforms/iOS/Entitlements.plist</CodesignEntitlements>
+    <CodesignProvision Condition="'$(MobileShareProfile)' != ''">$(MobileShareProfile)</CodesignProvision>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../TinyClips.Mobile/Inbox.cs" Link="Inbox.cs" />
