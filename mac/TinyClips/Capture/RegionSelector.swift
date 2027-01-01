@@ -2365,6 +2365,7 @@ private class RegionSelectionView: NSView {
     }
 
     override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func updateTrackingAreas() {
         if let trackingArea {

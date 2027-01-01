@@ -508,6 +508,7 @@ private class WindowSelectionView: NSView {
     var frozenImage: NSImage?
 
     override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: WindowPickerCursor.camera)
