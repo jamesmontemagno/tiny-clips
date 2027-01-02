@@ -353,7 +353,7 @@
   <data name="WebDraftChanged" xml:space="preserve"><value>Este rascunho foi alterado ou excluído. Confira a galeria e tente novamente.</value></data>
   <data name="WebSaveConflict" xml:space="preserve"><value>Este rascunho foi alterado em outra aba ou excluído. Salvar suas edições como um novo rascunho neste navegador? Ele manterá os detalhes ocultos e salvará as próximas edições automaticamente.</value></data>
   <data name="WebNoPreview" xml:space="preserve"><value>Prévia indisponível</value></data>
-  <data name="WebPreviewAtRisk" xml:space="preserve"><value>A prévia salva ainda pode mostrar detalhes que você acabou de ocultar. Permita que o site armazene dados e tente novamente ou exclua o rascunho quando o armazenamento estiver disponível.</value></data>
+  <data name="WebPreviewAtRisk" xml:space="preserve"><value>Uma prévia anterior ainda pode mostrar detalhes que você acabou de ocultar. Feche as outras abas que mostram a galeria. Permita que o site armazene dados e depois tente novamente ou exclua este rascunho.</value></data>
   <data name="WebOpenDraft" xml:space="preserve"><value>Abrir rascunho: {0}</value></data>
   <data name="WebUntitled" xml:space="preserve"><value>Sem título</value></data>
   <data name="WebNewTab" xml:space="preserve"><value>Abre em uma nova aba</value></data>

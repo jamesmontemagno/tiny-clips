@@ -130,21 +130,28 @@ internal sealed partial class EditorPage
 
     private async Task<bool> PreparePreview(bool writing)
     {
-        previewAtRisk = false;
-        if (draft!.TryRequestPreview(writing)) return writing;
-        if (draft.File == null && saving.IsCompleted) return false;
-        try { await draft.RetractPreview(); }
-        catch (JSException error)
+        var earlier = writeReady;
+        // Revoke immediately, but don't orphan a pending retraction when edits overlap.
+        bool ready = draft!.TryRequestPreview(writing);
+        if (!ready && (draft.File != null || !saving.IsCompleted))
         {
-            previewAtRisk = true;
-            await Report(this, error, "WebPreviewAtRisk");
+            try { await draft.RetractPreview(); }
+            catch (JSException error)
+            {
+                if (!previewAtRisk)
+                {
+                    previewAtRisk = true;
+                    await Report(this, error, "WebPreviewAtRisk");
+                }
+            }
         }
-        return false;
+        await earlier;
+        return ready && writing;
     }
 
     private void QueueSave()
     {
-        // Even a conflicted window can add a mask. Revoke all earlier candidates before any await.
+        if (saving.IsCompleted) previewAtRisk = false;
         writeReady = PreparePreview(writing: draftState != DraftState.Conflict);
         if (saving.IsCompleted) saving = SavePending();
     }
@@ -152,14 +159,13 @@ internal sealed partial class EditorPage
     private async Task SavePending()
     {
         ShowDraftStatus(pending: true);
-        while (!MatchesLastSave)
+        while (true)
         {
+            var latest = writeReady;
+            bool ready = await latest;
+            if (latest != writeReady) continue;
+            if (!ready || MatchesLastSave) break;
             var revision = session.Revision;
-            if (!await writeReady)
-            {
-                if (revision != session.Revision) continue;
-                break;
-            }
             try
             {
                 if (await draft!.Save(session, canvas.DraftPreview) is { } version)
@@ -177,14 +183,15 @@ internal sealed partial class EditorPage
                 System.Diagnostics.Trace.TraceWarning("Browser draft save failed: {0}", error.GetType().Name);
                 if (revision != session.Revision) continue;
             }
-            await PreparePreview(writing: false);
-            if (draftState == DraftState.Conflict || revision == session.Revision) break;
+            writeReady = PreparePreview(writing: false);
         }
         ShowDraftStatus();
     }
 
     private async Task<bool> FinishSave()
     {
+        // A known conflict skips verification, but can still be retracting a preview.
+        await saving;
         await CheckDraft();
         if (Saved) return true;
         var action = await Panel.Menu(this, L("WebDrafts"), L(draftState == DraftState.Conflict ? "WebSaveConflict" : "SaveFailed"), "Retry", "Discard");

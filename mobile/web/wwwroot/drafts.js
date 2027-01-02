@@ -28,10 +28,14 @@ function revoke(id) {
 
 export async function retractPreview(id) {
     if (revoke(id)) return; // Removing a key still works at quota.
-    channel?.postMessage({ id, hide: true });
-    // Access can be denied after publication. Retract even a competing version's pixels
-    // without touching its document, so restoring marker access cannot reveal them again.
-    await transaction('readwrite', async (_, __, previews) => { previews.delete(id); });
+    try {
+        if (!channel) throw new Error('Cannot notify open galleries');
+        channel.postMessage({ id, hide: true });
+    } finally {
+        // Even if another window can't be reached, remove the stored preview regardless
+        // of serial. Neither its document nor its source images belong to this cleanup.
+        await transaction('readwrite', async (_, __, previews) => { previews.delete(id); });
+    }
 }
 
 function published({ id, version }) {

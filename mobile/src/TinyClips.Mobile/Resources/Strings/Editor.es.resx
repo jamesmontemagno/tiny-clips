@@ -353,7 +353,7 @@
   <data name="WebDraftChanged" xml:space="preserve"><value>El borrador se modificó o eliminó. Revisa la galería y vuelve a intentarlo.</value></data>
   <data name="WebSaveConflict" xml:space="preserve"><value>El borrador se modificó en otra pestaña o se eliminó. ¿Quieres guardar tus cambios como un nuevo borrador en este navegador? Conservará los detalles ocultos y guardará los próximos cambios automáticamente.</value></data>
   <data name="WebNoPreview" xml:space="preserve"><value>Vista previa no disponible</value></data>
-  <data name="WebPreviewAtRisk" xml:space="preserve"><value>La vista previa guardada aún podría mostrar detalles que acabas de ocultar. Permite que el sitio guarde datos y vuelve a intentarlo, o elimina el borrador cuando el almacenamiento esté disponible.</value></data>
+  <data name="WebPreviewAtRisk" xml:space="preserve"><value>Una vista previa anterior aún podría mostrar detalles que acabas de ocultar. Cierra las otras pestañas que muestran la galería. Permite que el sitio guarde datos y luego vuelve a intentarlo o elimina este borrador.</value></data>
   <data name="WebOpenDraft" xml:space="preserve"><value>Abrir borrador: {0}</value></data>
   <data name="WebUntitled" xml:space="preserve"><value>Sin título</value></data>
   <data name="WebNewTab" xml:space="preserve"><value>Se abre en una pestaña nueva</value></data>

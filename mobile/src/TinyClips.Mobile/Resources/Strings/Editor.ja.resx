@@ -353,7 +353,7 @@
   <data name="WebDraftChanged" xml:space="preserve"><value>この下書きは変更または削除されました。ギャラリーを確認して再試行してください。</value></data>
   <data name="WebSaveConflict" xml:space="preserve"><value>この下書きは別のタブで変更されたか、削除されました。編集内容をこのブラウザに新しい下書きとして保存しますか？ 隠した部分も残り、以後の編集は自動保存されます。</value></data>
   <data name="WebNoPreview" xml:space="preserve"><value>プレビューなし</value></data>
-  <data name="WebPreviewAtRisk" xml:space="preserve"><value>保存済みのプレビューには、今隠した部分がまだ表示される可能性があります。サイトによるデータの保存を許可して再試行するか、ストレージが利用可能になったら下書きを削除してください。</value></data>
+  <data name="WebPreviewAtRisk" xml:space="preserve"><value>以前のプレビューには、今隠した部分がまだ表示される可能性があります。ギャラリーを表示している他のタブを閉じてください。サイトによるデータの保存を許可した後、再試行するか、この下書きを削除してください。</value></data>
   <data name="WebOpenDraft" xml:space="preserve"><value>下書きを開く：{0}</value></data>
   <data name="WebUntitled" xml:space="preserve"><value>名称未設定</value></data>
   <data name="WebNewTab" xml:space="preserve"><value>新しいタブで開きます</value></data>

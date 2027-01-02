@@ -353,7 +353,7 @@
   <data name="WebDraftChanged" xml:space="preserve"><value>Questa bozza è stata modificata o eliminata. Controlla la galleria e riprova.</value></data>
   <data name="WebSaveConflict" xml:space="preserve"><value>Questa bozza è stata modificata in un’altra scheda o eliminata. Salvare le tue modifiche come nuova bozza in questo browser? Conserverà i dettagli nascosti e salverà automaticamente le modifiche successive.</value></data>
   <data name="WebNoPreview" xml:space="preserve"><value>Anteprima non disponibile</value></data>
-  <data name="WebPreviewAtRisk" xml:space="preserve"><value>L’anteprima salvata potrebbe ancora mostrare dettagli che hai appena nascosto. Consenti al sito di archiviare dati e riprova, oppure elimina la bozza quando lo spazio di archiviazione sarà disponibile.</value></data>
+  <data name="WebPreviewAtRisk" xml:space="preserve"><value>Un’anteprima precedente potrebbe ancora mostrare dettagli che hai appena nascosto. Chiudi le altre schede che mostrano la galleria. Consenti al sito di salvare dati, poi riprova o elimina questa bozza.</value></data>
   <data name="WebOpenDraft" xml:space="preserve"><value>Apri bozza: {0}</value></data>
   <data name="WebUntitled" xml:space="preserve"><value>Senza titolo</value></data>
   <data name="WebNewTab" xml:space="preserve"><value>Si apre in una nuova scheda</value></data>

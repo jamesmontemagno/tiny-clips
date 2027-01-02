@@ -353,7 +353,7 @@
   <data name="WebDraftChanged" xml:space="preserve"><value>Der Entwurf wurde geändert oder gelöscht. Prüfe die Galerie und versuche es erneut.</value></data>
   <data name="WebSaveConflict" xml:space="preserve"><value>Der Entwurf wurde in einem anderen Tab geändert oder gelöscht. Deine Änderungen als neuen Entwurf in diesem Browser speichern? Er enthält auch verdeckte Details und speichert weitere Änderungen automatisch.</value></data>
   <data name="WebNoPreview" xml:space="preserve"><value>Keine Vorschau verfügbar</value></data>
-  <data name="WebPreviewAtRisk" xml:space="preserve"><value>Die gespeicherte Vorschau zeigt möglicherweise noch Details, die du gerade ausgeblendet hast. Erlaube das Speichern von Websitedaten und versuche es erneut oder lösche den Entwurf, sobald der Speicher wieder verfügbar ist.</value></data>
+  <data name="WebPreviewAtRisk" xml:space="preserve"><value>Eine ältere Vorschau zeigt möglicherweise noch Details, die du gerade ausgeblendet hast. Schließe andere Tabs, in denen die Galerie geöffnet ist. Erlaube das Speichern von Websitedaten. Versuche es dann erneut oder lösche diesen Entwurf.</value></data>
   <data name="WebOpenDraft" xml:space="preserve"><value>Entwurf öffnen: {0}</value></data>
   <data name="WebUntitled" xml:space="preserve"><value>Ohne Titel</value></data>
   <data name="WebNewTab" xml:space="preserve"><value>Öffnet sich in einem neuen Tab</value></data>
