@@ -23,7 +23,18 @@ function published({ id, version }) {
     return localStorage.getItem(versionKey(id, version)) === 'preview' && requested(id, version);
 }
 
+let metadata;
+
 export function watch(refresh) {
+    if (typeof BroadcastChannel === 'function') {
+        try { metadata = new BroadcastChannel(database); }
+        catch (error) {
+            if (error.name !== 'SecurityError') throw error;
+            console.warn('Browser draft channel unavailable.');
+        }
+    }
+    if (metadata) metadata.onmessage = ({ data }) => refresh(data, false);
+    else window.addEventListener('focus', () => refresh(null, false));
     window.addEventListener('storage', ({ key, newValue }) => {
         if (key === null) refresh(null, false);
         else if (key.startsWith(markers)) {
@@ -171,11 +182,17 @@ export function publish(id, version, preview) {
     localStorage.removeItem(key);
 }
 
-// Metadata changes never grant permission to show a preview.
+// A notification must not grant preview permission or stop deletion at quota.
 function notify(id) {
+    if (metadata) return metadata.postMessage(id);
     const key = markers + id;
-    localStorage.setItem(key, 'changed');
-    localStorage.removeItem(key);
+    try {
+        localStorage.setItem(key, 'changed');
+        localStorage.removeItem(key);
+    } catch (error) {
+        if (error.name !== 'QuotaExceededError') throw error;
+        console.warn('Browser draft notification skipped at quota. Other windows refresh on focus.');
+    }
 }
 
 export function rename(id, serial, manifest) {
