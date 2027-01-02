@@ -263,9 +263,10 @@ jobs:
           name="$(jq -er '.name | @uri' "$REGISTRY_MANIFEST")"
           url="https://registry.modelcontextprotocol.io/v0.1/servers/$name/versions/$PACKAGE_VERSION"
           entry="$RUNNER_TEMP/tinyclips-mcp-registry-entry.json"
+          # The Registry omits explicit false isRequired values from its response.
           if ! curl --fail --silent --show-error --max-time 10 --retry 5 --retry-delay 2 --retry-all-errors --output "$entry" "$url" ||
             ! jq -e --slurpfile manifest "$REGISTRY_MANIFEST" \
-              '._meta["io.modelcontextprotocol.registry/official"].status == "active" and .server == $manifest[0]' "$entry" >/dev/null; then
+              '._meta["io.modelcontextprotocol.registry/official"].status == "active" and .server == ($manifest[0] | .packages[]?.environmentVariables[]? |= (if .isRequired == false then del(.isRequired) else . end))' "$entry" >/dev/null; then
             echo "::error::Could not confirm an active Registry entry matching the release manifest at $url."
             exit 1
           fi
