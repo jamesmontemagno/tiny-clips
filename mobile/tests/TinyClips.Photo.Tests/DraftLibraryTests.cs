@@ -121,6 +121,29 @@ public sealed class DraftLibraryTests : IDisposable
     }
 
     [Fact]
+    public void BlockedStagingCleanupKeepsHealthyDraftsVisibleAndRetriesOnNextScan()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsWindows() && Environment.UserName == "root", "Root bypasses directory permissions.");
+        Library.Save(id, PhotoScene.Open(PhotoSceneTests.Source(SKColors.White)), 1, false);
+        var pending = root.CreateSubdirectory($"{Guid.NewGuid():N}.pending").FullName;
+        var file = Path.Combine(pending, "draft.json");
+        File.WriteAllText(file, "{}");
+        var blocked = OperatingSystem.IsWindows() ? file : pending;
+        var attributes = File.GetAttributes(blocked);
+        File.SetAttributes(blocked, attributes | FileAttributes.ReadOnly);
+        try
+        {
+            var healthy = Assert.Single(Library.List());
+            Assert.Equal(id, healthy.Id);
+            Assert.NotNull(healthy.Thumbnail);
+            Assert.True(File.Exists(file));
+        }
+        finally { File.SetAttributes(blocked, attributes); }
+        Assert.Equal(id, Assert.Single(Library.List()).Id);
+        Assert.False(Directory.Exists(pending));
+    }
+
+    [Fact]
     public void WideLineKeepsItsPixelWidthAndToolStyleAfterUndoRedoAndReopening()
     {
         var scene = PhotoScene.Open(PhotoSceneTests.Source(SKColors.White, 960, 540));

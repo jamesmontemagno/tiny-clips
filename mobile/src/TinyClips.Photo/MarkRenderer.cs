@@ -84,8 +84,53 @@ internal static class MarkRenderer
     private static SKShader? StrokeShader(AnnotationSnapshot m, SKRect bounds) =>
         Gradient(m.StrokeGradient ?? (m.Gradient is { } preset ? AnnotationGradient.For(preset) : null), bounds, m);
 
-    private static void DrawStroke(SKCanvas canvas, AnnotationSnapshot m)
+    internal static bool HasStroke(EditTool tool) => tool == EditTool.Pen || tool.UsesAlignment();
+
+    internal static RectD? StrokeBounds(AnnotationSnapshot m)
     {
+        if (!HasStroke(m.Tool)) return null;
+        using var path = StrokePath(m);
+        var bounds = path.TightBounds;
+        var outset = AnnotationOverflowMath.StrokeOutset(m);
+        if (outset > 0)
+        {
+            using var edge = StrokeEdge(path, m, outset);
+            bounds.Union(edge.TightBounds);
+        }
+        if (m.IsRotated)
+        {
+            var center = m.Bounds.Center.Skia();
+            bounds = SKMatrix.CreateRotationDegrees((float)m.Rotation, center.X, center.Y).MapRect(bounds);
+        }
+        return new(bounds.Left, bounds.Top, bounds.Width, bounds.Height);
+    }
+
+    // While drawing, grab only the rendered path (including a hollow shape's interior) and a small halo.
+    internal static bool HitsStroke(AnnotationSnapshot m, PointD point)
+    {
+        const int tolerance = 6;
+        if (m.IsRotated) point = RotatableAnnotationGeometry.Rotate(point, m.Bounds.Center, -m.Rotation);
+        var p = point.Skia();
+        using var path = StrokePath(m);
+        if ((m.Tool != EditTool.Shape || m.Shape.IsClosed()) && path.Contains(p.X, p.Y)) return true;
+        using var edge = StrokeEdge(path, m, AnnotationOverflowMath.StrokeOutset(m), tolerance);
+        return edge.Contains(p.X, p.Y);
+    }
+
+    private static SKPath StrokeEdge(SKPath path, AnnotationSnapshot m, double outset, double tolerance = 0)
+    {
+        using var paint = new SKPaint
+        {
+            Style = SKPaintStyle.Stroke, StrokeWidth = (float)(2 * (outset + tolerance)),
+            StrokeJoin = outset > 0 ? (SKStrokeJoin)m.LineJoin : SKStrokeJoin.Round,
+            StrokeMiter = (float)ShapeGeometry.MiterLimit, StrokeCap = (SKStrokeCap)m.StartCap,
+        };
+        return paint.GetFillPath(path);
+    }
+
+    private static SKPath StrokePath(AnnotationSnapshot m)
+    {
+        if (m.Tool is EditTool.Shape or EditTool.Rectangle or EditTool.Ellipse) return ShapePath(m, ShapeOf(m));
         var points = m.Points.Select(PhotoTools.Point).ToArray();
         var first = points[0];
         var last = points[^1];
@@ -94,7 +139,7 @@ internal static class MarkRenderer
         else if (m.Tool == EditTool.Pen)
         {
             var outline = PenGeometry.Outline(points, m.Thickness);
-            if (outline.Count < 3) return;
+            if (outline.Count < 3) return builder.Detach();
             builder.MoveTo(outline[0].Skia());
             for (var i = 0; i < outline.Count; i++)
             {
@@ -107,16 +152,27 @@ internal static class MarkRenderer
         else Poly(builder, m.Tool == EditTool.Arrow
             ? ArrowGeometry.Build(first, last, m.Thickness, m.Arrow, m.StartCap, m.LineJoin, sizeScale: m.SizeScale).Points
             : LineGeometry.Outline(first, last, m.Thickness, m.StartCap, m.EndCap));
-        using var path = builder.Detach();
+        return builder.Detach();
+    }
+
+    private static void DrawStroke(SKCanvas canvas, AnnotationSnapshot m)
+    {
+        using var path = StrokePath(m);
         using var shader = StrokeShader(m, path.Bounds);
         using var fill = new SKPaint { Color = shader is null ? m.Color.Skia() : SKColors.White, Shader = shader, IsAntialias = true };
         canvas.DrawPath(path, fill);
         if (m.Tool.UsesOutline()) Outline(canvas, path, m.OutlineColor, m.OutlineWidth, m.StrokeAlignment, m.LineJoin);
     }
 
-    private static void DrawShape(SKCanvas canvas, AnnotationSnapshot m)
+    private static ShapeKind ShapeOf(AnnotationSnapshot m) => m.Tool switch
     {
-        var shape = m.Tool switch { EditTool.Rectangle => ShapeKind.Rectangle, EditTool.Ellipse => ShapeKind.Ellipse, _ => m.Shape };
+        EditTool.Rectangle => ShapeKind.Rectangle,
+        EditTool.Ellipse => ShapeKind.Ellipse,
+        _ => m.Shape,
+    };
+
+    private static SKPath ShapePath(AnnotationSnapshot m, ShapeKind shape)
+    {
         var bounds = m.Bounds.Skia();
         using var builder = new SKPathBuilder();
         if (shape == ShapeKind.Rectangle) builder.AddRoundRect(bounds, (float)m.CornerRadius, (float)m.CornerRadius);
@@ -132,7 +188,14 @@ internal static class MarkRenderer
                 builder.Close();
             }
         }
-        using var path = builder.Detach();
+        return builder.Detach();
+    }
+
+    private static void DrawShape(SKCanvas canvas, AnnotationSnapshot m)
+    {
+        var shape = ShapeOf(m);
+        var bounds = m.Bounds.Skia();
+        using var path = ShapePath(m, shape);
         if (shape.IsFillable())
         {
             using var shader = Gradient(m.FillGradient, bounds);

@@ -44,9 +44,14 @@ public static class LineGeometry
     {
         if (cap == StrokeCap.Round)
         {
-            for (var j = 1; j < CapSegments; j++)
+            var segments = CapSegments;
+#if !WINDOWS
+            // At 256 px, eight chords cut over two pixels off a round cap. Keep the desktop sampling unchanged.
+            if (half > 20) segments = 32;
+#endif
+            for (var j = 1; j < segments; j++)
             {
-                var theta = Math.PI * j / CapSegments;
+                var theta = Math.PI * j / segments;
                 var along = -half * Math.Cos(theta);
                 var away = half * Math.Sin(theta);
                 points.Add(new PointD(

@@ -123,6 +123,104 @@ public class PhotoSceneTests
         Assert.True(mask.Top <= 162 && mask.Bottom >= 194);
     }
 
+    [Theory]
+    [InlineData(EditTool.Pen, 0)]
+    [InlineData(EditTool.Pen, 45)]
+    [InlineData(EditTool.Arrow, 0)]
+    public void DrawingBesideAWideStrokeDoesNotGrabIt(EditTool tool, double degrees)
+    {
+        var scene = PhotoScene.Open(Source(SKColors.White, 1000, 1000));
+        var template = PhotoTools.Template(scene, tool) with { Thickness = 256 };
+        var mark = PhotoTools.Place(scene, template, new(100, 500), new(900, 500));
+        var layer = Layer.Create(PhotoTools.Rotate(mark, degrees));
+        scene = scene.Put(layer);
+        PointD At(double y) => RotatableAnnotationGeometry.Rotate(new(300, y), mark.Bounds.Center, degrees);
+        Assert.Same(layer, scene.FindBody(tool, layer, At(500)));
+        Assert.Null(scene.FindBody(tool, layer, At(700)));
+        Assert.Same(layer, scene.FindBody(EditTool.Select, null, At(700)));
+    }
+
+    [Fact]
+    public void PenDotMovesOnlyNearTheDrawnCircle()
+    {
+        var scene = PhotoScene.Open(Source(SKColors.White, 512, 512));
+        var pen = PhotoTools.Template(scene, EditTool.Pen) with { Thickness = 256 };
+        var dot = Layer.Create(PhotoTools.Place(scene, pen, new(256, 256), new(256, 256)));
+        scene = scene.Put(dot);
+        Assert.Same(dot, scene.FindBody(EditTool.Pen, dot, new(386, 256)));
+        Assert.Null(scene.FindBody(EditTool.Pen, dot, new(361, 361)));
+    }
+
+    [Fact]
+    public void RotatedShapeMovesFromItsInteriorButOnlyGrabsOutsideInkIfPresent()
+    {
+        var scene = PhotoScene.Open(Source(SKColors.White, 768, 768));
+        var shape = PhotoTools.Template(scene, EditTool.Shape) with
+            { Bounds = new(256, 256, 256, 256), Rotation = 45, Thickness = 256, StrokeAlignment = StrokeAlignment.Center };
+        var layer = Layer.Create(shape);
+        scene = scene.Put(layer);
+        var point = RotatableAnnotationGeometry.Rotate(new(56, 384), shape.Bounds.Center, 45);
+        Assert.Same(layer, scene.FindBody(EditTool.Shape, layer, shape.Bounds.Center));
+        Assert.Null(scene.FindBody(EditTool.Shape, layer, point));
+        layer = layer with { Mark = shape with { StrokeAlignment = StrokeAlignment.Outside } };
+        Assert.Same(layer, scene.Put(layer).FindBody(EditTool.Shape, layer, point));
+    }
+
+    [Fact]
+    public void DrawingInTheGapOfAnOpenCheckmarkDoesNotGrabIt()
+    {
+        var scene = PhotoScene.Open(Source(SKColors.White, 800, 800));
+        var shape = PhotoTools.Template(scene, EditTool.Shape, ShapeKind.Checkmark) with { Bounds = scene.Image, Thickness = 256 };
+        var layer = Layer.Create(shape);
+        scene = scene.Put(layer);
+        Assert.Same(layer, scene.FindBody(EditTool.Shape, layer, new(288, 720)));
+        Assert.Null(scene.FindBody(EditTool.Shape, layer, new(288, 400)));
+    }
+
+    [Fact]
+    public void TinyImageFitsFullStrokeUnlessClippingIsRequested()
+    {
+        var scene = PhotoScene.Open(Source(SKColors.White, 64, 64));
+        var line = PhotoTools.Template(scene, EditTool.Line) with { Color = Color.Black, Thickness = 256 };
+        scene = scene.Put(Layer.Create(PhotoTools.Segment(line, new(8, 32), new(56, 32), false)));
+        using var output = SKBitmap.Decode(PhotoRenderer.Encode(scene, new(), Token));
+        Assert.Equal(256, Enumerable.Range(0, output.Height).Count(y => output.GetPixel(output.Width / 2, y) == SKColors.Black));
+        // This pixel is just inside the round cap, but outside an eight-segment approximation.
+        var image = scene.Layout().ImageBounds;
+        Assert.Equal(SKColors.Black, output.GetPixel((int)image.Left + 8 - 125, (int)image.Top + 32 + 24));
+        using var preview = SKBitmap.Decode(PhotoRenderer.Thumbnail(scene, token: Token));
+        Assert.Equal(output.Bytes, preview.Bytes);
+
+        var canvas = scene.Style.Canvas with { Frame = scene.Style.Canvas.Frame with { Expand = false } };
+        Assert.Equal(new SizeD(64, 64), (scene with { Style = scene.Style with { Canvas = canvas } }).Layout().FrameSize);
+        Assert.Equal(new SizeD(56, 56), (scene with { Crop = new(4, 4, 56, 56) }).Layout().FrameSize);
+    }
+
+    [Fact]
+    public void ExpandedFrameIncludesPressureBeyondTheNominalPenWidth()
+    {
+        var scene = PhotoScene.Open(Source(SKColors.White, 3600, 64));
+        var pen = PhotoTools.Template(scene, EditTool.Pen) with { Color = Color.Black, Thickness = 256 };
+        var samples = Enumerable.Range(0, 301).Select(i => PhotoTools.Vector(new(300 + i * 10, 32))).ToArray();
+        scene = scene.Put(Layer.Create(PhotoTools.Place(scene, pen, new(300, 32), new(3300, 32), samples)));
+        using var output = SKBitmap.Decode(PhotoRenderer.Encode(scene, new(), Token));
+        Assert.Equal(SKColors.Black, output.GetPixel(1800, output.Height / 2 + 130));
+        Assert.Equal(0, output.GetPixel(1800, 0).Alpha);
+        Assert.Equal(0, output.GetPixel(1800, output.Height - 1).Alpha);
+    }
+
+    [Fact]
+    public void ExpandedWideStrokesStillRespectOutputLimits()
+    {
+        var scene = PhotoScene.Open(Source(SKColors.White, 16_380, 32));
+        var pen = PhotoTools.Template(scene, EditTool.Pen) with { Thickness = 256 };
+        scene = scene.Put(Layer.Create(PhotoTools.Place(scene, pen, new(0, 16), new(0, 16))));
+        Assert.Throws<PhotoLimitException>(() => PhotoRenderer.Encode(scene, new(), Token));
+        var canvas = scene.Style.Canvas with { Frame = scene.Style.Canvas.Frame with { Preset = ExportFramePreset.Square } };
+        scene = scene with { Style = scene.Style with { Canvas = canvas } };
+        Assert.Throws<PhotoLimitException>(() => PhotoRenderer.Encode(scene, new(Percent: 50), Token));
+    }
+
     [Fact]
     public void ShapesStartEvenSidedAndCanStretchWithoutChangingOtherTools()
     {

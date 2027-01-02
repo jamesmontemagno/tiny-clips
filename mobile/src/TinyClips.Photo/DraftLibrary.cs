@@ -57,6 +57,15 @@ public sealed class DraftLibrary(string root)
         foreach (var path in Directory.EnumerateFiles(folder, "*.pending")) File.Delete(path);
     }
 
+    private static void RemoveStaging(string folder)
+    {
+        try { Directory.Delete(folder, recursive: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Draft cleanup deferred: {0}", e.GetType().Name);
+        }
+    }
+
     public IReadOnlyList<DraftInfo> List()
     {
         using var scope = Publication.EnterScope();
@@ -66,7 +75,7 @@ public sealed class DraftLibrary(string root)
             if (!Guid.TryParseExact(Path.GetFileName(folder), "N", out var id))
             {
                 if (Path.GetExtension(folder) == ".pending" && Guid.TryParseExact(Path.GetFileNameWithoutExtension(folder), "N", out _))
-                    Directory.Delete(folder, recursive: true);
+                    RemoveStaging(folder);
                 continue;
             }
             try
@@ -110,7 +119,7 @@ public sealed class DraftLibrary(string root)
         }
         finally
         {
-            if (Directory.Exists(pending)) Directory.Delete(pending, recursive: true);
+            if (Directory.Exists(pending)) RemoveStaging(pending);
         }
     }
 

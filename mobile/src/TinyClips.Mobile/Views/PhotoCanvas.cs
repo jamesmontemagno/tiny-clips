@@ -401,14 +401,9 @@ internal sealed class PhotoCanvas : SKCanvasView
                 return;
             }
         }
-        var candidates = scene.Layers.Where(l => scene.Expands || ScreenshotCropFrame.IsVisible(
-            ScreenshotCropFrame.Translate(l.Mark, -scene.Visible.X, -scene.Visible.Y), scene.Visible.Width, scene.Visible.Height)).ToArray();
-        var mutable = candidates.Select(l => PhotoTools.Mutable(l.Mark)).ToArray();
-        var index = Array.IndexOf(candidates, Selected);
-        var hit = ScreenshotAnnotationHitTest.FindBody(Tool, mutable, index < 0 ? null : mutable[index], point);
-        if (hit is not null)
+        if (scene.FindBody(Tool, Selected, point) is { } hit)
         {
-            drag = new(point, Grip.Move, candidates[Array.IndexOf(mutable, hit)]);
+            drag = new(point, Grip.Move, hit);
             return;
         }
         if (Template is not null && scene.Image.Contains(point)) drag = new(point, Grip.Draw, Layer.Create(Template));
