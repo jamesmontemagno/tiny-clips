@@ -35,6 +35,8 @@ Rules:
 - For Store flavor validation, add `-p:TinyClipsStoreBuild=true` to `dotnet build`.
 - Treat compile warnings as build blockers: inspect warnings from restore/build/test, fix them in the same patch, and only leave a warning behind intentionally with a documented justification.
 - For concurrency or analyzer warnings in Windows code, fix them before completion instead of deferring them to a later cleanup pass.
+- To launch a local build, use `dotnet run` (see `windows/README.md`). Never `Add-AppxPackage -Register` the bare `bin\...\win-x64` output: it lacks `Assets\*` and some `.winmd`/`.pri` files, so the app crashes at startup (`CoreMessagingXP.dll` `0xc000027b`, combase `0x80070002`). Only the `win-x64\AppX\` layout that `dotnet run` creates is complete.
+- `dotnet run` replaces any existing `Refractored.TinyClips` dev registration, including one from another worktree. Ask before running it when another worktree's registration must stay in place.
 
 ## Behavior and UX Rules
 

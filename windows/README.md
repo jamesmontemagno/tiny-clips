@@ -478,7 +478,9 @@ dotnet restore windows/TinyClips.Windows.slnx
 # Build the app
 dotnet build windows/src/TinyClips.App/TinyClips.App.csproj -c Debug -p:Platform=x64
 
-# Run with package identity (uses the winapp CLI under the hood)
+# Run with package identity (uses the winapp CLI under the hood). This builds the complete
+# package layout in ...\win-x64\AppX\ and registers it. Don't register the bare win-x64
+# build output by hand: it is missing Assets\* and the app crashes at startup.
 dotnet run --project windows/src/TinyClips.App/TinyClips.App.csproj -c Debug -p:Platform=x64
 
 # Test
