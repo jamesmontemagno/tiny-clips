@@ -383,6 +383,7 @@ struct StudioSoundLane: View {
                 }
                 Rectangle().fill(Color.primary).frame(width: 1.5).offset(x: window.x(playhead, usable: usable))
                     .allowsHitTesting(false).accessibilityHidden(true).zIndex(2)
+                StudioDragGuideLine(window: window, usable: usable, onProjectClock: recordings != nil).zIndex(3)
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
             .clipped()
@@ -410,6 +411,7 @@ private struct StudioSoundBlock: View {
     @State private var silenceDraft: StudioTimeRange?
     @GestureState private var holdingBlock = false
     @State private var hovering = false
+    @Environment(\.studioDragGuide) private var dragGuide
 
     private var selected: Bool {
         viewModel.inspectorPanel == .audio && (clip.map { viewModel.selectedNarrationID == $0.id }
@@ -489,7 +491,10 @@ private struct StudioSoundBlock: View {
                     if silenceDraft == nil { viewModel.beginGesture() }
                     let time = (part == .end ? end : start) + amount
                     let draft = StudioTimelineSound.silenceTiming(StudioTimeRange(start: start, end: end), part: part, time: time, duration: duration)
-                    if draft != silenceDraft { silenceDraft = draft }
+                    if draft != silenceDraft {
+                        silenceDraft = draft
+                        dragGuide?.show(at: StudioDragGuide.edge(of: part, start: draft.start, end: draft.end), viewModel: viewModel)
+                    }
                     return
                 }
                 let minimum = min(0.01, min(duration, end) - start)
@@ -500,6 +505,7 @@ private struct StudioSoundBlock: View {
                     let room = (source?.duration ?? duration) - clip.sourceEnd
                     delta = min(max(amount + min(duration - end, 0), start + minimum - end), room)
                 }
+                dragGuide?.show(at: (part == .end ? end : start) + delta, viewModel: viewModel, onProjectClock: true)
             }
             .onEnded { drag in
                 if silenceDraft != nil, let index, let part, selected {
@@ -518,6 +524,7 @@ private struct StudioSoundBlock: View {
     }
 
     private func endDrag() {
+        if part != nil { dragGuide?.clear() }
         if silenceDraft != nil { viewModel.endGesture() }
         silenceDraft = nil
         part = nil

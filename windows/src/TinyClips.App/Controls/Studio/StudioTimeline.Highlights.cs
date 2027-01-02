@@ -34,6 +34,7 @@ public sealed partial class StudioTimeline
         {
             if (CanNavigate && _viewport.RevealSelection(start, end, projectTime)) ApplyViewport();
         };
+        HighlightLane.GuideRequested += ShowDragGuide;
         HighlightLane.PointerWheelChanged += OnTrackWheel;
         HighlightLane.RenameRequested += (_, _) => FocusHighlightName();
         HighlightLane.ContextFlyout = CreateHighlightLaneMenu();

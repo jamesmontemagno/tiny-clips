@@ -170,6 +170,7 @@ struct StudioAnnotationLane: View {
     }
 
     @GestureState private var holdingBlock = false
+    @Environment(\.studioDragGuide) private var dragGuide
 
     private struct AnnotationDrag {
         let index: Int
@@ -194,6 +195,7 @@ struct StudioAnnotationLane: View {
                 track(usable: usable)
                 blocks(placements: placements, width: width, height: proxy.size.height, usable: usable)
                 playheadLine(usable: usable)
+                StudioDragGuideLine(window: window, usable: usable)
             }
             .overlay(alignment: .leading) {
                 if let drag, let draft = drag.draft {
@@ -455,7 +457,10 @@ struct StudioAnnotationLane: View {
                     viewModel.beginGesture()
                 }
                 let draft = current.timing(delta: Double(value.translation.width / usable) * window.span, duration: window.duration)
-                if draft != current.draft { drag?.draft = draft }
+                if draft != current.draft {
+                    drag?.draft = draft
+                    dragGuide?.show(at: StudioDragGuide.edge(of: current.part, start: draft.start, end: draft.end), viewModel: viewModel)
+                }
             }
             .onEnded { value in
                 guard let current = drag else { return }
@@ -472,7 +477,10 @@ struct StudioAnnotationLane: View {
     }
 
     private func endDrag() {
-        if drag?.draft != nil { viewModel.endGesture() }
+        if drag?.draft != nil {
+            dragGuide?.clear()
+            viewModel.endGesture()
+        }
         drag = nil
     }
 

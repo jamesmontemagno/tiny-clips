@@ -1,4 +1,6 @@
 using System.Globalization;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using TinyClips.App.Controls.Studio;
 using TinyClips.Core.Studio;
@@ -125,6 +127,40 @@ internal sealed partial class WindowChecks
                 && IsAsOpened(),
             $"the block is {F(width, "0.#")} wide and its {lane.What} is {Times(was)}; 20 along the lane is {Seconds(by)} s; pressed 8 in and dragged 20 back: {Times(atEight.Range)}; 8.5 in and 20 on: {Times(atNine.Range)}; "
                 + $"8 in from the end and 20 on: {Times(eightFromEnd.Range)}; 8.5 in from the end and 20 back: {Times(nineFromEnd.Range)}; all undone: {IsAsOpened()}");
+
+        // 5. While an end is dragged, a guide is drawn at it through every lane shown and on the
+        // trim bar, all at one place, and none is left once it is let go. Read without showing
+        // any panel, which would move the lanes mid-drag.
+        string[] rows = [SceneLane, ZoomLane, CutLane, SpeedLane, AnnotationLane, "StudioSilenceLane"];
+        (string Row, double? X)[] Guides() => OnUi(() => rows
+            .Select(id => DescendantIn<StudioLane>(editor.Window.Content, id))
+            .OfType<StudioLane>()
+            .Where(row => row.ActualWidth > 0 && row.Parent is FrameworkElement { Visibility: Visibility.Visible })
+            .Select(row => (AutomationProperties.GetAutomationId(row), row.GuideLineX))
+            .Append(("StudioTrimBar", DescendantIn<StudioTrimBar>(editor.Window.Content, "StudioTrimBar")?.GuideLineX))
+            .ToArray());
+        string Guided((string Row, double? X)[] guides) =>
+            string.Join(", ", guides.Select(guide => $"{guide.Row} {(guide.X is { } x ? F(x, "0.#") : "none")}"));
+        SelectNothing();
+        (left, _) = AsOpened(wide);
+        var edge = 12 + ((was.Start - by) / secondsPerPixel);
+        Press(left + 4);
+        Drag(left + 4 - 20);
+        var whileDragged = Guides();
+        LetGo();
+        var onceLetGo = Guides();
+        if (!IsAsOpened())
+        {
+            Invoke(editor, "StudioUndoButton");
+            Until(IsAsOpened, back => back, 1.5);
+        }
+
+        _report.Check(
+            $"on the {lane.What} lane, while the start of a block is dragged a guide is drawn at it through every lane shown and on the trim bar, and none is left once it is let go",
+            whileDragged.Length >= 2 && whileDragged.Any(guide => guide.Row == lane.LaneId)
+                && whileDragged.All(guide => guide.X is { } x && Math.Abs(x - edge) <= 1.5)
+                && onceLetGo.All(guide => guide.X is null) && IsAsOpened(),
+            $"the start was dragged to {F(edge, "0.#")} along the lane; guides while dragged: {Guided(whileDragged)}; once let go: {Guided(onceLetGo)}; undone: {IsAsOpened()}");
 
         // 2. A narrow block that is not selected has no handles: a press next to it is a press on the empty lane.
         SelectNothing();

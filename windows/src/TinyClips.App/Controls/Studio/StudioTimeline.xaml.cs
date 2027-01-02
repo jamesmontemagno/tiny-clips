@@ -305,6 +305,7 @@ public sealed partial class StudioTimeline : UserControl
     private void UpdateTrimBar()
     {
         var draft = ViewModel.TrimDraft;
+        ShowTrimGuide(draft);
         if (draft is null)
         {
             ViewModel.LoadOriginalAudioPeaks();
@@ -331,6 +332,37 @@ public sealed partial class StudioTimeline : UserControl
                 : AppText.Format("LaneUITimeOf", StudioEditorModel.FormatTime(draft.Map.SourceToOutput(draft.Edge)), StudioEditorModel.FormatTime(draft.Map.OutputDuration)));
     }
 
+    // The guide of a drag on any row is drawn through all of them, each at its own clock's time,
+    // and on the trim bar, by placing one line in each. Nothing is bound, so a drag still
+    // refreshes nothing else.
+    private StudioDragGuide? _dragGuide;
+    private bool _isTrimGuideShown;
+
+    /// <param name="projectTime">Whether the time is project time, as a narration row's is, rather than source time.</param>
+    /// <param name="time">Where the dragged edge is, or null when the drag has ended.</param>
+    private void ShowDragGuide(bool projectTime, double? time)
+    {
+        StudioDragGuide? guide = time is { } at ? ViewModel.GetDragGuide(at, projectTime) : null;
+        if (guide == _dragGuide) return;
+        _dragGuide = guide;
+        foreach (var lane in Lanes()) lane.ShowGuide(guide);
+        TrimBar.ShowGuide(guide?.SourceTime);
+    }
+
+    private void ShowTrimGuide(StudioTrimDraft? draft)
+    {
+        if (draft is not null)
+        {
+            _isTrimGuideShown = true;
+            ShowDragGuide(projectTime: false, draft.Edge);
+        }
+        else if (_isTrimGuideShown)
+        {
+            _isTrimGuideShown = false;
+            ShowDragGuide(projectTime: false, null);
+        }
+    }
+
     // Keep the label outside the track: drags, handles and playheads share the same origin and width.
     internal static void AddTrackIcon(Grid row, string glyph, string title)
     {
@@ -348,6 +380,8 @@ public sealed partial class StudioTimeline : UserControl
         {
             if (CanNavigate && _viewport.RevealSelection(start, end, projectTime)) ApplyViewport();
         };
+        lane.GuideRequested += ShowDragGuide;
+        lane.ShowGuide(_dragGuide);
         row.Height = StudioTimelineLayout.RowHeight;
         AddTrackIcon(row, glyph, AutomationProperties.GetName(lane));
         Grid.SetColumn(lane, 1);

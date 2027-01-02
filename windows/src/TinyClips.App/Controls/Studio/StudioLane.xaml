@@ -43,6 +43,13 @@
                 Width="1"
                 Fill="{ThemeResource TextFillColorPrimaryBrush}"
                 Opacity="0.6" />
+            <!--  Where the edge being dragged on any row of the timeline is, while it is dragged.  -->
+            <Rectangle
+                x:Name="GuideLine"
+                Width="2"
+                AutomationProperties.AccessibilityView="Raw"
+                Fill="{ThemeResource AccentFillColorDefaultBrush}"
+                Visibility="Collapsed" />
         </Canvas>
         <Border
             x:Name="DragTiming"

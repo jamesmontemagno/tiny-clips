@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 - **Wider strokes:** Draw arrows, lines, pen strokes and shapes up to 256 px wide in the mobile and web editors. Tap the width to enter an exact value.
 - **Android:** The launcher icon keeps all four corners visible, including on themed icons. The status and navigation bars follow the library, editor and sheets in light and dark mode, including on Android 10.
 - **[Web editor drafts](mobile/README.md#browser-experiment):** Choose **Save draft** once to autosave edits to that image. Reopen, rename or delete it in **Drafts in this browser**. Drafts keep editable layers and the original pixels, even under redactions. Without a draft, edits stay in memory. Download a flattened copy to share. Nothing is uploaded.
+- **Studio drag guide:** While you drag the start or end of an annotation, cut, zoom, speed change, scene, silence, highlight or narration clip, or a trim handle, a vertical line marks that edge through every timeline row and the trim bar. Line it up with the waveform or other blocks. Narration and music rows show the line at the same moment in the finished video. Moving a whole block shows the line at its start. (#932)
 
 ## v3.1.0.0-mac - 2027-01-01
 

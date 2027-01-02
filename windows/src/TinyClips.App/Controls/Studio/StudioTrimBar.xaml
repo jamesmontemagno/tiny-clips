@@ -49,6 +49,15 @@
             <Path x:Name="MomentMarks" Fill="{ThemeResource AccentTextFillColorPrimaryBrush}"
                   IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
 
+            <!--  Where the edge being dragged on any row of the timeline is, while it is dragged.  -->
+            <Rectangle
+                x:Name="GuideLine"
+                Width="2"
+                AutomationProperties.AccessibilityView="Raw"
+                Fill="{ThemeResource AccentFillColorDefaultBrush}"
+                IsHitTestVisible="False"
+                Visibility="Collapsed" />
+
             <local:StudioTrimThumb
                 x:Name="StartThumb"
                 Width="12"

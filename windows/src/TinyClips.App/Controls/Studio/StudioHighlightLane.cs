@@ -174,6 +174,7 @@ public sealed partial class StudioHighlightLane : StudioLane
         _createDraft.Height = Math.Max(0, ActualHeight - 4);
         _createDraft.Visibility = Visibility.Visible;
         ScrubSoon(moving);
+        ShowDragGuide(moving);
         return true;
     }
 

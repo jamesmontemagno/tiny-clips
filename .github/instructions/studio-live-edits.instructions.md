@@ -31,6 +31,8 @@ Run the full notification, autosave and timeline work once, when the gesture end
 
 Lane drags work differently. While the pointer is down, draw a local draft from the model's `*Timing` helpers. On release, commit one setter call with the raw time. On Windows this is `StudioLane.Drag` and `DrawBlockAt`; on macOS it is the lane `draft` in `StudioViews.swift`.
 
+A lane or trim drag also shows the drag guide, a vertical line at the dragged edge through every timeline row. It follows the same rule: it must never refresh bindings or republish the view model. On Windows, the lane raises `GuideRequested` and `StudioTimeline` calls `ShowGuide` on each row and the trim bar. On macOS, the drag updates `StudioDragGuideState` from the environment, and only `StudioDragGuideLine` observes it. `StudioDragGuide` converts between source time and project time for narration rows. Clear the guide when the drag ends or is cancelled.
+
 ## Adding or changing a continuous control
 
 - Reuse an existing gesture path before adding a new one.

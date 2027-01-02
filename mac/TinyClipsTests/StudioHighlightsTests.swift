@@ -199,3 +199,56 @@ final class StudioHighlightsTests: XCTestCase {
         XCTAssertEqual(item.bounds, step.origin..<(step.origin + step.duration))
     }
 }
+
+/// The guide drawn through every timeline row while an edge is dragged, against the same
+/// two-clip fixture as the Windows tests.
+extension StudioHighlightsTests {
+    func testALaneDragIsShownOnTheNarrationRowsAtTheSelectedClipsProjectTime() throws {
+        let (project, _, _) = try load()
+        let map = try XCTUnwrap(try StudioTimelineMap(project: project))
+
+        XCTAssertEqual(StudioDragGuide.at(sourceTime: 3, timeline: map, clipID: "a", recording: nil),
+                       StudioDragGuide(sourceTime: 3, projectTime: 2))
+        XCTAssertEqual(StudioDragGuide.at(sourceTime: 9, timeline: map, clipID: "b", recording: nil),
+                       StudioDragGuide(sourceTime: 9, projectTime: 7.5))
+        XCTAssertNil(StudioDragGuide.at(sourceTime: .nan, timeline: map, clipID: "a", recording: nil))
+    }
+
+    func testANarrationDragIsShownOnTheLanesOnlyWhileItIsOnTheSelectedClip() throws {
+        let (project, _, _) = try load()
+        let map = try XCTUnwrap(try StudioTimelineMap(project: project))
+
+        XCTAssertEqual(StudioDragGuide.at(projectTime: 2, timeline: map, clipID: "a", recording: nil),
+                       StudioDragGuide(sourceTime: 3, projectTime: 2))
+        XCTAssertEqual(StudioDragGuide.at(projectTime: 7.5, timeline: map, clipID: "a", recording: nil),
+                       StudioDragGuide(sourceTime: nil, projectTime: 7.5))
+        XCTAssertEqual(StudioDragGuide.at(projectTime: 7.5, timeline: map, clipID: "b", recording: nil),
+                       StudioDragGuide(sourceTime: 9, projectTime: 7.5))
+        XCTAssertEqual(StudioDragGuide.at(projectTime: 4, timeline: map, clipID: "b", recording: nil),
+                       StudioDragGuide(sourceTime: nil, projectTime: 4))
+        XCTAssertNil(StudioDragGuide.at(projectTime: .infinity, timeline: map, clipID: "a", recording: nil))
+    }
+
+    func testASingleRecordingsProjectTimeIsItsOutputTime() {
+        // Trimmed to start at 2, with 5 to 6 cut: source 7 plays at 4.
+        let recording = StudioTimeMap(sourceDuration: 40, edits: StudioEdits(
+            trimStart: 2, trimEnd: 20, cuts: [StudioTimeRange(start: 5, end: 6)]))
+
+        XCTAssertEqual(StudioDragGuide.at(sourceTime: 7, timeline: nil, clipID: nil, recording: recording),
+                       StudioDragGuide(sourceTime: 7, projectTime: 4))
+        XCTAssertEqual(StudioDragGuide.at(projectTime: 4, timeline: nil, clipID: nil, recording: recording),
+                       StudioDragGuide(sourceTime: 7, projectTime: 4))
+        XCTAssertEqual(StudioDragGuide.at(projectTime: -1, timeline: nil, clipID: nil, recording: recording),
+                       StudioDragGuide(sourceTime: nil, projectTime: -1))
+        XCTAssertEqual(StudioDragGuide.at(projectTime: 30, timeline: nil, clipID: nil, recording: recording),
+                       StudioDragGuide(sourceTime: nil, projectTime: 30))
+    }
+
+    func testABlockIsGuidedByTheEdgeHeldOrByItsStartWhenMoved() {
+        XCTAssertEqual(StudioDragGuide.edge(of: .start, start: 1, end: 3), 1)
+        XCTAssertEqual(StudioDragGuide.edge(of: .end, start: 1, end: 3), 3)
+        XCTAssertEqual(StudioDragGuide.edge(of: .body, start: 1, end: 3), 1)
+        XCTAssertEqual(StudioDragGuide(sourceTime: 3, projectTime: 7).time(onProjectClock: false), 3)
+        XCTAssertEqual(StudioDragGuide(sourceTime: 3, projectTime: 7).time(onProjectClock: true), 7)
+    }
+}

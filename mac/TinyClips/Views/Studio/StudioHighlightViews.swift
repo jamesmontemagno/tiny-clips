@@ -180,6 +180,7 @@ struct StudioHighlightsLane: View {
     @State private var press: Press?
     @State private var snapTargets: [Double] = []
     @GestureState private var holding = false
+    @Environment(\.studioDragGuide) private var dragGuide
 
     private struct Press: Equatable {
         var key: StudioHighlightKey?
@@ -239,6 +240,8 @@ struct StudioHighlightsLane: View {
                     .offset(x: window.x(viewModel.playhead, usable: usable))
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
+
+                StudioDragGuideLine(window: window, usable: usable)
             }
             .overlay(alignment: .leading) {
                 if let drag, let draft, let span = laneSpan(draft) {
@@ -251,6 +254,10 @@ struct StudioHighlightsLane: View {
             .coordinateSpace(.named(Self.space))
             .onChange(of: holding) { _, active in if !active { finish() } }
             .onDisappear { finish() }
+            .onChange(of: draft) { _, range in
+                guard let drag, let range, let span = laneSpan(range) else { return }
+                dragGuide?.show(at: drag.part == .end ? span.1 : span.0, viewModel: viewModel)
+            }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(L10n.text("StudioLabelHighlights"))
             .accessibilityHint(bands.isEmpty ? L10n.text("LaneUIEmptyHighlights") : L10n.text("LaneUIHighlightsHint"))
@@ -606,7 +613,10 @@ struct StudioHighlightsLane: View {
         draft = nil
         press = nil
         snapTargets = []
-        if let ended { viewModel.commitHighlightDraft(ended, range: range) }
+        if let ended {
+            dragGuide?.clear()
+            viewModel.commitHighlightDraft(ended, range: range)
+        }
     }
 
     private func nudge(_ item: StudioHighlightItem, isStart: Bool, by step: Double) {

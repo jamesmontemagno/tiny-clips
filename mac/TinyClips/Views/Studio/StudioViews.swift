@@ -2471,6 +2471,9 @@ struct StudioLaneBlockDrag<Item: Equatable>: Equatable {
     func time(delta: Double) -> Double {
         (part == .end ? end : start) + delta
     }
+
+    /// Where the drag's guide is: at the dragged edge of the draft, once one is drawn.
+    var guideTime: Double? { draft.map { StudioDragGuide.edge(of: part, start: $0.start, end: $0.end) } }
 }
 
 struct StudioDragTiming: View {
@@ -2493,10 +2496,74 @@ struct StudioDragTiming: View {
     }
 }
 
+/// The guide of the drag going on anywhere on the timeline. The rows are given it through the
+/// environment without observing it; only `StudioDragGuideLine` does, so a drag redraws one line
+/// in each row rather than the rows themselves.
+@MainActor
+final class StudioDragGuideState: ObservableObject {
+    @Published private(set) var guide: StudioDragGuide?
+
+    func show(_ guide: StudioDragGuide?) {
+        if self.guide != guide { self.guide = guide }
+    }
+
+    func clear() { show(nil) }
+
+    /// Shows the guide at a time on one clock of the timeline, or hides it for nil.
+    func show(at time: Double?, viewModel: StudioViewModel, onProjectClock: Bool = false) {
+        show(time.flatMap { viewModel.dragGuide(at: $0, onProjectClock: onProjectClock) })
+    }
+}
+
+private struct StudioDragGuideKey: EnvironmentKey {
+    static let defaultValue: StudioDragGuideState? = nil
+}
+
+extension EnvironmentValues {
+    var studioDragGuide: StudioDragGuideState? {
+        get { self[StudioDragGuideKey.self] }
+        set { self[StudioDragGuideKey.self] = newValue }
+    }
+}
+
+/// Draws the drag guide in a row at its time on the row's clock: project time for the narration
+/// and music rows, the selected clip's source time for the others.
+struct StudioDragGuideLine: View {
+    @Environment(\.studioDragGuide) private var state
+    let window: StudioTimeWindow
+    let usable: CGFloat
+    var onProjectClock = false
+
+    var body: some View {
+        if let state {
+            Line(state: state, window: window, usable: usable, onProjectClock: onProjectClock)
+        }
+    }
+
+    private struct Line: View {
+        @ObservedObject var state: StudioDragGuideState
+        let window: StudioTimeWindow
+        let usable: CGFloat
+        let onProjectClock: Bool
+
+        var body: some View {
+            if let time = state.guide?.time(onProjectClock: onProjectClock) {
+                Rectangle()
+                    .fill(Color.accentColor)
+                    .frame(width: 2)
+                    .offset(x: window.x(time, usable: usable) - 1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
 private struct StudioTimelineView: View {
     @ObservedObject var viewModel: StudioViewModel
     @State private var viewport = StudioTimelineViewport()
     @State private var showSingleClipTrack = false
+    @StateObject private var dragGuide = StudioDragGuideState()
 
     var body: some View {
         VStack(spacing: 6) {
@@ -2535,6 +2602,7 @@ private struct StudioTimelineView: View {
                 }
                 .frame(minHeight: viewModel.minimumTimelineDetailHeight.map { $0 + highlightsLaneHeight }, alignment: .bottom)
                 .background(StudioTimelineGestures(viewModel: viewModel, viewport: $viewport))
+                .environment(\.studioDragGuide, dragGuide)
             }
         }
         .onChange(of: viewModel.timelinePosition, initial: true) { old, current in
@@ -3157,6 +3225,7 @@ private struct StudioTrimBar: View {
     @State private var grabOffset: CGFloat?
     @GestureState private var scrubbing = false
     @State private var scrubX: CGFloat?
+    @Environment(\.studioDragGuide) private var dragGuide
 
     private static let space = "studioTrimBar"
     private let handleWidth = StudioTimelineMetrics.edgeInset
@@ -3206,6 +3275,8 @@ private struct StudioTrimBar: View {
                 cutGaps(trimStart: trimStart, trimEnd: trimEnd, usable: usable)
 
                 momentMarkers(usable: usable)
+
+                StudioDragGuideLine(window: window, usable: usable)
 
                 handle(isStart: true, time: trimStart, usable: usable, duration: duration)
                     .offset(x: startX - handleWidth)
@@ -3335,6 +3406,7 @@ private struct StudioTrimBar: View {
                             viewModel.beginGesture()
                         }
                         draft = viewModel.draftTrim(isStart: isStart, to: start + Double(value.translation.width / usable) * window.span)
+                        dragGuide?.show(at: draft?.edge, viewModel: viewModel)
                     }
                     .onEnded { _ in finishTrim() }
             )
@@ -3361,6 +3433,7 @@ private struct StudioTrimBar: View {
         guard dragStartTime != nil else { return }
         dragStartTime = nil
         draft = nil
+        dragGuide?.clear()
         if viewModel.isInGesture { viewModel.endGesture() }
     }
 

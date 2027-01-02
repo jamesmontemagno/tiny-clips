@@ -40,6 +40,7 @@ public sealed partial class StudioTrimBar : UserControl
     private double _trimStart;
     private double _trimEnd;
     private double _playhead;
+    private double? _guide;
     private StudioTrimThumb? _dragThumb;
     private uint _dragPointerId;
     private double _dragStartX;
@@ -253,6 +254,31 @@ public sealed partial class StudioTrimBar : UserControl
 
         PlayheadThumb.Height = height;
         PlacePlayhead();
+        PlaceGuide();
+    }
+
+    /// <summary>Draws the guide of a drag on any row of the timeline at a source time, or hides it with null.</summary>
+    internal void ShowGuide(double? sourceTime)
+    {
+        if (_guide == sourceTime) return;
+        _guide = sourceTime;
+        PlaceGuide();
+    }
+
+    /// <summary>Where the middle of the drag guide is along the bar, or null while it is hidden. For the check tool.</summary>
+    internal double? GuideLineX => GuideLine.Visibility == Visibility.Visible ? Canvas.GetLeft(GuideLine) + (GuideLine.Width / 2) : null;
+
+    private void PlaceGuide()
+    {
+        if (_guide is not { } time || _window.Span <= 0 || !(Root.ActualWidth > 0))
+        {
+            GuideLine.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        GuideLine.Height = Root.ActualHeight;
+        Canvas.SetLeft(GuideLine, HandleWidth + Fraction(time) * UsableWidth - GuideLine.Width / 2);
+        GuideLine.Visibility = Visibility.Visible;
     }
 
     /// <summary>

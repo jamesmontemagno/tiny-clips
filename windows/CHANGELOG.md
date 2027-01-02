@@ -5,6 +5,9 @@ own `CHANGELOG.md` at the repository root.
 
 ## [Unreleased]
 
+### Added
+- **Studio drag guide:** While you drag the start or end of an annotation, cut, zoom, speed change, scene, silence, highlight or narration clip, or a trim handle, a vertical line marks that edge through every timeline row and the trim bar. Line it up with the waveform or other blocks. Narration and music rows show the line at the same moment in the finished video. Moving a whole block shows the line at its start. (#932)
+
 ### Fixed
 - The tray icon's **Show** or **Hide** setting in Windows taskbar settings now carries over to future updates. After updating to this version, set it once more. (#935)
 

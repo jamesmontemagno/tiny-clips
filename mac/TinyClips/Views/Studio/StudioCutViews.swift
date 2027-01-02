@@ -13,6 +13,7 @@ struct StudioCutLane: View {
     @State private var isTrackDragging = false
     @State private var hoveredIndex: Int?
     @GestureState private var holdingBlock = false
+    @Environment(\.studioDragGuide) private var dragGuide
 
     private static let space = "studioCutLane"
 
@@ -25,6 +26,7 @@ struct StudioCutLane: View {
                 track(usable: usable)
                 cutBlocks(height: proxy.size.height, usable: usable)
                 playheadLine(usable: usable)
+                StudioDragGuideLine(window: window, usable: usable)
             }
             .overlay(alignment: .leading) {
                 if let drag, let draft = drag.draft {
@@ -179,7 +181,10 @@ struct StudioCutLane: View {
                     current.draft = timing
                     current.draftTime = time
                 }
-                if current != drag { drag = current }
+                if current != drag {
+                    drag = current
+                    dragGuide?.show(at: current.guideTime, viewModel: viewModel)
+                }
             }
             .onEnded { _ in
                 guard let current = drag else { return }
@@ -195,7 +200,10 @@ struct StudioCutLane: View {
     }
 
     private func endDrag() {
-        if drag?.hasMoved == true { viewModel.endGesture() }
+        if drag?.hasMoved == true {
+            dragGuide?.clear()
+            viewModel.endGesture()
+        }
         drag = nil
     }
 

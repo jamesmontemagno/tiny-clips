@@ -1,5 +1,46 @@
 import Foundation
 
+/// Where the edge being dragged on the Studio timeline is, on both of its clocks, so every row can
+/// draw the same vertical guide: the selected clip's source time for the editing lanes and the
+/// trim bar, and project time for the narration and music rows. A clock the edge is not on is
+/// nil, and rows on that clock show no guide.
+struct StudioDragGuide: Equatable, Sendable {
+    var sourceTime: Double?
+    var projectTime: Double?
+
+    /// The guide's time on a row's clock.
+    func time(onProjectClock isProject: Bool) -> Double? { isProject ? projectTime : sourceTime }
+
+    /// The time a dragged block's guide is at: the end for its end, otherwise its start.
+    static func edge(of part: StudioLaneBlockPart, start: Double, end: Double) -> Double {
+        part == .end ? end : start
+    }
+
+    /// A guide at a source time of the selected clip. `timeline` is nil for a single recording,
+    /// whose project time is its output time of `recording`.
+    static func at(sourceTime: Double, timeline: StudioTimelineMap?, clipID: String?, recording: StudioTimeMap?) -> StudioDragGuide? {
+        guard sourceTime.isFinite else { return nil }
+        let project = clipID.flatMap { timeline?.projectTime(clipID: $0, sourceTime: sourceTime) }
+            ?? recording?.sourceToOutput(sourceTime)
+        return StudioDragGuide(sourceTime: sourceTime, projectTime: project)
+    }
+
+    /// A guide at a project time. The lanes only show it while that time plays from the selected
+    /// clip.
+    static func at(projectTime: Double, timeline: StudioTimelineMap?, clipID: String?, recording: StudioTimeMap?) -> StudioDragGuide? {
+        guard projectTime.isFinite else { return nil }
+        let source: Double?
+        if let timeline {
+            source = clipID.flatMap { timeline.sourceTime(clipID: $0, projectTime: projectTime) }
+        } else if let recording, projectTime >= 0, projectTime <= recording.outputDuration {
+            source = recording.outputToSource(projectTime)
+        } else {
+            source = nil
+        }
+        return StudioDragGuide(sourceTime: source, projectTime: projectTime)
+    }
+}
+
 extension StudioTimelineClip {
     /// A single-source view for the existing inspectors and compositor. Never persist this as the manifest.
     func resolvedProject(in project: StudioProject, source: StudioMediaSource) -> StudioProject {
@@ -145,6 +186,13 @@ struct StudioTimelineMap: Equatable, Sendable {
     func projectTime(clipID: String, sourceTime: Double) -> Double? {
         guard sourceTime.isFinite, let clip = clips.first(where: { $0.id == clipID }) else { return nil }
         return clip.projectStart + clip.timeMap.sourceToOutput(sourceTime)
+    }
+
+    /// The selected clip's source time at a project time, or nil when that time is not on the clip.
+    func sourceTime(clipID: String, projectTime: Double) -> Double? {
+        guard projectTime.isFinite, let clip = clips.first(where: { $0.id == clipID }),
+              projectTime >= clip.projectStart, projectTime <= clip.projectEnd else { return nil }
+        return clip.timeMap.outputToSource(min(max(0, projectTime - clip.projectStart), clip.timeMap.outputDuration))
     }
 
     struct Moment: Equatable, Sendable {

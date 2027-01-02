@@ -12,6 +12,7 @@ struct StudioSceneLane: View {
     let window: StudioTimeWindow
     @State private var drag: SceneDrag?
     @GestureState private var holdingBlock = false
+    @Environment(\.studioDragGuide) private var dragGuide
 
     private static let space = "studioSceneLane"
 
@@ -42,6 +43,7 @@ struct StudioSceneLane: View {
             ZStack(alignment: .topLeading) {
                 sceneBlocks(height: proxy.size.height, usable: usable)
                 playheadLine(usable: usable)
+                StudioDragGuideLine(window: window, usable: usable)
             }
             .overlay(alignment: .leading) {
                 if let drag, let draft = drag.draft, let index = drag.startIndex,
@@ -187,7 +189,10 @@ struct StudioSceneLane: View {
                 if let start = viewModel.editor?.sceneStartTiming(at: startIndex, to: current.start + delta) {
                     current.draft = start
                 }
-                if current != drag { drag = current }
+                if current != drag {
+                    drag = current
+                    dragGuide?.show(at: current.draft, viewModel: viewModel)
+                }
             }
             .onEnded { value in
                 guard let current = drag else { return }
@@ -204,7 +209,10 @@ struct StudioSceneLane: View {
     }
 
     private func endDrag() {
-        if drag?.hasMoved == true { viewModel.endGesture() }
+        if drag?.hasMoved == true {
+            dragGuide?.clear()
+            viewModel.endGesture()
+        }
         drag = nil
     }
 

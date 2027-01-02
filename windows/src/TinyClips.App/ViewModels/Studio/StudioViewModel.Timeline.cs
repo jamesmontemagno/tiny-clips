@@ -76,6 +76,11 @@ public sealed partial class StudioViewModel
 
     public double ProjectDuration => _session.ProjectDuration;
 
+    /// <summary>Where the guide of an edge dragged to a time on one clock is drawn on both.</summary>
+    internal StudioDragGuide GetDragGuide(double time, bool projectTime) => projectTime
+        ? StudioDragGuide.AtProjectTime(_session.Model, time)
+        : StudioDragGuide.AtSourceTime(_session.Model, time);
+
     /// <summary>Whether a clip can be added, or a timeline edit started, now.</summary>
     public bool CanAddClips => _session.CanAddClips;
 

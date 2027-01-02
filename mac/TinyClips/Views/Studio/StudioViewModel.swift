@@ -750,6 +750,15 @@ final class StudioViewModel: ObservableObject {
         }
         return editor?.outputTime(forSourceTime: playhead) ?? 0
     }
+
+    /// Where the guide of an edge dragged to a time on one clock of the timeline is drawn on both.
+    func dragGuide(at time: Double, onProjectClock: Bool) -> StudioDragGuide? {
+        let clipID = editor?.selectedClip?.id
+        let recording = editor?.timeMap
+        return onProjectClock
+            ? StudioDragGuide.at(projectTime: time, timeline: timelineMap, clipID: clipID, recording: recording)
+            : StudioDragGuide.at(sourceTime: time, timeline: timelineMap, clipID: clipID, recording: recording)
+    }
     func automationProjectSnapshot() -> StudioProject? {
         guard isEditable else { return nil }
         return manifest

@@ -70,9 +70,17 @@ public abstract partial class StudioLane : UserControl
     private StudioLanePress? _press;
     private uint _pointerId;
     private bool _isPointerDown;
+    private StudioDragGuide? _guide;
 
     internal bool IsTracking => _press is not null || _isPointerDown;
     internal event Action<bool, double, double>? RevealRequested;
+
+    /// <summary>
+    /// Raised while a block or its edge is dragged, with whether the time is project time and the
+    /// time the guide is at, and with null for the time once the drag ends. The timeline draws the
+    /// guide through every row, this one included, with <see cref="ShowGuide"/>.
+    /// </summary>
+    internal event Action<bool, double?>? GuideRequested;
 
     internal void SetWindow(StudioTimelineViewport viewport)
     {
@@ -81,7 +89,24 @@ public abstract partial class StudioLane : UserControl
         _window = window;
         if (ReferenceEquals(_items, Items)) PlaceBlocks();
         PlacePlayhead();
+        PlaceGuide();
     }
+
+    /// <summary>Draws the guide of a drag on this or another row at its time on the lane's clock, or hides it.</summary>
+    internal void ShowGuide(StudioDragGuide? guide)
+    {
+        if (_guide == guide) return;
+        _guide = guide;
+        PlaceGuide();
+    }
+
+    /// <summary>
+    /// Where the middle of the drag guide is along the lane, or null while it is hidden. For the
+    /// check tool: every row draws it at the dragged edge.
+    /// </summary>
+    internal double? GuideLineX => GuideLine.Visibility == Visibility.Visible ? Canvas.GetLeft(GuideLine) + (GuideLine.Width / 2) : null;
+
+    private protected void ShowDragGuide(double time) => GuideRequested?.Invoke(UsesProjectTime, time);
 
     /// <param name="automationId">The lane's automation id.</param>
     /// <param name="name">What the list is called to a screen reader.</param>
@@ -326,6 +351,7 @@ public abstract partial class StudioLane : UserControl
         DragTiming.Translation = new((float)(after ? handle + 12 : handle - Root.ActualWidth - 12), 0, 0);
         DragTimingLabel.Text = $"{draft.Start:0.0} \u2013 {draft.End:0.0} s";
         DragTiming.Visibility = Visibility.Visible;
+        ShowDragGuide(StudioDragGuide.EdgeOf(part, draft.Start, draft.End));
     }
 
     /// <summary>Draws one block for a range other than its item's, until the blocks are laid out again.</summary>
@@ -347,6 +373,7 @@ public abstract partial class StudioLane : UserControl
         if (_press is not { } press) return;
         _press = null;
         if (!press.HasMoved) return;
+        GuideRequested?.Invoke(UsesProjectTime, null);
         if (press.Index is null)
         {
             ViewModel.EndGesture();
@@ -514,6 +541,7 @@ public abstract partial class StudioLane : UserControl
         Root.Clip = new Microsoft.UI.Xaml.Media.RectangleGeometry { Rect = new(0, 0, e.NewSize.Width, e.NewSize.Height) };
         PlaceBlocks();
         PlacePlayhead();
+        PlaceGuide();
     }
 
     // The blocks keep their own colors, so while the editor is disabled they are dimmed instead.
@@ -626,6 +654,19 @@ public abstract partial class StudioLane : UserControl
         PlayheadLine.Height = Root.ActualHeight;
         var time = UsesProjectTime ? ViewModel.ProjectPlayhead : ViewModel.Playhead;
         Canvas.SetLeft(PlayheadLine, GetX(time) - (PlayheadLine.Width / 2));
+    }
+
+    private void PlaceGuide()
+    {
+        if (_guide?.TimeOn(UsesProjectTime) is not { } time || !(Root.ActualWidth > 0) || _window.Span <= 0)
+        {
+            GuideLine.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        GuideLine.Height = Root.ActualHeight;
+        Canvas.SetLeft(GuideLine, GetX(time) - (GuideLine.Width / 2));
+        GuideLine.Visibility = Visibility.Visible;
     }
 
     // The pointer
