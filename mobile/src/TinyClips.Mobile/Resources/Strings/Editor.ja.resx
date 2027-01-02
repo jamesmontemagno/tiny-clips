@@ -54,6 +54,7 @@
   <data name="Dismiss" xml:space="preserve"><value>閉じる</value></data>
   <data name="Dismissed" xml:space="preserve"><value>除外済み</value></data>
   <data name="Download" xml:space="preserve"><value>ダウンロード</value></data>
+  <data name="DraftCleanupFailed" xml:space="preserve"><value>下書きの一時ファイルを削除できませんでした。切り取った部分や墨消しした部分が残っている可能性があります。下書き一覧を開くたびに Tiny Clips が削除を再試行します。</value></data>
   <data name="DraftHint" xml:space="preserve"><value>下書きには、隠した部分も含めて元の画像がこの端末に保存されます。クイック編集は下書きを作らずに始めます。</value></data>
   <data name="DraftSaved" xml:space="preserve"><value>下書きを保存しました</value></data>
   <data name="DraftTooLarge" xml:space="preserve"><value>下書きのサイズが大きすぎて保存できません。編集画面は開いたままです。不要なレイヤーを削除してからもう一度お試しください。</value></data>

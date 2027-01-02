@@ -54,6 +54,7 @@
   <data name="Dismiss" xml:space="preserve"><value>关闭</value></data>
   <data name="Dismissed" xml:space="preserve"><value>已忽略</value></data>
   <data name="Download" xml:space="preserve"><value>下载</value></data>
+  <data name="DraftCleanupFailed" xml:space="preserve"><value>无法删除草稿的临时文件。其中可能仍有裁掉或遮盖的内容。每次打开草稿列表时，Tiny Clips 都会再次尝试删除这些文件。</value></data>
   <data name="DraftHint" xml:space="preserve"><value>草稿会在本设备上保留原图，包括隐藏的细节。快速编辑一开始不创建草稿。</value></data>
   <data name="DraftSaved" xml:space="preserve"><value>草稿已保存</value></data>
   <data name="DraftTooLarge" xml:space="preserve"><value>草稿过大，无法保存。编辑界面仍然打开。请移除不需要的图层后重试。</value></data>

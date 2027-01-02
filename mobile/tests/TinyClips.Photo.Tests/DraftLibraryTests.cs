@@ -98,8 +98,10 @@ public sealed class DraftLibraryTests : IDisposable
         var scene = PhotoScene.Open(PhotoSceneTests.Source(SKColors.White));
         var pending = Path.Combine(root.FullName, $"{id:N}.pending");
         Directory.CreateDirectory(Path.Combine(pending, "preview-1.png"));
-        var error = Record.Exception(() => Library.Save(id, scene, 1, false));
+        var writer = Library;
+        var error = Record.Exception(() => writer.Save(id, scene, 1, false));
         Assert.True(error is IOException or UnauthorizedAccessException);
+        Assert.False(writer.CleanupDeferred);
         Assert.Empty(root.EnumerateFileSystemInfos());
 
         Library.Save(id, scene, 1, false);
@@ -125,21 +127,33 @@ public sealed class DraftLibraryTests : IDisposable
     {
         Assert.SkipWhen(!OperatingSystem.IsWindows() && Environment.UserName == "root", "Root bypasses directory permissions.");
         Library.Save(id, PhotoScene.Open(PhotoSceneTests.Source(SKColors.White)), 1, false);
-        var pending = root.CreateSubdirectory($"{Guid.NewGuid():N}.pending").FullName;
-        var file = Path.Combine(pending, "draft.json");
-        File.WriteAllText(file, "{}");
+        var failedId = Guid.NewGuid();
+        var scene = PhotoSceneTests.Protected(SKColors.Red);
+        var pending = root.CreateSubdirectory($"{failedId:N}.pending").FullName;
+        var file = Path.Combine(pending, $"{scene.Source.Id:N}.png");
+        using (var stream = File.Create(file)) DraftFile.WriteAsset(stream, scene.Source);
+        Directory.CreateDirectory(Path.Combine(pending, "preview-1.png"));
         var blocked = OperatingSystem.IsWindows() ? file : pending;
         var attributes = File.GetAttributes(blocked);
         File.SetAttributes(blocked, attributes | FileAttributes.ReadOnly);
+        var scan = Library;
         try
         {
-            var healthy = Assert.Single(Library.List());
+            var writer = Library;
+            var error = Record.Exception(() => writer.Save(failedId, scene, 1, false));
+            Assert.True(error is IOException or UnauthorizedAccessException);
+            Assert.True(File.Exists(file));
+            Assert.True(writer.CleanupDeferred);
+
+            var healthy = Assert.Single(scan.List());
+            Assert.True(scan.CleanupDeferred);
             Assert.Equal(id, healthy.Id);
             Assert.NotNull(healthy.Thumbnail);
             Assert.True(File.Exists(file));
         }
         finally { File.SetAttributes(blocked, attributes); }
-        Assert.Equal(id, Assert.Single(Library.List()).Id);
+        Assert.Equal(id, Assert.Single(scan.List()).Id);
+        Assert.False(scan.CleanupDeferred);
         Assert.False(Directory.Exists(pending));
     }
 

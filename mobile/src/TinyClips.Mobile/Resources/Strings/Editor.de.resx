@@ -54,6 +54,7 @@
   <data name="Dismiss" xml:space="preserve"><value>Schließen</value></data>
   <data name="Dismissed" xml:space="preserve"><value>Verworfen</value></data>
   <data name="Download" xml:space="preserve"><value>Herunterladen</value></data>
+  <data name="DraftCleanupFailed" xml:space="preserve"><value>Temporäre Entwurfsdateien konnten nicht gelöscht werden. Sie können noch abgeschnittene oder geschwärzte Details enthalten. Tiny Clips versucht bei jedem Öffnen der Entwurfsliste erneut, sie zu löschen.</value></data>
   <data name="DraftHint" xml:space="preserve"><value>Entwürfe speichern das Original samt verdeckten Details auf diesem Gerät. Die Schnellbearbeitung startet ohne Entwurf.</value></data>
   <data name="DraftSaved" xml:space="preserve"><value>Entwurf gespeichert</value></data>
   <data name="DraftTooLarge" xml:space="preserve"><value>Der Entwurf ist zu groß zum Speichern. Die Bearbeitung bleibt geöffnet. Entferne nicht benötigte Ebenen und versuche es erneut.</value></data>

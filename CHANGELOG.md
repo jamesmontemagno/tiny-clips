@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### Added
-- **[Keep a mobile Quick Edit](mobile/README.md#what-stays-on-the-device):** Choose **More → Save draft** or save when leaving the editor. Keep editing the same layers, with autosave from then on. Drafts keep the complete image, including cropped and redacted details. The iOS Photos share sheet still doesn’t save drafts.
+- **[Keep a mobile Quick Edit](mobile/README.md#what-stays-on-the-device):** Choose **More → Save draft** or save when leaving the editor. Keep editing the same layers, with autosave from then on. Drafts keep the complete image, including cropped and redacted details. If the first save fails and leaves temporary files behind, Tiny Clips warns you and retries deletion when you return to the draft list. The iOS Photos share sheet still doesn’t save drafts.
 - **Wider strokes:** Draw arrows, lines, pen strokes and shapes up to 256 px wide in the mobile and web editors. Tap the width to enter an exact value.
 - **Android:** The launcher icon keeps all four corners visible, including on themed icons. The status and navigation bars follow the library, editor and sheets in light and dark mode, including on Android 10.
 - **[Web editor drafts](mobile/README.md#browser-experiment):** Choose **Save draft** once to autosave edits to that image. Reopen, rename or delete it in **Drafts in this browser**. Drafts keep editable layers and the original pixels, even under redactions. Without a draft, edits stay in memory. Download a flattened copy to share. Nothing is uploaded.

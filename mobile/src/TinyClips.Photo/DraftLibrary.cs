@@ -24,6 +24,9 @@ public sealed class DraftLibrary(string root)
     private static string Thumbnail(string folder, long revision) => Path.Combine(folder, $"preview-{revision}.png");
     private string StylesPath => Path.Combine(root, "styles.json");
 
+    /// <summary>The last save or library scan could not remove an unpublished draft.</summary>
+    public bool CleanupDeferred { get; private set; }
+
     private static void Write(string path, Action<Stream> body)
     {
         string temporary = path + ".pending";
@@ -57,11 +60,12 @@ public sealed class DraftLibrary(string root)
         foreach (var path in Directory.EnumerateFiles(folder, "*.pending")) File.Delete(path);
     }
 
-    private static void RemoveStaging(string folder)
+    private void RemoveStaging(string folder)
     {
         try { Directory.Delete(folder, recursive: true); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
+            CleanupDeferred = true;
             System.Diagnostics.Trace.TraceWarning("Draft cleanup deferred: {0}", e.GetType().Name);
         }
     }
@@ -69,6 +73,7 @@ public sealed class DraftLibrary(string root)
     public IReadOnlyList<DraftInfo> List()
     {
         using var scope = Publication.EnterScope();
+        CleanupDeferred = false;
         var result = new List<DraftInfo>();
         foreach (var folder in Directory.EnumerateDirectories(root))
         {
@@ -98,6 +103,7 @@ public sealed class DraftLibrary(string root)
     public void Save(Guid id, PhotoScene scene, long revision, bool replacement)
     {
         using var scope = Publication.EnterScope();
+        CleanupDeferred = false;
         string folder = Folder(id);
         var previous = File.Exists(Path.Combine(folder, Manifest)) ? Read(folder) : null;
         if (revision < 1 || previous?.Revision > revision) throw new InvalidDataException("Stale draft.");
@@ -109,17 +115,19 @@ public sealed class DraftLibrary(string root)
             return;
         }
 
-        // A failed first save (including a late thumbnail failure) must not leave a draft behind.
         string pending = folder + ".pending";
         Directory.CreateDirectory(pending);
+        bool published = false;
         try
         {
             SaveRevision(pending, scene, file);
             Directory.Move(pending, folder);
+            published = true;
         }
         finally
         {
-            if (Directory.Exists(pending)) RemoveStaging(pending);
+            // Directory.Exists also returns false when access is denied.
+            if (!published) RemoveStaging(pending);
         }
     }
 

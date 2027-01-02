@@ -54,6 +54,7 @@
   <data name="Dismiss" xml:space="preserve"><value>Chiudi</value></data>
   <data name="Dismissed" xml:space="preserve"><value>Ignorato</value></data>
   <data name="Download" xml:space="preserve"><value>Scarica</value></data>
+  <data name="DraftCleanupFailed" xml:space="preserve"><value>Impossibile eliminare i file temporanei della bozza. Potrebbero ancora contenere dettagli ritagliati o oscurati. Tiny Clips riprova a eliminarli ogni volta che apri l’elenco delle bozze.</value></data>
   <data name="DraftHint" xml:space="preserve"><value>Le bozze conservano l’originale, compresi i dettagli nascosti, su questo dispositivo. La modifica rapida inizia senza bozza.</value></data>
   <data name="DraftSaved" xml:space="preserve"><value>Bozza salvata</value></data>
   <data name="DraftTooLarge" xml:space="preserve"><value>La bozza è troppo grande per essere salvata. L’editor è ancora aperto. Rimuovi i livelli che non ti servono e riprova.</value></data>

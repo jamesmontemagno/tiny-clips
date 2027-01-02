@@ -54,6 +54,7 @@
   <data name="Dismiss" xml:space="preserve"><value>Dispensar</value></data>
   <data name="Dismissed" xml:space="preserve"><value>Dispensado</value></data>
   <data name="Download" xml:space="preserve"><value>Baixar</value></data>
+  <data name="DraftCleanupFailed" xml:space="preserve"><value>Não foi possível excluir os arquivos temporários do rascunho. Eles ainda podem conter detalhes que você recortou ou ocultou. O Tiny Clips tenta excluí-los de novo sempre que você abre a lista de rascunhos.</value></data>
   <data name="DraftHint" xml:space="preserve"><value>Os rascunhos mantêm o original, inclusive os detalhes ocultos, neste dispositivo. A edição rápida começa sem rascunho.</value></data>
   <data name="DraftSaved" xml:space="preserve"><value>Rascunho salvo</value></data>
   <data name="DraftTooLarge" xml:space="preserve"><value>O rascunho é grande demais para salvar. A edição continua aberta. Remova as camadas de que não precisa e tente de novo.</value></data>

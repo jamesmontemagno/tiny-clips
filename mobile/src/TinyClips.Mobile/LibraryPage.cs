@@ -101,7 +101,15 @@ internal sealed class LibraryPage : ContentPage
         try
         {
             if (!initialized) { Media.CleanHandoffs(); initialized = true; }
-            items = await Task.Run(() => Media.Library.List());
+            bool cleanupDeferred;
+            do
+            {
+                (items, cleanupDeferred) = await Task.Run(() =>
+                {
+                    var library = Media.Library;
+                    return (library.List(), library.CleanupDeferred);
+                });
+            } while (cleanupDeferred && await DisplayAlertAsync(L("Drafts"), L("DraftCleanupFailed"), L("Retry"), L("Close")));
         }
         catch (Exception e) when (IsUserError(e))
         {

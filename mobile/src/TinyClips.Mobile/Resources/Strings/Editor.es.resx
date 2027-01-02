@@ -54,6 +54,7 @@
   <data name="Dismiss" xml:space="preserve"><value>Descartar</value></data>
   <data name="Dismissed" xml:space="preserve"><value>Descartado</value></data>
   <data name="Download" xml:space="preserve"><value>Descargar</value></data>
+  <data name="DraftCleanupFailed" xml:space="preserve"><value>No se pudieron eliminar los archivos temporales del borrador. Aún podrían contener detalles que recortaste u ocultaste. Tiny Clips vuelve a intentar eliminarlos cada vez que abres la lista de borradores.</value></data>
   <data name="DraftHint" xml:space="preserve"><value>Los borradores conservan el original, incluidos los detalles ocultos, en este dispositivo. La edición rápida empieza sin borrador.</value></data>
   <data name="DraftSaved" xml:space="preserve"><value>Borrador guardado</value></data>
   <data name="DraftTooLarge" xml:space="preserve"><value>El borrador es demasiado grande para guardarlo. La edición sigue abierta. Elimina las capas que no necesites y vuelve a intentarlo.</value></data>
