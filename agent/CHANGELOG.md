@@ -4,6 +4,8 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 
 ## Unreleased
 
+## 3.1.0 - 2027-01-02
+
 ### Added
 - `editor.annotate` and `studio.project.edit` accept a `spotlight` annotation on macOS and Windows: an in-image or normalized opening that stays clear while everything outside is tinted. Optional `spotlightShape` (`rectangle` or `ellipse`), `spotlightColor` (`#RRGGBB`, default `#000000`), `spotlightOpacity` (0–1, default 0.6) and `spotlightIncludeBackground` (default `true`; `false` leaves the background and padding untinted). A screenshot request may have one spotlight, and Studio spotlights on a clip must not overlap in time; otherwise the whole request is rejected without changes.
 - `editor.annotate` can place, rotate, round and shadow still PNG, JPEG or WebP images on a screenshot using the CLI or MCP on macOS and Windows. Use an authorized `imagePath` and explicit pixel `bounds`. The command still requires `edit` and saves a new copy. `screenshot.style.save` and `.get` support `marks.image` for opacity, corners and shadow. `opacity` fades the whole image and shadow together; `dropShadow.opacity` adjusts just the shadow.
