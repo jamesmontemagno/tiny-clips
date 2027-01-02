@@ -5,6 +5,9 @@ own `CHANGELOG.md` at the repository root.
 
 ## [Unreleased]
 
+### Fixed
+- The tray icon's **Show** or **Hide** setting in Windows taskbar settings now carries over to future updates. After updating to this version, set it once more. (#935)
+
 ## [v3.1.0-windows] - 2027-01-01
 
 ### Internal
