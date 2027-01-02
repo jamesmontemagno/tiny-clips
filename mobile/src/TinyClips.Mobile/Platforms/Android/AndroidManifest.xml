@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <application android:allowBackup="false" android:fullBackupContent="false"
                  android:dataExtractionRules="@xml/data_extraction_rules" android:icon="@mipmap/appicon"
-                 android:roundIcon="@mipmap/appicon_round" android:supportsRtl="true">
+                 android:roundIcon="@mipmap/appicon" android:supportsRtl="true">
         <provider android:name="androidx.core.content.FileProvider"
                   android:authorities="${applicationId}.images" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/image_handoff" />

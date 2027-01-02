@@ -10,6 +10,7 @@ internal static class Symbols
         "More" => ("ellipsis", "\ue5d3"),
 #if IOS
         "Settings" => ("gearshape", string.Empty),
+        "SaveDraft" => ("square.and.arrow.down", string.Empty),
 #endif
         "New" or "Add" => ("plus", "\ue145"),
         "Quick" => ("bolt", "\uea0b"),

@@ -27,7 +27,7 @@ internal sealed partial class EditorPage
     private Button DraftButton(Grid header)
     {
         var slot = new Grid { AutomationId = "DraftStatus", MaximumWidthRequest = 196 };
-        var button = ActionButton(L("WebSaveDraft"), () =>
+        var button = ActionButton(L("SaveDraft"), () =>
         {
             if (pendingChecks == 0 && !Saved && saving.IsCompleted) Run(RequestSave);
         });
@@ -49,13 +49,13 @@ internal sealed partial class EditorPage
 
     internal void ShowDraftStatus(bool pending = false)
     {
-        var key = draft == null ? "WebSaveDraft" : pending ? "WebSaving" :
+        var key = draft == null ? "SaveDraft" : pending ? "WebSaving" :
             pendingChecks != 0 ? "WebChecking" : Saved ? "Saved" : "RetryDraft";
         var description = L(key);
         saveDraft.Text = key == "RetryDraft" ? L("Retry") : description;
         SemanticProperties.SetDescription(saveDraft, description);
         ToolTipProperties.SetText(saveDraft, description);
-        DraftStatus(key, draft == null ? session.Revision != delivered : !Saved);
+        DraftStatus(draft == null ? "WebSaveDraft" : key, draft == null ? session.Revision != delivered : !Saved);
     }
 
     internal Task CheckDraft(string? id = null)
@@ -104,7 +104,7 @@ internal sealed partial class EditorPage
             if (draft == null || draftState == DraftState.Conflict)
             {
                 var message = L(draft == null ? "WebSaveConsent" : "WebSaveConflict");
-                var name = await DisplayPromptAsync(L("WebSaveDraft"), message, L("Save"), L("Cancel"),
+                var name = await DisplayPromptAsync(L("SaveDraft"), message, L("Save"), L("Cancel"),
                     placeholder: L("WebOptionalName"), maxLength: 80, initialValue: draft?.File?.Name ?? "");
                 if (name == null) return;
                 if (name.Any(char.IsControl))

@@ -44,7 +44,8 @@ internal sealed partial class EditorPage
         switch (mark.Tool)
         {
             case EditTool.Arrow or EditTool.Line or EditTool.Pen or EditTool.Shape:
-                Presets("StrokeWidth", mark.Thickness, [1, 2, 4, 8, 12, 16, 24, 32, 40], " px", n => Change(mark with { Thickness = n }));
+                Presets("StrokeWidth", mark.Thickness, [1, 2, 4, 8, 12, 16, 24, 32, 40, 64, 96, 128, 192, LookStroke.MaximumWidth],
+                    " px", n => Change(mark with { Thickness = n }));
                 if (mark.Tool == EditTool.Shape)
                     fields.Add(Panel.ToggleRow("LockAspect", canvas.LockShape, b => canvas.LockShape = b));
                 break;
@@ -199,7 +200,8 @@ internal sealed partial class EditorPage
                     s => { if (s != ArrowPreset.Custom) Change(mark with { Arrow = ArrowShapeOptions.For(s) }, true); });
                 panel.Number("Bend", mark.Arrow.Bend, -1, 1, n => Change(mark with { Arrow = mark.Arrow with { Bend = n } }), .01);
             }
-            panel.Number("StrokeWidth", mark.Thickness, 1, 40, n => Change(mark with { Thickness = n }));
+            panel.Number("StrokeWidth", mark.Thickness, 1, LookStroke.MaximumWidth, n => Change(mark with { Thickness = n }),
+                suffix: " px", fineStart: true);
             Paint(false);
             if (mark.Tool.UsesFill(mark.Shape)) Paint(true);
             if (mark.Tool == EditTool.Pen) return;

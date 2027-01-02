@@ -101,7 +101,15 @@ internal sealed class LibraryPage : ContentPage
         try
         {
             if (!initialized) { Media.CleanHandoffs(); initialized = true; }
-            items = await Task.Run(() => Media.Library.List());
+            bool cleanupDeferred;
+            do
+            {
+                (items, cleanupDeferred) = await Task.Run(() =>
+                {
+                    var library = Media.Library;
+                    return (library.List(), library.CleanupDeferred);
+                });
+            } while (cleanupDeferred && await DisplayAlertAsync(L("Drafts"), L("DraftCleanupFailed"), L("Retry"), L("Close")));
         }
         catch (Exception e) when (IsUserError(e))
         {
@@ -258,7 +266,8 @@ internal sealed class LibraryPage : ContentPage
         {
             System.Diagnostics.Trace.TraceWarning("Tool defaults unavailable: {0}", e.GetType().Name);
         }
-        return Edit(new(PhotoScene.Open(source, defaults)), quick ? null : Guid.NewGuid());
+        // Like the browser, Quick Edit can save the untouched image as revision one.
+        return Edit(new(PhotoScene.Open(source, defaults), revision: quick ? 1 : 0), quick ? null : Guid.NewGuid());
     }
 
     private async Task Edit(PhotoSession session, Guid? id)

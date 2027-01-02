@@ -77,11 +77,11 @@ public static class ScreenshotCropFrame
     /// <paramref name="height"/> frame. Uses visual extents (tails, strokes, rotation); redactions
     /// use their own rectangle because they never overflow the image.
     /// </summary>
-    public static bool IsVisible(AnnotationSnapshot snapshot, double width, double height)
-    {
-        var bounds = VisualBounds(snapshot);
-        return bounds.Right > 0 && bounds.Bottom > 0 && bounds.Left < width && bounds.Top < height;
-    }
+    public static bool IsVisible(AnnotationSnapshot snapshot, double width, double height) =>
+        IsVisible(VisualBounds(snapshot), new(0, 0, width, height));
+
+    public static bool IsVisible(RectD bounds, RectD frame) =>
+        bounds.Right > frame.Left && bounds.Bottom > frame.Top && bounds.Left < frame.Right && bounds.Top < frame.Bottom;
 
     public static RectD VisualBounds(AnnotationSnapshot snapshot)
     {

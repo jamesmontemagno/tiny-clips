@@ -222,9 +222,11 @@ internal sealed partial class Panel : Grid
         Choice(key, Enum.GetValues<T>(), value, Ui.Name, change);
 
     public void Number(string key, double value, double min, double max, Action<double> change,
-        double step = 1, bool slider = true, string suffix = "")
+        double step = 1, bool slider = true, string suffix = "", bool fineStart = false)
     {
         string Display(double n) => n.ToString("0.##", CultureInfo.CurrentCulture) + suffix;
+        // Reserve more travel for thin strokes without changing numeric entry or the pixel readout.
+        double Position(double n) => fineStart ? Math.Sqrt(n) : n;
         Slider? bar = null;
         var current = value;
         Button readout = ActionButton(Display(value), () => { });
@@ -239,14 +241,16 @@ internal sealed partial class Panel : Grid
                 await Owner.DisplayAlertAsync(L(key), Format("Range", Display(min), Display(max)), L("Ok"));
                 return;
             }
-            if (bar != null) bar.Value = result;
-            else Update(result);
+            // A scaled layer can exceed the range while the slider is already at the requested endpoint.
+            if (bar != null && bar.Value != Position(result)) bar.Value = Position(result);
+            else if (current != result) Update(result);
         };
         void Update(double n)
         {
             current = Math.Clamp(Math.Round(n / step) * step, min, max);
             readout.Text = Display(current);
             SemanticProperties.SetDescription(readout, L(key) + ", " + readout.Text);
+            if (fineStart && bar != null) SetSliderValueText(bar, readout.Text);
             change(current);
         }
         readout.Padding = new Thickness(4, 0);
@@ -255,17 +259,24 @@ internal sealed partial class Panel : Grid
         Fields.Add(row);
         SemanticProperties.SetDescription(readout, L(key) + ", " + readout.Text);
         if (!slider || min >= max) return;
-        bar = new Slider { Maximum = max, Minimum = min, Value = value, MinimumHeightRequest = 48 };
+        bar = new Slider { Maximum = Position(max), Minimum = Position(min), Value = Position(value), MinimumHeightRequest = 48 };
         bar.SetAppThemeColor(Slider.MinimumTrackColorProperty, Blue, Sky);
 #if ANDROID
         bar.SetAppThemeColor(Slider.ThumbColorProperty, Blue, Sky);
         bar.SetAppThemeColor(Slider.MaximumTrackColorProperty, Blue.WithAlpha(.16f), Sky.WithAlpha(.26f));
 #endif
-        bar.ValueChanged += (_, e) => Update(e.NewValue);
+        bar.ValueChanged += (_, e) => Update(fineStart ? e.NewValue * e.NewValue : e.NewValue);
         SemanticProperties.SetDescription(bar, L(key));
+        row.RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto)];
+        if (fineStart)
+        {
+            bar.HandlerChanged += (_, _) => SetSliderValueText(bar, readout.Text);
+            row.Add(bar, 0, 1);
+            Grid.SetColumnSpan(bar, 2);
+            return;
+        }
         var track = new ColumnDefinition(new GridLength(1.2, GridUnitType.Star));
         row.ColumnDefinitions.Insert(1, track);
-        row.RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto)];
         Grid.SetColumn(readout, 2);
         row.Add(bar, 1, 0);
         row.SizeChanged += (_, _) =>
@@ -276,6 +287,22 @@ internal sealed partial class Panel : Grid
             Grid.SetColumnSpan(bar, stack ? 3 : 1);
             Grid.SetRow(bar, stack ? 1 : 0);
         };
+    }
+
+    private static void SetSliderValueText(Slider bar, string text)
+    {
+#if IOS
+        if (bar.Handler?.PlatformView is UIKit.UISlider slider) slider.AccessibilityValue = text;
+#elif ANDROID
+        if (bar.Handler?.PlatformView is Android.Views.View slider)
+        {
+            // Material's virtual thumb reads the view itself, not MAUI's accessibility label on the host node.
+            slider.ContentDescription ??= SemanticProperties.GetDescription(bar);
+            AndroidX.Core.View.ViewCompat.SetStateDescription(slider, text);
+        }
+#elif BROWSER
+        if (bar.Handler?.PlatformView is WebElement slider) slider.SetAttribute("aria-valuetext", text);
+#endif
     }
 
     public void Swatch(string key, InkColor color, Action<InkColor> change, bool opaque = false, bool inks = false)

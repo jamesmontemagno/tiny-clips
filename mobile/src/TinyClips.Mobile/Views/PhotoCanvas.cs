@@ -97,7 +97,7 @@ internal sealed class PhotoCanvas : SKCanvasView
     public void RevealSelection()
     {
         if (IsFit || Selected == null) return;
-        var bounds = ScreenshotCropFrame.VisualBounds(Selected.Mark);
+        var bounds = PhotoTools.VisualBounds(Selected.Mark);
         var target = CenteredPan(bounds.Center);
         if (Math.Abs(pan.X - target.X) >= (AvailableWidth + bounds.Width * ViewScale) / 2) pan.X = target.X;
         if (Math.Abs(pan.Y - target.Y) >= (AvailableHeight + bounds.Height * ViewScale) / 2) pan.Y = target.Y;
@@ -218,7 +218,7 @@ internal sealed class PhotoCanvas : SKCanvasView
 
     private SKPoint MoveHandle(AnnotationSnapshot mark)
     {
-        var b = ToView(ScreenshotCropFrame.VisualBounds(mark));
+        var b = ToView(PhotoTools.VisualBounds(mark));
         var right = Math.Max(MoveRadius, (float)Width - MoveRadius);
         var bottom = Math.Max(MoveRadius, (float)Height - MoveRadius);
         var (x, y) = b.Bottom + MoveRadius <= bottom ? (b.MidX, b.Bottom + MoveRadius)
@@ -374,9 +374,8 @@ internal sealed class PhotoCanvas : SKCanvasView
         {
             if (Adjusting && Selected is { } layer)
             {
-                var body = PhotoTools.Mutable(layer.Mark);
                 if (SKPoint.Distance(p, MoveHandle(layer.Mark)) <= MoveRadius ||
-                    ScreenshotAnnotationHitTest.FindBody(EditTool.Select, [body], body, point) != null)
+                    PhotoScene.FindBody(EditTool.Select, [layer], layer, point) != null)
                 {
                     drag = new(point, Grip.Move, layer);
                     return;
@@ -401,14 +400,9 @@ internal sealed class PhotoCanvas : SKCanvasView
                 return;
             }
         }
-        var candidates = scene.Layers.Where(l => scene.Expands || ScreenshotCropFrame.IsVisible(
-            ScreenshotCropFrame.Translate(l.Mark, -scene.Visible.X, -scene.Visible.Y), scene.Visible.Width, scene.Visible.Height)).ToArray();
-        var mutable = candidates.Select(l => PhotoTools.Mutable(l.Mark)).ToArray();
-        var index = Array.IndexOf(candidates, Selected);
-        var hit = ScreenshotAnnotationHitTest.FindBody(Tool, mutable, index < 0 ? null : mutable[index], point);
-        if (hit is not null)
+        if (scene.FindBody(Tool, Selected, point) is { } hit)
         {
-            drag = new(point, Grip.Move, candidates[Array.IndexOf(mutable, hit)]);
+            drag = new(point, Grip.Move, hit);
             return;
         }
         if (Template is not null && scene.Image.Contains(point)) drag = new(point, Grip.Draw, Layer.Create(Template));

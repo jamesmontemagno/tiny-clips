@@ -33,6 +33,7 @@
   <data name="ChooseImage" xml:space="preserve"><value>Elegir imagen</value></data>
   <data name="ClippedCrop" xml:space="preserve"><value>El recorte se limita a los bordes de la nueva imagen.</value></data>
   <data name="Close" xml:space="preserve"><value>Cerrar</value></data>
+  <data name="CloseWithoutDraft" xml:space="preserve"><value>Cerrar sin borrador</value></data>
   <data name="Color" xml:space="preserve"><value>Color</value></data>
   <data name="Copied" xml:space="preserve"><value>Copiado</value></data>
   <data name="Copy" xml:space="preserve"><value>Copiar</value></data>
@@ -53,7 +54,10 @@
   <data name="Dismiss" xml:space="preserve"><value>Descartar</value></data>
   <data name="Dismissed" xml:space="preserve"><value>Descartado</value></data>
   <data name="Download" xml:space="preserve"><value>Descargar</value></data>
-  <data name="DraftHint" xml:space="preserve"><value>Los borradores conservan el original, incluidos los datos ocultos, en este dispositivo. Usa Edición rápida para no guardar un borrador.</value></data>
+  <data name="DraftCleanupFailed" xml:space="preserve"><value>No se pudieron eliminar los archivos temporales del borrador. Aún podrían contener detalles que recortaste u ocultaste. Tiny Clips vuelve a intentar eliminarlos cada vez que abres la lista de borradores.</value></data>
+  <data name="DraftHint" xml:space="preserve"><value>Los borradores conservan el original, incluidos los detalles ocultos, en este dispositivo. La edición rápida empieza sin borrador.</value></data>
+  <data name="DraftSaved" xml:space="preserve"><value>Borrador guardado</value></data>
+  <data name="DraftTooLarge" xml:space="preserve"><value>El borrador es demasiado grande para guardarlo. La edición sigue abierta. Elimina las capas que no necesites y vuelve a intentarlo.</value></data>
   <data name="Drafts" xml:space="preserve"><value>Borradores</value></data>
   <data name="Duplicate" xml:space="preserve"><value>Duplicar</value></data>
   <data name="EditTool_Arrow" xml:space="preserve"><value>Flecha</value></data>
@@ -130,9 +134,13 @@
   <data name="InboxFailed" xml:space="preserve"><value>No se pudo abrir la bandeja. Reintentar</value></data>
   <data name="InboxSaved" xml:space="preserve"><value>Abre Tiny Clips para seguir editando. Tienes una copia con las capas combinadas en tu bandeja privada.</value></data>
   <data name="ContinueInApp" xml:space="preserve"><value>Continuar en Tiny Clips</value></data>
+  <data name="KeepEdits" xml:space="preserve"><value>¿Conservar los cambios?</value></data>
   <data name="OpenWebsite" xml:space="preserve"><value>Se abre en el navegador</value></data>
   <data name="PrivacyPolicy" xml:space="preserve"><value>Política de privacidad</value></data>
+  <data name="QuickSaveFailed" xml:space="preserve"><value>No se pudo guardar el borrador. La edición sigue abierta. Libera espacio y vuelve a intentarlo.</value></data>
   <data name="ResetTools" xml:space="preserve"><value>Restaurar los accesos predeterminados</value></data>
+  <data name="SaveDraft" xml:space="preserve"><value>Guardar borrador</value></data>
+  <data name="SaveDraftConsent" xml:space="preserve"><value>El borrador guarda en este dispositivo las capas editables y la imagen completa, incluso los detalles que recortas u ocultas. Los próximos cambios se guardarán automáticamente.</value></data>
   <data name="SaveSettingFailed" xml:space="preserve"><value>No se pudo guardar este ajuste. Revísalo al volver a abrir Tiny Clips.</value></data>
   <data name="Settings" xml:space="preserve"><value>Configuración</value></data>
   <data name="SharedWaiting" xml:space="preserve"><value>La imagen compartida está en tu biblioteca. Termina primero esta edición.</value></data>
@@ -239,7 +247,7 @@
   <data name="Previous" xml:space="preserve"><value>Anterior</value></data>
   <data name="Quality" xml:space="preserve"><value>Calidad</value></data>
   <data name="Quick" xml:space="preserve"><value>Edición rápida</value></data>
-  <data name="QuickHint" xml:space="preserve"><value>Edita sin guardar un borrador. Exporta una copia para conservar tu trabajo.</value></data>
+  <data name="QuickHint" xml:space="preserve"><value>Empieza sin borrador. Elige Guardar borrador en Más para conservar las capas, o exporta una copia.</value></data>
   <data name="Range" xml:space="preserve"><value>Introduce un número entre {0} y {1}.</value></data>
   <data name="ReceiveFailed" xml:space="preserve"><value>No se pudo recibir la imagen. Abre las imágenes pendientes o prueba con un archivo más pequeño.</value></data>
   <data name="Recognize" xml:space="preserve"><value>Reconocer texto</value></data>
@@ -344,7 +352,6 @@
   <data name="WebFont" xml:space="preserve"><value>La fuente web no incluye algunos caracteres. Edita el texto en la app móvil.</value></data>
   <data name="WebHint" xml:space="preserve"><value>No se sube nada. Guarda un borrador aquí para seguir editando o descarga la imagen terminada.</value></data>
   <data name="WebDrafts" xml:space="preserve"><value>Borradores en este navegador</value></data>
-  <data name="WebSaveDraft" xml:space="preserve"><value>Guardar borrador</value></data>
   <data name="WebSaveConsent" xml:space="preserve"><value>El borrador conserva la imagen completa, incluso los detalles que recortas u ocultas. Cualquier persona que use este perfil del navegador puede volver a abrirlo. Los próximos cambios se guardarán aquí automáticamente. Borrar los datos del sitio elimina los borradores. Para compartir, descarga la imagen sin capas.</value></data>
   <data name="WebOptionalName" xml:space="preserve"><value>Nombre del borrador (opcional)</value></data>
   <data name="WebChecking" xml:space="preserve"><value>Comprobando…</value></data>

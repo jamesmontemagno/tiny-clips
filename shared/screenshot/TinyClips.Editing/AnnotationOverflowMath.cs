@@ -5,6 +5,9 @@ using System.Numerics;
 
 namespace TinyClips.Core.Editing;
 
+/// <summary>Unstroked geometry and painted ink, both measured in source pixels after rotation.</summary>
+public sealed record AnnotationStrokeBounds(RectD Body, RectD Ink);
+
 /// <summary>
 /// Extra canvas space, in image pixels, that annotations drawn past the screenshot edge need on
 /// each side. Each frame side uses the larger of the even padding and this overflow, so padding that already fits is reused; the frame preset and alignment then apply.
@@ -35,13 +38,15 @@ public static class AnnotationOverflowMath
     /// <summary>
     /// The per-side overflow for <paramref name="annotations"/> drawn on a
     /// <paramref name="imageWidth"/> × <paramref name="imageHeight"/> image. Each side is rounded
-    /// up to whole pixels and capped at the image's size along that axis.
+    /// up to whole pixels and capped at the image's size along that axis. When the renderer supplies
+    /// <paramref name="strokeBounds"/>, cap placement but let the painted edge extend past that cap.
     /// </summary>
     public static AnnotationOverflow Compute(
         IEnumerable<AnnotationSnapshot> annotations,
         double imageWidth,
         double imageHeight,
-        double margin = DefaultMargin)
+        double margin = DefaultMargin,
+        Func<AnnotationSnapshot, AnnotationStrokeBounds?>? strokeBounds = null)
     {
         if (imageWidth <= 0 || imageHeight <= 0)
         {
@@ -51,21 +56,17 @@ public static class AnnotationOverflowMath
         double left = 0, top = 0, right = 0, bottom = 0;
         foreach (var annotation in annotations)
         {
-            if (!annotation.Tool.CanOverflowImage() || VisualBounds(annotation) is not { } bounds)
-            {
-                continue;
-            }
-            left = Math.Max(left, -bounds.Left);
-            top = Math.Max(top, -bounds.Top);
-            right = Math.Max(right, bounds.Right - imageWidth);
-            bottom = Math.Max(bottom, bounds.Bottom - imageHeight);
+            if (!annotation.Tool.CanOverflowImage()) continue;
+            var stroke = strokeBounds?.Invoke(annotation);
+            if ((stroke?.Ink ?? VisualBounds(annotation)) is not { } bounds) continue;
+            var body = stroke?.Body ?? bounds;
+            left = Math.Max(left, Side(-bounds.Left, imageWidth, body.Left - bounds.Left, margin));
+            top = Math.Max(top, Side(-bounds.Top, imageHeight, body.Top - bounds.Top, margin));
+            right = Math.Max(right, Side(bounds.Right - imageWidth, imageWidth, bounds.Right - body.Right, margin));
+            bottom = Math.Max(bottom, Side(bounds.Bottom - imageHeight, imageHeight, bounds.Bottom - body.Bottom, margin));
         }
 
-        return new AnnotationOverflow(
-            Side(left, imageWidth, margin),
-            Side(top, imageHeight, margin),
-            Side(right, imageWidth, margin),
-            Side(bottom, imageHeight, margin));
+        return new AnnotationOverflow(left, top, right, bottom);
     }
 
     /// <summary>
@@ -81,13 +82,13 @@ public static class AnnotationOverflowMath
             {
                 var (start, end) = Segment(ann);
                 var outline = ArrowGeometry.Build(start, end, ann.Thickness, ann.Arrow, ann.StartCap, ann.LineJoin, sizeScale: ann.SizeScale).Points;
-                return Grow(outline.Count > 0 ? Union(outline) : Union([start, end]), OutlineReach(ann));
+                return Grow(outline.Count > 0 ? Union(outline) : Union([start, end]), StrokeOutset(ann));
             }
             case EditTool.Line:
             {
                 var (start, end) = Segment(ann);
                 var outline = LineGeometry.Outline(start, end, ann.Thickness, ann.StartCap, ann.EndCap);
-                return Grow(outline.Count > 0 ? Union(outline) : Union([start, end]), OutlineReach(ann));
+                return Grow(outline.Count > 0 ? Union(outline) : Union([start, end]), StrokeOutset(ann));
             }
             case EditTool.Pen:
             {
@@ -105,7 +106,7 @@ public static class AnnotationOverflowMath
             {
                 var body = Rect(ann.Bounds);
                 var outline = ShapeGeometry.Outline(ann.Shape, body, ann.ShapeOptions);
-                var stroked = ShapeGeometry.StrokedBounds(outline, ShapeHalfWidth(ann, outline.IsClosed), ann.LineJoin);
+                var stroked = ShapeGeometry.StrokedBounds(outline, StrokeOutset(ann), ann.LineJoin);
                 var grown = Grow(body, Math.Max(0, ann.Thickness));
                 var reach = Union([new PointD(grown.Left, grown.Top), new PointD(grown.Right, grown.Bottom),
                     new PointD(stroked.Left, stroked.Top), new PointD(stroked.Right, stroked.Bottom)]);
@@ -164,29 +165,26 @@ public static class AnnotationOverflowMath
         }
     }
 
-    private static double Side(double reach, double axis, double margin) =>
-        reach > 0.001 ? Math.Min(axis, Math.Ceiling(reach + Math.Max(0, margin))) : 0;
-
-    // Inside outlines stay within the body; centered ones reach half their width out, outside ones the full width.
-    private static double OutlineReach(AnnotationSnapshot ann)
+    private static double Side(double reach, double axis, double ink, double margin)
     {
-        if (ann.OutlineWidth <= 0 || ann.OutlineColor.A == 0)
-        {
-            return 0;
-        }
-        return ann.StrokeAlignment switch
-        {
-            StrokeAlignment.Inside => 0,
-            StrokeAlignment.Outside => ann.OutlineWidth,
-            _ => ann.OutlineWidth / 2,
-        };
+        if (reach <= 0.001) return 0;
+        // Fit and center can scale ink beyond the picker. Leave integer render dimensions room for two sides and a 16:9 preset.
+        var limit = axis + Math.Ceiling(Math.Clamp(ink, 0, int.MaxValue / 4));
+        return Math.Min(limit, Math.Ceiling(reach + Math.Max(0, margin)));
     }
 
-    // Aligned outlines are drawn at double width and clipped: outside ones reach the full width, inside ones stay in.
-    private static double ShapeHalfWidth(AnnotationSnapshot ann, bool isClosed)
+    /// <summary>How far a border extends beyond the path, before accounting for joins.</summary>
+    public static double StrokeOutset(AnnotationSnapshot ann)
     {
-        var width = Math.Max(0, ann.Thickness);
-        return !isClosed ? width / 2 : ann.StrokeAlignment switch
+        var width = ann.Tool switch
+        {
+            EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape => ann.Thickness,
+            EditTool.Arrow or EditTool.Line when ann.OutlineColor.A != 0 => ann.OutlineWidth,
+            _ => 0,
+        };
+        if (width <= 0) return 0;
+        if (!ann.Tool.UsesAlignment(ann.Shape)) return width / 2;
+        return ann.StrokeAlignment switch
         {
             StrokeAlignment.Inside => 0,
             StrokeAlignment.Outside => width,

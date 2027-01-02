@@ -19,7 +19,13 @@ public sealed record LookStroke(Color Ink, double Width, Color? Fill, bool HasFi
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AnnotationGradient? FillGradient { get; init; }
 
-    internal bool IsValid(bool fillable) => Width is >= 1 and <= 40 && OutlineWidth is >= 0 and <= 20
+#if WINDOWS
+    public const int MaximumWidth = 40;
+#else
+    public const int MaximumWidth = 256;
+#endif
+
+    internal bool IsValid(bool fillable) => Width is >= 1 and <= MaximumWidth && OutlineWidth is >= 0 and <= 20
         && (Gradient is not { } gradient || Enum.IsDefined(gradient))
         && Enum.IsDefined(Position) && Enum.IsDefined(Join) && Enum.IsDefined(Start) && Enum.IsDefined(End)
         && (fillable ? Fill.HasValue && (!HasFill || Fill.Value.A != 0) : Fill is null && !HasFill);

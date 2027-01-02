@@ -33,6 +33,7 @@
   <data name="ChooseImage" xml:space="preserve"><value>画像を選択</value></data>
   <data name="ClippedCrop" xml:space="preserve"><value>切り抜き範囲は新しい画像の境界までに制限されます。</value></data>
   <data name="Close" xml:space="preserve"><value>閉じる</value></data>
+  <data name="CloseWithoutDraft" xml:space="preserve"><value>下書きを残さずに閉じる</value></data>
   <data name="Color" xml:space="preserve"><value>色</value></data>
   <data name="Copied" xml:space="preserve"><value>コピーしました</value></data>
   <data name="Copy" xml:space="preserve"><value>コピー</value></data>
@@ -53,7 +54,10 @@
   <data name="Dismiss" xml:space="preserve"><value>閉じる</value></data>
   <data name="Dismissed" xml:space="preserve"><value>除外済み</value></data>
   <data name="Download" xml:space="preserve"><value>ダウンロード</value></data>
-  <data name="DraftHint" xml:space="preserve"><value>下書きには隠した部分も含めて元の画像がこの端末に保存されます。下書きを残さない場合はクイック編集を使います。</value></data>
+  <data name="DraftCleanupFailed" xml:space="preserve"><value>下書きの一時ファイルを削除できませんでした。切り取った部分や墨消しした部分が残っている可能性があります。下書き一覧を開くたびに Tiny Clips が削除を再試行します。</value></data>
+  <data name="DraftHint" xml:space="preserve"><value>下書きには、隠した部分も含めて元の画像がこの端末に保存されます。クイック編集は下書きを作らずに始めます。</value></data>
+  <data name="DraftSaved" xml:space="preserve"><value>下書きを保存しました</value></data>
+  <data name="DraftTooLarge" xml:space="preserve"><value>下書きのサイズが大きすぎて保存できません。編集画面は開いたままです。不要なレイヤーを削除してからもう一度お試しください。</value></data>
   <data name="Drafts" xml:space="preserve"><value>下書き</value></data>
   <data name="Duplicate" xml:space="preserve"><value>複製</value></data>
   <data name="EditTool_Arrow" xml:space="preserve"><value>矢印</value></data>
@@ -130,9 +134,13 @@
   <data name="InboxFailed" xml:space="preserve"><value>受信箱を開けません。再試行</value></data>
   <data name="InboxSaved" xml:space="preserve"><value>Tiny Clips を開くと編集を続けられます。レイヤーを統合したコピーが非公開の受信箱に保存されています。</value></data>
   <data name="ContinueInApp" xml:space="preserve"><value>Tiny Clips で続ける</value></data>
+  <data name="KeepEdits" xml:space="preserve"><value>編集内容を残しますか？</value></data>
   <data name="OpenWebsite" xml:space="preserve"><value>ブラウザで開きます</value></data>
   <data name="PrivacyPolicy" xml:space="preserve"><value>プライバシーポリシー</value></data>
+  <data name="QuickSaveFailed" xml:space="preserve"><value>下書きを保存できませんでした。編集画面は開いたままです。空き容量を増やしてからもう一度お試しください。</value></data>
   <data name="ResetTools" xml:space="preserve"><value>標準の項目に戻す</value></data>
+  <data name="SaveDraft" xml:space="preserve"><value>下書きを保存</value></data>
+  <data name="SaveDraftConsent" xml:space="preserve"><value>下書きには、編集可能なレイヤーと、切り取った部分や墨消しした部分を含む画像全体がこの端末に保存されます。以後の編集内容は自動で保存されます。</value></data>
   <data name="SaveSettingFailed" xml:space="preserve"><value>設定を保存できませんでした。次回 Tiny Clips を開いたときに確認してください。</value></data>
   <data name="Settings" xml:space="preserve"><value>設定</value></data>
   <data name="SharedWaiting" xml:space="preserve"><value>共有した画像はライブラリにあります。先に現在の編集を終えてください。</value></data>
@@ -239,7 +247,7 @@
   <data name="Previous" xml:space="preserve"><value>前へ</value></data>
   <data name="Quality" xml:space="preserve"><value>品質</value></data>
   <data name="Quick" xml:space="preserve"><value>クイック編集</value></data>
-  <data name="QuickHint" xml:space="preserve"><value>下書きは保存されません。編集結果を残すにはコピーを書き出します。</value></data>
+  <data name="QuickHint" xml:space="preserve"><value>下書きを作らずに編集を始めます。レイヤーを残すには「その他」で「下書きを保存」を選びます。コピーを書き出すこともできます。</value></data>
   <data name="Range" xml:space="preserve"><value>{0} から {1} の数値を入力してください。</value></data>
   <data name="ReceiveFailed" xml:space="preserve"><value>画像を受信できません。未処理の画像を開くか、小さいファイルをお試しください。</value></data>
   <data name="Recognize" xml:space="preserve"><value>テキストを認識</value></data>
@@ -344,7 +352,6 @@
   <data name="WebFont" xml:space="preserve"><value>Web フォントにない文字があります。モバイルアプリで編集してください。</value></data>
   <data name="WebHint" xml:space="preserve"><value>アップロードは行いません。後で編集を続けるにはここに下書きを保存し、完成した画像を残すにはダウンロードしてください。</value></data>
   <data name="WebDrafts" xml:space="preserve"><value>このブラウザの下書き</value></data>
-  <data name="WebSaveDraft" xml:space="preserve"><value>下書きを保存</value></data>
   <data name="WebSaveConsent" xml:space="preserve"><value>下書きには、切り取った部分や塗りつぶした部分も含めて画像全体が残ります。同じブラウザプロファイルを使う人は誰でも開けます。以後の編集はここに自動保存されます。サイトデータを消去すると下書きも削除されます。共有するときはレイヤーを統合した画像をダウンロードしてください。</value></data>
   <data name="WebOptionalName" xml:space="preserve"><value>下書きの名前（任意）</value></data>
   <data name="WebChecking" xml:space="preserve"><value>確認中…</value></data>

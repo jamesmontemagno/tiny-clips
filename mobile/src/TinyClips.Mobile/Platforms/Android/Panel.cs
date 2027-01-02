@@ -5,7 +5,7 @@ namespace TinyClips.Mobile;
 
 internal sealed partial class Panel
 {
-    public static SymbolButton MenuButton(string[] keys, Action<string> select)
+    public static SymbolButton MenuButton(Func<string[]> actions, Action<string> select)
     {
         var button = Icon("More", () => { });
         button.Clicked += (_, _) =>
@@ -13,6 +13,7 @@ internal sealed partial class Panel
             if (button.Handler?.PlatformView is not Android.Views.View anchor) return;
             var menu = new AndroidX.AppCompat.Widget.PopupMenu(anchor.Context!, anchor);
             var items = menu.Menu ?? throw new InvalidOperationException("Missing native menu.");
+            var keys = actions();
             for (int i = 0; i < keys.Length; i++) items.Add(0, i, i, new Java.Lang.String(L(keys[i])));
             menu.MenuItemClick += (_, e) => { if (e.Item != null) select(keys[e.Item.ItemId]); };
             menu.Show();
@@ -32,19 +33,22 @@ internal sealed partial class Panel
         void ThemeSheet(object? sender, AppThemeChangedEventArgs e)
         {
             var light = e.RequestedTheme != AppTheme.Dark;
+            var fill = (light ? Paper : Night).ToPlatform();
             if (layout.Parent is Android.Views.View sheet)
             {
-                var color = Android.Content.Res.ColorStateList.ValueOf((light ? Paper : Night).ToPlatform());
+                var color = Android.Content.Res.ColorStateList.ValueOf(fill);
                 sheet.BackgroundTintList = color;
                 if (sheet.Background is Google.Android.Material.Shape.MaterialShapeDrawable shape) shape.FillColor = color;
             }
             handle.ImageTintList = Android.Content.Res.ColorStateList.ValueOf((light ? MutedInk : MutedChalk).ToPlatform());
-            if (dialog.Window is { } window && AndroidX.Core.View.WindowCompat.GetInsetsController(window, window.DecorView) is { } bars)
-            {
-                bars.AppearanceLightStatusBars = bars.AppearanceLightNavigationBars = light;
-                // Material caches the sheet's fill color for status-bar contrast when it receives insets.
-                window.DecorView.RequestApplyInsets();
-            }
+            if (dialog.Window is not { } window) return;
+            // Before enforced edge-to-edge, Material can leave a black strip under dark navigation buttons.
+            if (!OperatingSystem.IsAndroidVersionAtLeast(35)) window.SetNavigationBarColor(fill);
+            // A collapsed sheet dims the surface behind the clock. Keep its dark text legible.
+            window.SetDimAmount(light ? .2f : .32f);
+            MainActivity.SetBarContrast(window, light);
+            // Material caches the sheet's fill color for status-bar contrast when it receives insets.
+            window.DecorView.RequestApplyInsets();
         }
 
         // A dialog owns the native view. Keep the logical parent so MAUI still propagates theme changes.

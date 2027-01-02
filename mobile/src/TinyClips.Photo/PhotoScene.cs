@@ -23,9 +23,35 @@ public sealed record PhotoScene(PhotoAsset Source, ImmutableArray<Layer> Layers,
     {
         var v = Visible;
         var frame = Style.Canvas.Frame;
-        var overflow = Expands ? AnnotationOverflowMath.Compute(Layers.Select(l => l.Mark), v.Width, v.Height) : default;
+        var overflow = Expands ? AnnotationOverflowMath.Compute(Layers.Select(l => l.Mark), v.Width, v.Height,
+            strokeBounds: MarkRenderer.StrokeBounds) : default;
         return ExportFrameLayout.Create(v.Width, v.Height, Style.Canvas.Padding, frame.Preset,
             frame.Horizontal, frame.Vertical, overflow);
+    }
+
+    public Layer? FindBody(EditTool tool, Layer? selected, PointD point)
+    {
+        var image = Image;
+        var candidates = Expands ? Layers : [.. Layers.Where(l => ScreenshotCropFrame.IsVisible(PhotoTools.VisualBounds(l.Mark), image))];
+        return FindBody(tool, candidates, selected, point);
+    }
+
+    public static Layer? FindBody(EditTool tool, ImmutableArray<Layer> candidates, Layer? selected, PointD point)
+    {
+        var index = selected is null ? -1 : candidates.IndexOf(selected);
+        if (index >= 0 && selected?.Mark.Tool == tool && MarkRenderer.HasStroke(tool))
+            return MarkRenderer.HitsStroke(selected.Mark, point) ? selected : null;
+
+        bool HitsInk(int i)
+        {
+            var mark = candidates[i].Mark;
+            return MarkRenderer.StrokeBounds(mark)?.Ink.Contains(point) == true && MarkRenderer.HitsStroke(mark, point);
+        }
+
+        var mutable = candidates.Select(l => PhotoTools.Mutable(l.Mark)).ToArray();
+        var hit = ScreenshotAnnotationHitTest.FindBody(tool, mutable, index < 0 ? null : mutable[index], point,
+            hitsInk: tool == EditTool.Select ? HitsInk : null);
+        return hit is null ? null : candidates[Array.IndexOf(mutable, hit)];
     }
 
     public PhotoScene Put(Layer layer)

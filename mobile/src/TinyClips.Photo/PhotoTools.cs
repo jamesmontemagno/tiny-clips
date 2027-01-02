@@ -51,6 +51,9 @@ public static class PhotoTools
         return mutable;
     }
 
+    public static RectD VisualBounds(AnnotationSnapshot mark) =>
+        MarkRenderer.StrokeBounds(mark)?.Ink ?? ScreenshotCropFrame.VisualBounds(mark);
+
     public static Vector2 Vector(PointD p) => new((float)p.X, (float)p.Y);
     public static PointD Point(Vector2 p) => new(p.X, p.Y);
     public static RectD Box(PointD a, PointD b) => new(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Abs(b.X - a.X), Math.Abs(b.Y - a.Y));
@@ -175,7 +178,7 @@ public static class PhotoTools
         switch (m.Tool)
         {
             case EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape or EditTool.Line or EditTool.Arrow or EditTool.Pen:
-                var stroke = new LookStroke(m.Color, Math.Clamp(m.Thickness, 1, 40), m.Tool.UsesFill(m.Shape) ? m.FillColor : null,
+                var stroke = new LookStroke(m.Color, Math.Clamp(m.Thickness, 1, LookStroke.MaximumWidth), m.Tool.UsesFill(m.Shape) ? m.FillColor : null,
                     m.Tool.UsesFill(m.Shape) && m.FillColor.A != 0, m.StrokeAlignment, m.LineJoin, m.StartCap, m.EndCap,
                     m.OutlineColor, Math.Min(m.OutlineWidth, 20))
                     { Gradient = m.Gradient, StrokeGradient = m.StrokeGradient, FillGradient = m.FillGradient };

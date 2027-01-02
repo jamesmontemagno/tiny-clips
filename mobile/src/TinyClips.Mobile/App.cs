@@ -28,10 +28,13 @@ internal sealed class App : Application
     protected override Window CreateWindow(IActivationState? activationState)
     {
         var home = new LibraryPage();
-        var window = new Window(new NavigationPage(home));
+        var navigation = new NavigationPage(home);
+        var window = new Window(navigation);
 #if IOS
         Ui.ProtectSwitcher(window);
 #elif ANDROID
+        navigation.SetAppThemeColor(NavigationPage.BarBackgroundColorProperty, Paper, Night);
+        navigation.SetAppThemeColor(NavigationPage.BarTextColorProperty, Ink, Chalk);
         // Modal editors inherit the activity's soft-input mode. Pan hides the canvas behind the keyboard.
         AndroidConfig.Application.SetWindowSoftInputModeAdjust(this, AndroidConfig.WindowSoftInputModeAdjust.Resize);
 #endif

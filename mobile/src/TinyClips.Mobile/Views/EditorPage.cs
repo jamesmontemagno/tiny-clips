@@ -49,7 +49,7 @@ internal sealed partial class EditorPage : ContentPage
 #if BROWSER
         more = Icon("More", () => Run(async () => await More(await Panel.Menu(this, L("Editor"), null, MoreActions))));
 #else
-        more = Panel.MenuButton(MoreActions, key => Run(() => More(key)));
+        more = Panel.MenuButton(() => draft == null ? ["SaveDraft", .. MoreActions] : MoreActions, key => Run(() => More(key)));
 #endif
         export = Icon("Export", () => Run(Export, "ExportFailed"), true);
         zoom = DockAction(L("Fit"), SwitchZoom);
@@ -129,7 +129,11 @@ internal sealed partial class EditorPage : ContentPage
         {
             if (!await FinishSave()) return;
         }
+#if BROWSER
         else if (session.Revision != delivered && !await DisplayAlertAsync(L("Quick"), L("LeaveQuick"), L("Discard"), L("Cancel"))) return;
+#else
+        else if ((session.CanUndo || session.CanRedo) && !await SaveQuickEdit(leaving: true)) return;
+#endif
         await Navigation.PopModalAsync();
         canvas.Release();
     }
@@ -472,6 +476,7 @@ internal sealed partial class EditorPage : ContentPage
                     Commit(PhotoScene.Open(Scene.Source), EditTool.Select);
                 break;
 #if !BROWSER
+            case "SaveDraft" when draft == null: await SaveQuickEdit(leaving: false); break;
             case "Scan": await Recognize(); break;
             case "Styles": await Styles(); break;
             case "Settings":

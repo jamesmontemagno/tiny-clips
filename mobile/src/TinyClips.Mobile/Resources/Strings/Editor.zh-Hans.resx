@@ -33,6 +33,7 @@
   <data name="ChooseImage" xml:space="preserve"><value>选取图像</value></data>
   <data name="ClippedCrop" xml:space="preserve"><value>裁剪区域已限制在新图像的边界内。</value></data>
   <data name="Close" xml:space="preserve"><value>关闭</value></data>
+  <data name="CloseWithoutDraft" xml:space="preserve"><value>关闭且不保存草稿</value></data>
   <data name="Color" xml:space="preserve"><value>颜色</value></data>
   <data name="Copied" xml:space="preserve"><value>已复制</value></data>
   <data name="Copy" xml:space="preserve"><value>复制</value></data>
@@ -53,7 +54,10 @@
   <data name="Dismiss" xml:space="preserve"><value>关闭</value></data>
   <data name="Dismissed" xml:space="preserve"><value>已忽略</value></data>
   <data name="Download" xml:space="preserve"><value>下载</value></data>
-  <data name="DraftHint" xml:space="preserve"><value>草稿会在本设备上保留原图，包括隐藏的细节。不想保存草稿时，请使用快速编辑。</value></data>
+  <data name="DraftCleanupFailed" xml:space="preserve"><value>无法删除草稿的临时文件。其中可能仍有裁掉或遮盖的内容。每次打开草稿列表时，Tiny Clips 都会再次尝试删除这些文件。</value></data>
+  <data name="DraftHint" xml:space="preserve"><value>草稿会在本设备上保留原图，包括隐藏的细节。快速编辑一开始不创建草稿。</value></data>
+  <data name="DraftSaved" xml:space="preserve"><value>草稿已保存</value></data>
+  <data name="DraftTooLarge" xml:space="preserve"><value>草稿过大，无法保存。编辑界面仍然打开。请移除不需要的图层后重试。</value></data>
   <data name="Drafts" xml:space="preserve"><value>草稿</value></data>
   <data name="Duplicate" xml:space="preserve"><value>复制标注</value></data>
   <data name="EditTool_Arrow" xml:space="preserve"><value>箭头</value></data>
@@ -130,9 +134,13 @@
   <data name="InboxFailed" xml:space="preserve"><value>无法打开收件箱。重试</value></data>
   <data name="InboxSaved" xml:space="preserve"><value>打开 Tiny Clips 即可继续编辑。已合并图层的副本保存在你的私密收件箱中。</value></data>
   <data name="ContinueInApp" xml:space="preserve"><value>在 Tiny Clips 中继续</value></data>
+  <data name="KeepEdits" xml:space="preserve"><value>保留编辑内容？</value></data>
   <data name="OpenWebsite" xml:space="preserve"><value>在浏览器中打开</value></data>
   <data name="PrivacyPolicy" xml:space="preserve"><value>隐私政策</value></data>
+  <data name="QuickSaveFailed" xml:space="preserve"><value>无法保存草稿。编辑界面仍然打开。请释放存储空间后重试。</value></data>
   <data name="ResetTools" xml:space="preserve"><value>恢复默认快捷方式</value></data>
+  <data name="SaveDraft" xml:space="preserve"><value>保存草稿</value></data>
+  <data name="SaveDraftConsent" xml:space="preserve"><value>草稿会在本设备上保存可编辑的图层和完整图片，包括裁掉或遮盖的内容。之后的编辑会自动保存。</value></data>
   <data name="SaveSettingFailed" xml:space="preserve"><value>无法保存此设置。请在重新打开 Tiny Clips 时检查。</value></data>
   <data name="Settings" xml:space="preserve"><value>设置</value></data>
   <data name="SharedWaiting" xml:space="preserve"><value>共享的图像已存入图库。请先完成当前编辑。</value></data>
@@ -239,7 +247,7 @@
   <data name="Previous" xml:space="preserve"><value>上一个</value></data>
   <data name="Quality" xml:space="preserve"><value>质量</value></data>
   <data name="Quick" xml:space="preserve"><value>快速编辑</value></data>
-  <data name="QuickHint" xml:space="preserve"><value>编辑时不保存草稿。请导出副本以保留修改。</value></data>
+  <data name="QuickHint" xml:space="preserve"><value>开始编辑时不创建草稿。在“更多”中选择“保存草稿”可保留图层，也可以导出副本。</value></data>
   <data name="Range" xml:space="preserve"><value>请输入 {0} 到 {1} 之间的数字。</value></data>
   <data name="ReceiveFailed" xml:space="preserve"><value>无法接收此图像。请打开待处理图像或尝试较小的文件。</value></data>
   <data name="Recognize" xml:space="preserve"><value>识别文本</value></data>
@@ -344,7 +352,6 @@
   <data name="WebFont" xml:space="preserve"><value>网页字体不支持某些字符。请在移动应用中编辑此文本。</value></data>
   <data name="WebHint" xml:space="preserve"><value>不会上传任何内容。你可以在此保存草稿以便继续编辑，也可以下载完成的图片。</value></data>
   <data name="WebDrafts" xml:space="preserve"><value>此浏览器中的草稿</value></data>
-  <data name="WebSaveDraft" xml:space="preserve"><value>保存草稿</value></data>
   <data name="WebSaveConsent" xml:space="preserve"><value>草稿会保留完整图片，包括裁掉或遮盖的内容。任何使用此浏览器个人资料的人都可以重新打开草稿。之后的编辑会自动保存在这里。清除网站数据会删除草稿。分享时请下载已合并图层的图片。</value></data>
   <data name="WebOptionalName" xml:space="preserve"><value>草稿名称（可选）</value></data>
   <data name="WebChecking" xml:space="preserve"><value>正在检查…</value></data>

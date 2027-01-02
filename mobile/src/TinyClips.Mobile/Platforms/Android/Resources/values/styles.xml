@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <style name="Maui.Material3.Theme.Base" parent="Theme.Material3.DayNight">
+    <item name="materialAlertDialogTheme">@style/TinyClipsAlertDialog</item>
+  </style>
+  <style name="TinyClipsAlertDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+    <!-- A system dim layer forces white status icons but can leave three-button navigation dark. -->
+    <item name="android:backgroundDimEnabled">false</item>
+    <item name="android:windowElevation">24dp</item>
+  </style>
+</resources>
