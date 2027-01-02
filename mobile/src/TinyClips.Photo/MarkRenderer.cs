@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace TinyClips.Photo;
 
 internal static class MarkRenderer
@@ -86,9 +88,15 @@ internal static class MarkRenderer
 
     internal static bool HasStroke(EditTool tool) => tool == EditTool.Pen || tool.UsesAlignment();
 
-    internal static RectD? StrokeBounds(AnnotationSnapshot m)
+    // Layout and selection share the bounds of unchanged snapshots, never the native paths.
+    private sealed record StrokeExtent(RectD Bounds);
+    private static readonly ConditionalWeakTable<AnnotationSnapshot, StrokeExtent> StrokeExtents = new();
+
+    internal static RectD? StrokeBounds(AnnotationSnapshot m) =>
+        HasStroke(m.Tool) ? StrokeExtents.GetValue(m, MeasureStroke).Bounds : null;
+
+    private static StrokeExtent MeasureStroke(AnnotationSnapshot m)
     {
-        if (!HasStroke(m.Tool)) return null;
         using var path = StrokePath(m);
         var bounds = path.TightBounds;
         var outset = AnnotationOverflowMath.StrokeOutset(m);
@@ -102,7 +110,7 @@ internal static class MarkRenderer
             var center = m.Bounds.Center.Skia();
             bounds = SKMatrix.CreateRotationDegrees((float)m.Rotation, center.X, center.Y).MapRect(bounds);
         }
-        return new(bounds.Left, bounds.Top, bounds.Width, bounds.Height);
+        return new(new RectD(bounds.Left, bounds.Top, bounds.Width, bounds.Height));
     }
 
     // While drawing, grab only the rendered path (including a hollow shape's interior) and a small halo.

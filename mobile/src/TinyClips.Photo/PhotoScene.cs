@@ -31,10 +31,9 @@ public sealed record PhotoScene(PhotoAsset Source, ImmutableArray<Layer> Layers,
 
     public Layer? FindBody(EditTool tool, Layer? selected, PointD point)
     {
-        var v = Visible;
-        var candidates = Layers.Where(l => Expands || ScreenshotCropFrame.IsVisible(
-            ScreenshotCropFrame.Translate(l.Mark, -v.X, -v.Y), v.Width, v.Height)).ToArray();
-        var index = Array.IndexOf(candidates, selected);
+        var image = Image;
+        var candidates = Expands ? Layers : [.. Layers.Where(l => ScreenshotCropFrame.IsVisible(PhotoTools.VisualBounds(l.Mark), image))];
+        var index = selected is null ? -1 : candidates.IndexOf(selected);
         if (index >= 0 && selected?.Mark.Tool == tool && MarkRenderer.HasStroke(tool))
             return MarkRenderer.HitsStroke(selected.Mark, point) ? selected : null;
 

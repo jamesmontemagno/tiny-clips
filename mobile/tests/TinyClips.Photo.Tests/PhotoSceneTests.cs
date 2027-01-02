@@ -212,17 +212,37 @@ public class PhotoSceneTests
         Assert.Equal(0, png.GetPixel(75, png.Height - 1).Alpha);
     }
 
+    private static Layer PressurePen(PhotoScene scene)
+    {
+        var pen = PhotoTools.Template(scene, EditTool.Pen) with { Color = Color.Black, Thickness = 256 };
+        var samples = Enumerable.Range(0, 301).Select(i => PhotoTools.Vector(new(300 + i * 10, 32))).ToArray();
+        return Layer.Create(PhotoTools.Place(scene, pen, new(300, 32), new(3300, 32), samples));
+    }
+
     [Fact]
     public void ExpandedFrameIncludesPressureBeyondTheNominalPenWidth()
     {
         var scene = PhotoScene.Open(Source(SKColors.White, 3600, 64));
-        var pen = PhotoTools.Template(scene, EditTool.Pen) with { Color = Color.Black, Thickness = 256 };
-        var samples = Enumerable.Range(0, 301).Select(i => PhotoTools.Vector(new(300 + i * 10, 32))).ToArray();
-        scene = scene.Put(Layer.Create(PhotoTools.Place(scene, pen, new(300, 32), new(3300, 32), samples)));
+        scene = scene.Put(PressurePen(scene));
         using var output = SKBitmap.Decode(PhotoRenderer.Encode(scene, new(), Token));
         Assert.Equal(SKColors.Black, output.GetPixel(1800, output.Height / 2 + 130));
         Assert.Equal(0, output.GetPixel(1800, 0).Alpha);
         Assert.Equal(0, output.GetPixel(1800, output.Height - 1).Alpha);
+    }
+
+    [Fact]
+    public void CroppedPressureInkCanBeSelectedUntilTheStrokeIsTooThinToReachTheCrop()
+    {
+        var scene = PhotoScene.Open(Source(SKColors.White, 3600, 300));
+        var layer = PressurePen(scene);
+        scene = scene.Put(layer) with { Crop = new(1600, 161, 400, 100) };
+        using var png = SKBitmap.Decode(PhotoRenderer.Encode(scene, new(), Token));
+        Assert.Equal(SKColors.Black, png.GetPixel(200, 1));
+        var point = new PointD(1800, 162);
+        Assert.Same(layer, scene.FindBody(EditTool.Select, null, point));
+        Assert.Same(layer, scene.FindBody(EditTool.Pen, layer, point));
+        var thin = layer with { Mark = layer.Mark with { Thickness = 160 } };
+        Assert.Null(scene.Put(thin).FindBody(EditTool.Select, null, point));
     }
 
     [Fact]

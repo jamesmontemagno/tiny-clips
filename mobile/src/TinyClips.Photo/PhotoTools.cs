@@ -51,6 +51,9 @@ public static class PhotoTools
         return mutable;
     }
 
+    public static RectD VisualBounds(AnnotationSnapshot mark) =>
+        MarkRenderer.StrokeBounds(mark) ?? ScreenshotCropFrame.VisualBounds(mark);
+
     public static Vector2 Vector(PointD p) => new((float)p.X, (float)p.Y);
     public static PointD Point(Vector2 p) => new(p.X, p.Y);
     public static RectD Box(PointD a, PointD b) => new(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Abs(b.X - a.X), Math.Abs(b.Y - a.Y));

@@ -97,7 +97,7 @@ internal sealed class PhotoCanvas : SKCanvasView
     public void RevealSelection()
     {
         if (IsFit || Selected == null) return;
-        var bounds = ScreenshotCropFrame.VisualBounds(Selected.Mark);
+        var bounds = PhotoTools.VisualBounds(Selected.Mark);
         var target = CenteredPan(bounds.Center);
         if (Math.Abs(pan.X - target.X) >= (AvailableWidth + bounds.Width * ViewScale) / 2) pan.X = target.X;
         if (Math.Abs(pan.Y - target.Y) >= (AvailableHeight + bounds.Height * ViewScale) / 2) pan.Y = target.Y;
@@ -218,7 +218,7 @@ internal sealed class PhotoCanvas : SKCanvasView
 
     private SKPoint MoveHandle(AnnotationSnapshot mark)
     {
-        var b = ToView(ScreenshotCropFrame.VisualBounds(mark));
+        var b = ToView(PhotoTools.VisualBounds(mark));
         var right = Math.Max(MoveRadius, (float)Width - MoveRadius);
         var bottom = Math.Max(MoveRadius, (float)Height - MoveRadius);
         var (x, y) = b.Bottom + MoveRadius <= bottom ? (b.MidX, b.Bottom + MoveRadius)
