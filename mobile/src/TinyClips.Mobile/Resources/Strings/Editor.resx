@@ -7,6 +7,7 @@
   <data name="Adjust" xml:space="preserve"><value>Adjust</value></data>
   <data name="Alignment" xml:space="preserve"><value>Stroke position</value></data>
   <data name="Angle" xml:space="preserve"><value>Angle</value></data>
+  <data name="AppVersion" xml:space="preserve"><value>Version {0} ({1})</value></data>
   <data name="Apply" xml:space="preserve"><value>Apply</value></data>
   <data name="ApplyMasks" xml:space="preserve"><value>Apply approved redactions</value></data>
   <data name="Approve" xml:space="preserve"><value>Approve</value></data>
@@ -31,12 +32,16 @@
   <data name="CheckedImage" xml:space="preserve"><value>I reviewed the image</value></data>
   <data name="ChooseImage" xml:space="preserve"><value>Choose image</value></data>
   <data name="ClippedCrop" xml:space="preserve"><value>The crop is clipped to the new image bounds.</value></data>
+  <data name="Close" xml:space="preserve"><value>Close</value></data>
   <data name="Color" xml:space="preserve"><value>Color</value></data>
   <data name="Copied" xml:space="preserve"><value>Copied</value></data>
   <data name="Copy" xml:space="preserve"><value>Copy</value></data>
   <data name="CopyImage" xml:space="preserve"><value>Copy image (PNG)</value></data>
   <data name="CopyText" xml:space="preserve"><value>Copy text</value></data>
   <data name="Corners" xml:space="preserve"><value>Corner radius</value></data>
+  <data name="CrashDetails" xml:space="preserve"><value>Sentry receives error types, stack traces and app and OS versions for .NET crashes. Reports exclude images, edits, recognized text, error messages, file paths and user or device IDs. Sentry sees your connection IP but doesn’t store it in reports.</value></data>
+  <data name="CrashReports" xml:space="preserve"><value>Send crash reports</value></data>
+  <data name="CrashesUnavailable" xml:space="preserve"><value>This build doesn’t send crash reports.</value></data>
   <data name="Custom" xml:space="preserve"><value>Custom</value></data>
   <data name="CustomColor" xml:space="preserve"><value>Custom color</value></data>
   <data name="Default" xml:space="preserve"><value>Default</value></data>
@@ -89,6 +94,11 @@
   <data name="ExportVerticalAlignment_Bottom" xml:space="preserve"><value>Bottom</value></data>
   <data name="ExportVerticalAlignment_Center" xml:space="preserve"><value>Center</value></data>
   <data name="ExportVerticalAlignment_Top" xml:space="preserve"><value>Top</value></data>
+  <data name="FeaturedHidden" xml:space="preserve"><value>Only in Tools</value></data>
+  <data name="FeaturedHint" xml:space="preserve"><value>Tap a name to put it first. Use the arrows to reorder. Select, Crop and Tools stay pinned. Every annotation is available in Tools.</value></data>
+  <data name="FeaturedLater" xml:space="preserve"><value>When there’s more room</value></data>
+  <data name="FeaturedNow" xml:space="preserve"><value>On the toolbar</value></data>
+  <data name="FeaturedTools" xml:space="preserve"><value>Toolbar shortcuts</value></data>
   <data name="Files" xml:space="preserve"><value>Files</value></data>
   <data name="Fill" xml:space="preserve"><value>Fill</value></data>
   <data name="FillGradient" xml:space="preserve"><value>Fill gradient</value></data>
@@ -120,6 +130,11 @@
   <data name="InboxFailed" xml:space="preserve"><value>Can’t open the inbox. Retry</value></data>
   <data name="InboxSaved" xml:space="preserve"><value>Open Tiny Clips to keep editing. A flattened copy is waiting in your private inbox.</value></data>
   <data name="ContinueInApp" xml:space="preserve"><value>Continue in Tiny Clips</value></data>
+  <data name="OpenWebsite" xml:space="preserve"><value>Opens in your browser</value></data>
+  <data name="PrivacyPolicy" xml:space="preserve"><value>Privacy Policy</value></data>
+  <data name="ResetTools" xml:space="preserve"><value>Restore default shortcuts</value></data>
+  <data name="SaveSettingFailed" xml:space="preserve"><value>Couldn’t save this setting. Check it when you reopen Tiny Clips.</value></data>
+  <data name="Settings" xml:space="preserve"><value>Settings</value></data>
   <data name="SharedWaiting" xml:space="preserve"><value>The shared image is waiting in your library. Finish this edit first.</value></data>
   <data name="ShareReduced" xml:space="preserve"><value>Reduced to {0}</value><comment>{0} is the image size in pixels, e.g. 2309 × 1732 px.</comment></data>
   <data name="IncludeBackground" xml:space="preserve"><value>Include background</value></data>
@@ -302,6 +317,7 @@
   <data name="Styles" xml:space="preserve"><value>Styles</value></data>
   <data name="System" xml:space="preserve"><value>System</value></data>
   <data name="TailWidth" xml:space="preserve"><value>Tail width</value></data>
+  <data name="TermsOfUse" xml:space="preserve"><value>Terms of Use</value></data>
   <data name="TextBoxPreset_Custom" xml:space="preserve"><value>Custom</value></data>
   <data name="TextBoxPreset_Dark" xml:space="preserve"><value>Dark</value></data>
   <data name="TextBoxPreset_Light" xml:space="preserve"><value>Light</value></data>
@@ -311,6 +327,9 @@
   <data name="TextTooLarge" xml:space="preserve"><value>Callout text does not fit. Widen the body or reduce text, font size, or padding.</value></data>
   <data name="Tip" xml:space="preserve"><value>Tip</value></data>
   <data name="TooLarge" xml:space="preserve"><value>Use a smaller image, remove layers or reduce the export scale. Images are limited to 128 MiB and 32 MP in total.</value></data>
+  <data name="ToolAction" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="ToolFirst" xml:space="preserve"><value>Put {0} first</value></data>
+  <data name="ToolRank" xml:space="preserve"><value>{0}: position {1}</value></data>
   <data name="Tools" xml:space="preserve"><value>Tools</value></data>
   <data name="Unapprove" xml:space="preserve"><value>Unapprove</value></data>
   <data name="Unavailable" xml:space="preserve"><value>Unavailable on this device. Choose another option.</value></data>

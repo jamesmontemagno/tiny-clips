@@ -15,6 +15,9 @@ internal sealed class LibraryPage : ContentPage
     public LibraryPage()
     {
         Title = "Tiny Clips";
+        var settings = new ToolbarItem { Text = L("Settings"), IconImageSource = SettingsSheet.Gear, AutomationId = "Settings" };
+        settings.Clicked += (_, _) => Run(() => SettingsSheet.Show(this), "ActionFailed");
+        ToolbarItems.Add(settings);
         SafeAreaEdges = SafeAreaEdges.All;
         Surface(this);
         incoming = ActionButton(L("Incoming"), () => Run(OpenIncoming, "ImportFailed"), true);

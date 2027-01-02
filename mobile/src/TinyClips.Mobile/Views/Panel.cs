@@ -60,13 +60,13 @@ internal sealed partial class Panel : Grid
     public void End(bool accepted) => completion.TrySetResult(accepted);
     public void AllowApply(bool enabled) { if (apply is not null) apply.IsEnabled = enabled; }
 
-    public Panel(Page owner, string heading, bool confirm = false)
+    public Panel(Page owner, string heading, bool confirm = false, string? dismiss = null)
     {
         Owner = owner;
         RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star)];
         var header = new Grid { ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)],
             Padding = new Thickness(10, 12, 10, 8), ColumnSpacing = 8 };
-        header.Add(Icon("Cancel", () => End(false)));
+        header.Add(Icon("Cancel", () => End(false), label: dismiss));
         title = Caption(heading, 20, heading: true);
         header.Add(title, 1, 0);
         if (confirm)

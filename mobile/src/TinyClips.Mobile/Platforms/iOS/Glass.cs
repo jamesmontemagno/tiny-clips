@@ -8,7 +8,7 @@ internal static partial class Ui
     public static void SetSymbol(Button button, string symbol, bool prominent)
     {
         if (button.Handler?.PlatformView is not UIButton native) return;
-        var image = UIImage.GetSystemImage(symbol, UIImageSymbolConfiguration.Create(19, UIImageSymbolWeight.Semibold));
+        var image = UIImage.GetSystemImage(symbol, UIImageSymbolConfiguration.Create((float)button.FontSize, UIImageSymbolWeight.Semibold));
         if (prominent && OperatingSystem.IsIOSVersionAtLeast(26))
         {
             var config = UIButtonConfiguration.ProminentGlassButtonConfiguration;

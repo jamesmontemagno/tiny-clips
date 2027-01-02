@@ -61,6 +61,13 @@ Search for text in an image and review suggested redactions. Use solid masks for
 
 Keep an editable draft or choose Quick Edit to skip saving one. Drafts retain the original, including hidden details. Export a flattened PNG, JPEG or WebP without the original metadata. Your source image stays untouched.
 
+## Privacy before distribution
+
+Publish and check the [privacy policy](https://tinyclips.app/privacy.html) and [terms](https://tinyclips.app/terms.html) linked from mobile Settings. The [signed builds](../README.md#store-builds-and-beta-delivery) send managed crash reports by default. Editing works offline, but do **not** describe these builds as collecting no data. Verify the Sentry scrubbers, the immediate **Send crash reports** opt-out and the final package before answering either store's questions.
+
+- **Apple App Privacy:** The reporting-enabled main app declares **Diagnostics → Crash Data** for **App Functionality**, not linked to the user or used for tracking. The Share Extension collects none. App Privacy answers cover the **whole app record**: keep the [macOS disclosures](../../docs/app-store-connect-metadata.md#privacy--app-privacy-nutrition-labels), including Performance Data and Other Diagnostic Data, when adding iOS.
+- **Google Play Data safety:** Account for **App info and performance → Crash logs** sent to Sentry over HTTPS to diagnose crashes. Users can turn collection off. Check the current [service provider and sharing definitions](https://support.google.com/googleplay/android-developer/answer/10787469) against the shipping build and provider terms. Editing and text recognition are local; image sharing is user-initiated.
+
 ## Refreshing the kit
 
 The artwork shows the running Release app, not a mock interface. The medium and large iPhone posters scale the same iPhone 17 capture proportionally. For iPhone Duo, capture the same edit on the outer display, then unfold the simulator to capture the inner display with its tool rail and inspector. The iPad Pro and both Android tablets use their own landscape layouts. The travel examples are fictional; the lighthouse is generated artwork. The headline typeface is [Bricolage Grotesque](https://fonts.google.com/specimen/Bricolage+Grotesque).

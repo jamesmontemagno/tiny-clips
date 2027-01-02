@@ -8,6 +8,8 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" Version="4.0.0" />
+    <PackageReference Include="Sentry" Version="7.1.1" ExcludeAssets="build;buildTransitive" />
+    <Compile Include="../../src/TinyClips.Mobile/ManagedCrash.cs" LinkBase="Shared" />
     <ProjectReference Include="../../src/TinyClips.Photo/TinyClips.Photo.csproj" />
     <Using Include="Xunit" />
     <Using Include="TinyClips.Core.Editing" />
@@ -16,6 +18,7 @@
     <Using Include="TinyClips.Core.Editing.SizeD" Alias="Size" />
     <Using Include="TinyClips.Core.Editing.InkColor" Alias="Color" />
     <Compile Include="../../src/TinyClips.Mobile/Inbox.cs" LinkBase="Shared" />
+    <Compile Include="../../src/TinyClips.Mobile/Views/ToolbarTools.cs" LinkBase="Shared" />
     <Compile Include="../../../windows/tests/TinyClips.Core.Tests/ScreenshotFixtureTests.cs" LinkBase="Shared" />
     <Compile Include="../../../windows/tests/TinyClips.Core.Tests/SensitiveTextDetectorTests.cs" LinkBase="Shared" />
     <Compile Include="../../../windows/tests/TinyClips.Core.Tests/AnnotationEditHistoryTests.cs" LinkBase="Shared" />
