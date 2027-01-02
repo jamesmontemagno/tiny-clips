@@ -46,9 +46,8 @@ internal sealed partial class WebApp : Application
         BrowserDraft.Watch(async (id, previewOnly) =>
         {
             welcome.InvalidatePreview(id);
-            if (previewOnly) return;
             if (home.Navigation.ModalStack.FirstOrDefault() is EditorPage editor) await editor.CheckDraft(id);
-            else welcome.Refresh(home);
+            else if (!previewOnly) welcome.Refresh(home);
         });
         OnPaste(image => Start(true, image));
         var root = new NavigationPage(home);

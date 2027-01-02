@@ -1,14 +1,28 @@
 const database = 'tiny-clips-drafts';
 const stores = ['drafts', 'images', 'previews'];
 const markers = `${database}:`;
-const pending = serial => `pending:${serial}`;
-const published = (id, serial) => localStorage.getItem(markers + id) === `preview:${serial}`;
+const versionKey = (id, version) => `${markers}${id}:${version}`;
+const permit = key => `${key}:permit`;
+
+// Each save has a fresh key. Publishing can never restore a permit revoked by another window.
+function published({ id, version }) {
+    const key = versionKey(id, version);
+    return localStorage.getItem(key) === 'preview' && localStorage.getItem(permit(key)) !== null;
+}
+
+function revoke(key) {
+    localStorage.removeItem(permit(key));
+    localStorage.removeItem(key);
+}
 
 export function watch(refresh) {
-    // The version marker doubles as a notification to other windows, even without BroadcastChannel.
     window.addEventListener('storage', ({ key, newValue }) => {
         if (key === null) refresh(null, false);
-        else if (key.startsWith(markers)) refresh(key.slice(markers.length), newValue?.startsWith('pending:') === true);
+        else if (key.startsWith(markers)) {
+            const [id] = key.slice(markers.length).split(':');
+            if (key.endsWith(':permit')) refresh(id, true);
+            else if (newValue !== null) refresh(id, false);
+        }
     });
     document.addEventListener('visibilitychange', () => {
         if (!document.hidden) refresh(null, false);
@@ -65,12 +79,12 @@ export async function list() {
         const rows = await read(drafts.getAll());
         if (!hasMarkers) return rows;
         await Promise.all(rows.map(async row => {
-            if (published(row.id, row.serial)) row.preview = await read(previews.get(row.id));
+            if (published(row)) row.preview = await read(previews.get(row.id));
         }));
         return rows;
     });
     for (const row of entries) {
-        if (row.preview && !published(row.id, row.serial)) delete row.preview;
+        if (row.preview && !published(row)) delete row.preview;
     }
     return entries;
 }
@@ -78,18 +92,17 @@ export async function list() {
 export const newImages = () => Object.create(null);
 const imageRange = id => IDBKeyRange.bound([id], [id, []]);
 
-async function matches(drafts, id, serial) {
-    const previous = await read(drafts.get(id));
+function matches(previous, serial) {
     return previous ? previous.serial === serial : serial === 0;
 }
 
 export function isCurrent(id, serial) {
-    return transaction('readonly', drafts => matches(drafts, id, serial));
+    return transaction('readonly', async drafts => matches(await read(drafts.get(id)), serial));
 }
 
 export function load(id, serial, keys) {
     return transaction('readonly', async (drafts, images) => {
-        if (!await matches(drafts, id, serial)) return null;
+        if (!matches(await read(drafts.get(id)), serial)) return null;
         const data = newImages();
         await Promise.all(keys.map(async key => { data[key] = await read(images.get([id, key])); }));
         return data;
@@ -99,36 +112,26 @@ export function load(id, serial, keys) {
 // Check inside the same write transaction, including when another tab has deleted the draft.
 function change(id, serial, apply) {
     return transaction('readwrite', async (drafts, images, previews) => {
-        if (!await matches(drafts, id, serial)) return false;
-        await apply(drafts, images, previews);
+        const previous = await read(drafts.get(id));
+        if (!matches(previous, serial)) return false;
+        await apply(drafts, images, previews, previous);
         return true;
     });
 }
 
-function setMarker(id, value) {
-    const key = markers + id;
-    try {
-        localStorage.setItem(key, value);
-    } catch (error) {
-        // Even at quota we can revoke the previous marker and notify readers.
-        localStorage.removeItem(key);
-        throw error;
-    }
-}
-
-export function hidePreview(id, serial) {
-    if (published(id, serial) || localStorage.getItem(markers + id) === pending(serial)) {
-        setMarker(id, pending(serial + 1));
-    }
+export function hidePreview(id, serial, version) {
+    revoke(versionKey(id, version));
     return change(id, serial, (_, __, previews) => previews.delete(id));
 }
 
-export function save(id, serial, manifest, keys, added, preview, canPreview) {
-    let created = false;
-    return change(id, serial, async (drafts, images, previews) => {
-        // Reserve the marker before storing media so denied site storage aborts this write too.
-        setMarker(id, pending(serial + 1));
-        created = serial === 0;
+export function save(id, serial, version, manifest, keys, added, preview, canPreview) {
+    const candidate = versionKey(id, version);
+    let reserved = false;
+    return change(id, serial, async (drafts, images, previews, previous) => {
+        if (previous) revoke(versionKey(id, previous.version));
+        // Only this transaction issues the permit. Readers notified now serialize behind the write.
+        localStorage.setItem(permit(candidate), '');
+        reserved = true;
         const missing = new Set(keys);
         for (const key of await read(images.getAllKeys(imageRange(id)))) {
             if (!missing.delete(key[1])) images.delete(key);
@@ -137,7 +140,7 @@ export function save(id, serial, manifest, keys, added, preview, canPreview) {
             if (!added[key]) throw new Error('Missing draft image');
             images.add(added[key], [id, key]);
         }
-        drafts.put({ id, serial: serial + 1, manifest }, id);
+        drafts.put({ id, serial: serial + 1, version, manifest }, id);
         if (preview && canPreview()) {
             await read(previews.put(preview, id));
             // A newer crop or mask may have arrived during the write. Retract the stale
@@ -146,39 +149,39 @@ export function save(id, serial, manifest, keys, added, preview, canPreview) {
         }
         previews.delete(id);
     }).catch(error => {
-        if (created) localStorage.removeItem(markers + id);
+        if (reserved) revoke(candidate);
         throw error;
     });
 }
 
-// A later edit may have already revoked this version in another window.
-export function publish(id, serial, preview) {
-    if (localStorage.getItem(markers + id) === pending(serial)) {
-        setMarker(id, `${preview ? 'preview' : 'hidden'}:${serial}`);
-    }
+export function publish(id, version, preview) {
+    const key = versionKey(id, version);
+    if (!preview) localStorage.removeItem(permit(key));
+    localStorage.setItem(key, preview ? 'preview' : 'hidden');
+    // Cleanup only. Even if revocation raced this write, the receipt alone cannot reveal pixels.
+    if (localStorage.getItem(permit(key)) === null) localStorage.removeItem(key);
 }
 
-export async function rename(id, serial, manifest) {
-    let preview;
-    const changed = await change(id, serial, drafts => {
-        preview = published(id, serial);
-        setMarker(id, pending(serial + 1));
-        drafts.put({ id, serial: serial + 1, manifest }, id);
+// Metadata changes notify other windows without ever granting a preview permit.
+function notify(id) {
+    const key = markers + id;
+    localStorage.setItem(key, 'changed');
+    localStorage.removeItem(key);
+}
+
+export function rename(id, serial, manifest) {
+    return change(id, serial, (drafts, _, __, previous) => {
+        drafts.put({ ...previous, serial: serial + 1, manifest }, id);
+        notify(id);
     });
-    if (changed) publish(id, serial + 1, preview);
-    return changed;
 }
 
-export async function remove(id, serial) {
-    const changed = await change(id, serial, (drafts, images, previews) => {
+export function remove(id, serial) {
+    return change(id, serial, (drafts, images, previews, previous) => {
+        revoke(versionKey(id, previous.version));
         drafts.delete(id);
         previews.delete(id);
         images.delete(imageRange(id));
+        notify(id);
     });
-    if (changed) {
-        // Removing a missing key emits no event, e.g. if only local storage was cleared.
-        if (localStorage.getItem(markers + id) === null) setMarker(id, pending(serial));
-        localStorage.removeItem(markers + id);
-    }
-    return changed;
 }
