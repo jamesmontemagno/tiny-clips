@@ -347,6 +347,7 @@
   <data name="WebSaveDraft" xml:space="preserve"><value>Salvar rascunho</value></data>
   <data name="WebSaveConsent" xml:space="preserve"><value>O rascunho mantém a imagem inteira, inclusive os detalhes que você recorta ou oculta. Qualquer pessoa que use este perfil do navegador pode reabri-lo. As próximas edições serão salvas aqui automaticamente. Limpar os dados do site apaga os rascunhos. Para compartilhar, baixe a imagem sem camadas.</value></data>
   <data name="WebOptionalName" xml:space="preserve"><value>Nome do rascunho (opcional)</value></data>
+  <data name="WebChecking" xml:space="preserve"><value>Verificando…</value></data>
   <data name="WebSaving" xml:space="preserve"><value>Salvando…</value></data>
   <data name="WebStorageFailed" xml:space="preserve"><value>Não foi possível acessar os rascunhos. Permita que o site armazene dados ou libere espaço e tente novamente. Você ainda pode baixar a imagem.</value></data>
   <data name="WebDraftChanged" xml:space="preserve"><value>Este rascunho foi alterado ou excluído. Confira a galeria e tente novamente.</value></data>

@@ -347,6 +347,7 @@
   <data name="WebSaveDraft" xml:space="preserve"><value>Enregistrer le brouillon</value></data>
   <data name="WebSaveConsent" xml:space="preserve"><value>Le brouillon conserve l’image entière, même les détails recadrés ou masqués. Toute personne utilisant ce profil de navigateur peut le rouvrir. Les prochaines modifications seront enregistrées ici automatiquement. Effacer les données du site supprime les brouillons. Pour partager l’image, téléchargez une copie sans calques.</value></data>
   <data name="WebOptionalName" xml:space="preserve"><value>Nom du brouillon (facultatif)</value></data>
+  <data name="WebChecking" xml:space="preserve"><value>Vérification…</value></data>
   <data name="WebSaving" xml:space="preserve"><value>Enregistrement…</value></data>
   <data name="WebStorageFailed" xml:space="preserve"><value>Impossible d’accéder aux brouillons. Autorisez le site à stocker des données ou libérez de l’espace, puis réessayez. Vous pouvez toujours télécharger l’image.</value></data>
   <data name="WebDraftChanged" xml:space="preserve"><value>Ce brouillon a été modifié ou supprimé. Vérifiez la galerie et réessayez.</value></data>

@@ -347,6 +347,7 @@
   <data name="WebSaveDraft" xml:space="preserve"><value>保存草稿</value></data>
   <data name="WebSaveConsent" xml:space="preserve"><value>草稿会保留完整图片，包括裁掉或遮盖的内容。任何使用此浏览器个人资料的人都可以重新打开草稿。之后的编辑会自动保存在这里。清除网站数据会删除草稿。分享时请下载已合并图层的图片。</value></data>
   <data name="WebOptionalName" xml:space="preserve"><value>草稿名称（可选）</value></data>
+  <data name="WebChecking" xml:space="preserve"><value>正在检查…</value></data>
   <data name="WebSaving" xml:space="preserve"><value>正在保存…</value></data>
   <data name="WebStorageFailed" xml:space="preserve"><value>无法访问草稿。请允许网站存储数据或腾出空间后重试。你仍然可以下载图片。</value></data>
   <data name="WebDraftChanged" xml:space="preserve"><value>此草稿已更改或删除。请查看图库后重试。</value></data>

@@ -82,7 +82,7 @@
             mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M4 3h12l5 5v13H3V3h1zm3 0v6h8V3M7 21v-7h10v7'/%3E%3C/svg%3E");
         }
         button[data-state="Saved"]::before { content: '\e668' / ''; }
-        button[data-state="WebSaving"]::before { content: '\e5d3' / ''; }
+        button[data-state="WebSaving"]::before, button[data-state="WebChecking"]::before { content: '\e5d3' / ''; }
         button[data-state="RetryDraft"]::before { content: '\f053' / ''; }
         button[data-state][aria-disabled="true"] { cursor: default; color: var(--muted) !important; }
         button[data-state="RetryDraft"] { color: light-dark(#b52a29, #ffaba2) !important; }

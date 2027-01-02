@@ -347,6 +347,7 @@
   <data name="WebSaveDraft" xml:space="preserve"><value>下書きを保存</value></data>
   <data name="WebSaveConsent" xml:space="preserve"><value>下書きには、切り取った部分や塗りつぶした部分も含めて画像全体が残ります。同じブラウザプロファイルを使う人は誰でも開けます。以後の編集はここに自動保存されます。サイトデータを消去すると下書きも削除されます。共有するときはレイヤーを統合した画像をダウンロードしてください。</value></data>
   <data name="WebOptionalName" xml:space="preserve"><value>下書きの名前（任意）</value></data>
+  <data name="WebChecking" xml:space="preserve"><value>確認中…</value></data>
   <data name="WebSaving" xml:space="preserve"><value>保存中…</value></data>
   <data name="WebStorageFailed" xml:space="preserve"><value>下書きにアクセスできません。サイトによるデータの保存を許可するか、空き容量を増やしてから再試行してください。画像はダウンロードできます。</value></data>
   <data name="WebDraftChanged" xml:space="preserve"><value>この下書きは変更または削除されました。ギャラリーを確認して再試行してください。</value></data>

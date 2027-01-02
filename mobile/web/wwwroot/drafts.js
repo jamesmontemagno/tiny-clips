@@ -20,8 +20,9 @@ export function watch(refresh) {
         if (key === null) refresh(null, false);
         else if (key.startsWith(markers)) {
             const [id] = key.slice(markers.length).split(':');
-            if (key.endsWith(':permit')) refresh(id, true);
-            else if (newValue !== null) refresh(id, false);
+            // A new permit signals a write even if the writer can't publish a receipt after commit.
+            if (newValue !== null) refresh(id, false);
+            else if (key.endsWith(':permit')) refresh(id, true);
         }
     });
     document.addEventListener('visibilitychange', () => {

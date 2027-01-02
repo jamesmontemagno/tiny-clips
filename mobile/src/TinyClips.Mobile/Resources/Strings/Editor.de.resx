@@ -347,6 +347,7 @@
   <data name="WebSaveDraft" xml:space="preserve"><value>Entwurf speichern</value></data>
   <data name="WebSaveConsent" xml:space="preserve"><value>Der Entwurf enthält das ganze Bild, auch abgeschnittene oder geschwärzte Details. Alle, die dieses Browserprofil nutzen, können ihn öffnen. Weitere Änderungen werden hier automatisch gespeichert. Wenn du die Websitedaten löschst, gehen die Entwürfe verloren. Lade zum Teilen ein Bild ohne Ebenen herunter.</value></data>
   <data name="WebOptionalName" xml:space="preserve"><value>Name des Entwurfs (optional)</value></data>
+  <data name="WebChecking" xml:space="preserve"><value>Wird geprüft…</value></data>
   <data name="WebSaving" xml:space="preserve"><value>Speichern…</value></data>
   <data name="WebStorageFailed" xml:space="preserve"><value>Kein Zugriff auf Entwürfe. Erlaube das Speichern von Websitedaten oder gib Speicherplatz frei und versuche es erneut. Du kannst weiterhin ein Bild herunterladen.</value></data>
   <data name="WebDraftChanged" xml:space="preserve"><value>Der Entwurf wurde geändert oder gelöscht. Prüfe die Galerie und versuche es erneut.</value></data>

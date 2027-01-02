@@ -347,6 +347,7 @@
   <data name="WebSaveDraft" xml:space="preserve"><value>Save draft</value></data>
   <data name="WebSaveConsent" xml:space="preserve"><value>This draft keeps the full image, even details you crop or redact. Anyone using this browser profile can reopen it. Future edits save here automatically. Clearing site data erases drafts. Download a flattened image to share.</value></data>
   <data name="WebOptionalName" xml:space="preserve"><value>Draft name (optional)</value></data>
+  <data name="WebChecking" xml:space="preserve"><value>Checking…</value></data>
   <data name="WebSaving" xml:space="preserve"><value>Saving…</value></data>
   <data name="WebStorageFailed" xml:space="preserve"><value>Can’t access drafts. Allow site storage or free up space, then retry. You can still download an image.</value></data>
   <data name="WebDraftChanged" xml:space="preserve"><value>This draft changed or was deleted. Check the gallery and try again.</value></data>

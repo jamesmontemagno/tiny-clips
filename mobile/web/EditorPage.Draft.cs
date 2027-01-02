@@ -7,9 +7,12 @@ internal sealed partial class EditorPage
     private readonly Button saveDraft;
     private BrowserDraft? draft;
     private Task saving = Task.CompletedTask;
+    private Task checking = Task.CompletedTask;
+    private int pendingChecks;
     private enum DraftState { Current, Unverified, Conflict }
     private DraftState draftState;
-    private bool Saved => draft?.File?.Revision == session.Revision && draftState == DraftState.Current;
+    private bool MatchesLastSave => draft?.File?.Revision == session.Revision && draftState == DraftState.Current;
+    private bool Saved => pendingChecks == 0 && MatchesLastSave;
 
     internal EditorPage(PhotoSession session, BrowserDraft? draft) : this(session)
     {
@@ -22,7 +25,10 @@ internal sealed partial class EditorPage
     private Button DraftButton(Grid header)
     {
         var slot = new Grid { AutomationId = "DraftStatus", MaximumWidthRequest = 196 };
-        var button = ActionButton(L("WebSaveDraft"), () => { if (!Saved && saving.IsCompleted) Run(RequestSave); });
+        var button = ActionButton(L("WebSaveDraft"), () =>
+        {
+            if (pendingChecks == 0 && !Saved && saving.IsCompleted) Run(RequestSave);
+        });
         button.AutomationId = "SaveDraft";
         button.FontSize = 14;
         button.Padding = new Thickness(6, 0);
@@ -41,7 +47,8 @@ internal sealed partial class EditorPage
 
     internal void ShowDraftStatus(bool pending = false)
     {
-        var key = draft == null ? "WebSaveDraft" : pending ? "WebSaving" : Saved ? "Saved" : "RetryDraft";
+        var key = draft == null ? "WebSaveDraft" : pending ? "WebSaving" :
+            pendingChecks != 0 ? "WebChecking" : Saved ? "Saved" : "RetryDraft";
         var description = L(key);
         saveDraft.Text = key == "RetryDraft" ? L("Retry") : description;
         SemanticProperties.SetDescription(saveDraft, description);
@@ -49,27 +56,46 @@ internal sealed partial class EditorPage
         DraftStatus(key, draft == null ? session.Revision != delivered : !Saved);
     }
 
-    internal async Task CheckDraft(string? id = null)
+    internal Task CheckDraft(string? id = null)
     {
-        if (draft == null || id != null && id != draft.Id) return;
-        await saving;
-        if (draft.File is not { } expected || draftState == DraftState.Conflict) return;
-        DraftState state;
-        try { state = await draft.IsCurrent() ? DraftState.Current : DraftState.Conflict; }
-        catch (Exception error) when (IsUserError(error))
+        if (draft == null || id != null && id != draft.Id || draftState == DraftState.Conflict) return Task.CompletedTask;
+        if (++pendingChecks == 1) checking = VerifyDraft();
+        return checking;
+    }
+
+    private async Task VerifyDraft()
+    {
+        try
         {
-            System.Diagnostics.Trace.TraceWarning("Browser draft check failed: {0}", error.GetType().Name);
-            state = DraftState.Unverified;
+            while (true)
+            {
+                await saving;
+                if (draft?.File is not { } expected || draftState == DraftState.Conflict || !Navigation.ModalStack.Contains(this)) return;
+                var latest = pendingChecks;
+                // The read can wait on a write in another window. Warn before yielding, not after.
+                ShowDraftStatus();
+                DraftState state;
+                try { state = await draft.IsCurrent() ? DraftState.Current : DraftState.Conflict; }
+                catch (Exception error) when (IsUserError(error))
+                {
+                    System.Diagnostics.Trace.TraceWarning("Browser draft check failed: {0}", error.GetType().Name);
+                    state = DraftState.Unverified;
+                }
+                if (latest != pendingChecks || !saving.IsCompleted || !ReferenceEquals(expected, draft.File)) continue;
+                if (draftState != DraftState.Conflict) draftState = state;
+                return;
+            }
         }
-        // A later save always checks the serial itself. Don't apply an older read to it or a closed editor.
-        if (state == draftState || draftState == DraftState.Conflict || !saving.IsCompleted ||
-            !ReferenceEquals(expected, draft.File) || !Navigation.ModalStack.Contains(this)) return;
-        draftState = state;
-        ShowDraftStatus();
+        finally
+        {
+            pendingChecks = 0;
+            if (Navigation.ModalStack.Contains(this)) ShowDraftStatus();
+        }
     }
 
     private async Task RequestSave()
     {
+        await checking;
         if (Saved || !saving.IsCompleted) return;
         do
         {
@@ -89,6 +115,7 @@ internal sealed partial class EditorPage
             }
             saving = SavePending();
             await saving;
+            await checking;
         } while (draftState == DraftState.Conflict);
         if (!Saved) await DisplayAlertAsync(L("WebDrafts"), L("WebStorageFailed"), L("Ok"));
     }
@@ -104,7 +131,7 @@ internal sealed partial class EditorPage
     private async Task SavePending()
     {
         ShowDraftStatus(pending: true);
-        while (!Saved)
+        while (!MatchesLastSave)
         {
             var revision = session.Revision;
             try

@@ -347,6 +347,7 @@
   <data name="WebSaveDraft" xml:space="preserve"><value>Salva bozza</value></data>
   <data name="WebSaveConsent" xml:space="preserve"><value>La bozza conserva l’immagine intera, anche i dettagli ritagliati o oscurati. Chiunque usi questo profilo del browser può riaprirla. Le modifiche successive si salvano qui automaticamente. Cancellando i dati del sito elimini le bozze. Per condividere l’immagine, scaricane una copia senza livelli.</value></data>
   <data name="WebOptionalName" xml:space="preserve"><value>Nome della bozza (facoltativo)</value></data>
+  <data name="WebChecking" xml:space="preserve"><value>Verifica…</value></data>
   <data name="WebSaving" xml:space="preserve"><value>Salvataggio…</value></data>
   <data name="WebStorageFailed" xml:space="preserve"><value>Impossibile accedere alle bozze. Consenti al sito di archiviare dati o libera spazio e riprova. Puoi comunque scaricare l’immagine.</value></data>
   <data name="WebDraftChanged" xml:space="preserve"><value>Questa bozza è stata modificata o eliminata. Controlla la galleria e riprova.</value></data>

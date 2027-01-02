@@ -62,7 +62,7 @@ setModuleImports('navigation', {
         const button = document.querySelector('[data-automation-id="SaveDraft"]');
         button.parentElement.setAttribute('aria-live', 'polite');
         button.dataset.state = key;
-        button.ariaDisabled = String(key === 'Saved' || key === 'WebSaving');
+        button.ariaDisabled = String(key === 'Saved' || key === 'WebSaving' || key === 'WebChecking');
         if (dirty) window.addEventListener('beforeunload', warnBeforeLeaving);
         else window.removeEventListener('beforeunload', warnBeforeLeaving);
     },
