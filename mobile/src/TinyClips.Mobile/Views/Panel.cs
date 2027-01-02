@@ -250,7 +250,7 @@ internal sealed partial class Panel : Grid
             current = Math.Clamp(Math.Round(n / step) * step, min, max);
             readout.Text = Display(current);
             SemanticProperties.SetDescription(readout, L(key) + ", " + readout.Text);
-            if (fineStart && bar != null) SemanticProperties.SetDescription(bar, L(key) + ", " + readout.Text);
+            if (fineStart && bar != null) SetSliderValueText(bar, readout.Text);
             change(current);
         }
         readout.Padding = new Thickness(4, 0);
@@ -266,10 +266,11 @@ internal sealed partial class Panel : Grid
         bar.SetAppThemeColor(Slider.MaximumTrackColorProperty, Blue.WithAlpha(.16f), Sky.WithAlpha(.26f));
 #endif
         bar.ValueChanged += (_, e) => Update(fineStart ? e.NewValue * e.NewValue : e.NewValue);
-        SemanticProperties.SetDescription(bar, fineStart ? L(key) + ", " + readout.Text : L(key));
+        SemanticProperties.SetDescription(bar, L(key));
         row.RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto)];
         if (fineStart)
         {
+            bar.HandlerChanged += (_, _) => SetSliderValueText(bar, readout.Text);
             row.Add(bar, 0, 1);
             Grid.SetColumnSpan(bar, 2);
             return;
@@ -286,6 +287,22 @@ internal sealed partial class Panel : Grid
             Grid.SetColumnSpan(bar, stack ? 3 : 1);
             Grid.SetRow(bar, stack ? 1 : 0);
         };
+    }
+
+    private static void SetSliderValueText(Slider bar, string text)
+    {
+#if IOS
+        if (bar.Handler?.PlatformView is UIKit.UISlider slider) slider.AccessibilityValue = text;
+#elif ANDROID
+        if (bar.Handler?.PlatformView is Android.Views.View slider)
+        {
+            // Material's virtual thumb reads the view itself, not MAUI's accessibility label on the host node.
+            slider.ContentDescription ??= SemanticProperties.GetDescription(bar);
+            AndroidX.Core.View.ViewCompat.SetStateDescription(slider, text);
+        }
+#elif BROWSER
+        if (bar.Handler?.PlatformView is WebElement slider) slider.SetAttribute("aria-valuetext", text);
+#endif
     }
 
     public void Swatch(string key, InkColor color, Action<InkColor> change, bool opaque = false, bool inks = false)
