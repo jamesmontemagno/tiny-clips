@@ -353,6 +353,7 @@
   <data name="WebDraftChanged" xml:space="preserve"><value>此草稿已更改或删除。请查看图库后重试。</value></data>
   <data name="WebSaveConflict" xml:space="preserve"><value>此草稿已在另一个标签页中更改或已被删除。要把你的编辑结果另存为此浏览器中的新草稿吗？新草稿会保留隐藏的内容，并自动保存后续编辑。</value></data>
   <data name="WebNoPreview" xml:space="preserve"><value>无法预览</value></data>
+  <data name="WebPreviewAtRisk" xml:space="preserve"><value>已保存的预览可能仍会显示你刚刚隐藏的内容。请允许网站存储数据后重试，或在存储功能恢复后删除草稿。</value></data>
   <data name="WebOpenDraft" xml:space="preserve"><value>打开草稿：{0}</value></data>
   <data name="WebUntitled" xml:space="preserve"><value>未命名</value></data>
   <data name="WebNewTab" xml:space="preserve"><value>在新标签页中打开</value></data>

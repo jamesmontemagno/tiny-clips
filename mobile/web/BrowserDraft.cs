@@ -18,6 +18,7 @@ internal sealed partial class BrowserDraft(string id, int serial, DraftFile? fil
     [JSImport("newImages", "drafts")] private static partial JSObject NewImages();
     [JSImport("load", "drafts")] private static partial Task<JSObject?> Load(string id, int serial, string[] keys);
     [JSImport("requestPreview", "drafts")] private static partial void RequestPreview(string id, string? version);
+    [JSImport("retractPreview", "drafts")] private static partial Task RetractPreview(string id);
     [JSImport("hidePreview", "drafts")] private static partial Task<bool> HidePreview(string id, int serial);
     [JSImport("save", "drafts")] private static partial Task<bool> Save(string id, int serial, string version, byte[] manifest,
         string[] keys, JSObject added, byte[]? preview, [JSMarshalAs<JSType.Function<JSType.Boolean>>] Func<bool> canPreview);
@@ -69,6 +70,7 @@ internal sealed partial class BrowserDraft(string id, int serial, DraftFile? fil
     }
 
     public Task<bool> IsCurrent() => IsCurrent(id, serial);
+    public Task RetractPreview() => RetractPreview(id);
 
     public bool TryRequestPreview(bool writing)
     {

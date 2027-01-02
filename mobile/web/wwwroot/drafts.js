@@ -3,44 +3,63 @@ const stores = ['drafts', 'images', 'previews'];
 const markers = `${database}:`;
 const versionKey = (id, version) => `${markers}${id}:${version}`;
 const editKey = id => `${markers}${id}:edit`;
-const requested = (id, version) => version && localStorage.getItem(editKey(id)) === version;
+const blocked = new Set();
+const requested = (id, version) => version && !blocked.has(id) && localStorage.getItem(editKey(id)) === version;
+let channel;
 
 // One revocable token per draft, not per serial. Only a user edit or explicit save can
 // replace it, synchronously, even while an older write in another window is pending.
 export function requestPreview(id, version) {
     const key = editKey(id);
-    if (!version) localStorage.removeItem(key);
-    else {
-        try { localStorage.setItem(key, version); }
-        catch (error) {
-            localStorage.removeItem(key);
-            throw error;
-        }
+    if (version) localStorage.setItem(key, version);
+    else localStorage.removeItem(key);
+    blocked.delete(id);
+}
+
+function revoke(id) {
+    blocked.add(id);
+    try { requestPreview(id, null); return true; }
+    catch (error) {
+        if (!(error instanceof DOMException)) throw error;
+        console.warn('Cannot clear the browser draft preview marker.');
+        return false;
     }
+}
+
+export async function retractPreview(id) {
+    if (revoke(id)) return; // Removing a key still works at quota.
+    channel?.postMessage({ id, hide: true });
+    // Access can be denied after publication. Retract even a competing version's pixels
+    // without touching its document, so restoring marker access cannot reveal them again.
+    await transaction('readwrite', async (_, __, previews) => { previews.delete(id); });
 }
 
 function published({ id, version }) {
     return localStorage.getItem(versionKey(id, version)) === 'preview' && requested(id, version);
 }
 
-let metadata;
-
 export function watch(refresh) {
     if (typeof BroadcastChannel === 'function') {
-        try { metadata = new BroadcastChannel(database); }
+        try { channel = new BroadcastChannel(database); }
         catch (error) {
             if (error.name !== 'SecurityError') throw error;
             console.warn('Browser draft channel unavailable.');
         }
     }
-    if (metadata) metadata.onmessage = ({ data }) => refresh(data, false);
-    else window.addEventListener('focus', () => refresh(null, false));
+    if (channel) {
+        channel.onmessage = ({ data: { id, hide = false } }) => {
+            if (hide) revoke(id);
+            refresh(id, hide);
+        };
+    } else window.addEventListener('focus', () => refresh(null, false));
     window.addEventListener('storage', ({ key, newValue }) => {
         if (key === null) refresh(null, false);
         else if (key.startsWith(markers)) {
             const [id] = key.slice(markers.length).split(':');
-            if (key === editKey(id)) refresh(id, true);
-            else if (newValue !== null) refresh(id, false);
+            if (key === editKey(id)) {
+                blocked.delete(id);
+                refresh(id, true);
+            } else if (newValue !== null) refresh(id, false);
         }
     });
     document.addEventListener('visibilitychange', () => {
@@ -184,7 +203,7 @@ export function publish(id, version, preview) {
 
 // A notification must not grant preview permission or stop deletion at quota.
 function notify(id) {
-    if (metadata) return metadata.postMessage(id);
+    if (channel) return channel.postMessage({ id });
     const key = markers + id;
     try {
         localStorage.setItem(key, 'changed');

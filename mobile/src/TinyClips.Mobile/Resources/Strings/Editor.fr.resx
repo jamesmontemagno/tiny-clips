@@ -353,6 +353,7 @@
   <data name="WebDraftChanged" xml:space="preserve"><value>Ce brouillon a été modifié ou supprimé. Vérifiez la galerie et réessayez.</value></data>
   <data name="WebSaveConflict" xml:space="preserve"><value>Ce brouillon a été modifié dans un autre onglet ou supprimé. Enregistrer vos modifications dans un nouveau brouillon dans ce navigateur ? Il conservera les détails masqués et enregistrera automatiquement les prochaines modifications.</value></data>
   <data name="WebNoPreview" xml:space="preserve"><value>Aperçu indisponible</value></data>
+  <data name="WebPreviewAtRisk" xml:space="preserve"><value>L’aperçu enregistré peut encore montrer des détails que vous venez de masquer. Autorisez le site à stocker des données et réessayez, ou supprimez le brouillon une fois le stockage disponible.</value></data>
   <data name="WebOpenDraft" xml:space="preserve"><value>Ouvrir le brouillon : {0}</value></data>
   <data name="WebUntitled" xml:space="preserve"><value>Sans titre</value></data>
   <data name="WebNewTab" xml:space="preserve"><value>S’ouvre dans un nouvel onglet</value></data>

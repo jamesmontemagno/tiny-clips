@@ -7,6 +7,8 @@ internal sealed partial class EditorPage
     private readonly Button saveDraft;
     private BrowserDraft? draft;
     private Task saving = Task.CompletedTask;
+    private Task<bool> writeReady = Task.FromResult(false);
+    private bool previewAtRisk;
     private Task checking = Task.CompletedTask;
     private int pendingChecks;
     private enum DraftState { Current, Unverified, Conflict }
@@ -117,7 +119,7 @@ internal sealed partial class EditorPage
             await saving;
             await checking;
         } while (draftState == DraftState.Conflict);
-        if (!Saved) await DisplayAlertAsync(L("WebDrafts"), L("WebStorageFailed"), L("Ok"));
+        if (!Saved && !previewAtRisk) await DisplayAlertAsync(L("WebDrafts"), L("WebStorageFailed"), L("Ok"));
     }
 
     partial void Changed()
@@ -126,14 +128,25 @@ internal sealed partial class EditorPage
         else QueueSave();
     }
 
+    private async Task<bool> PreparePreview(bool writing)
+    {
+        previewAtRisk = false;
+        if (draft!.TryRequestPreview(writing)) return writing;
+        if (draft.File == null && saving.IsCompleted) return false;
+        try { await draft.RetractPreview(); }
+        catch (JSException error)
+        {
+            previewAtRisk = true;
+            await Report(this, error, "WebPreviewAtRisk");
+        }
+        return false;
+    }
+
     private void QueueSave()
     {
         // Even a conflicted window can add a mask. Revoke all earlier candidates before any await.
-        bool writing = draftState != DraftState.Conflict;
-        bool ready = draft!.TryRequestPreview(writing);
-        if (!saving.IsCompleted) return;
-        if (ready && writing) saving = SavePending();
-        else ShowDraftStatus();
+        writeReady = PreparePreview(writing: draftState != DraftState.Conflict);
+        if (saving.IsCompleted) saving = SavePending();
     }
 
     private async Task SavePending()
@@ -142,25 +155,31 @@ internal sealed partial class EditorPage
         while (!MatchesLastSave)
         {
             var revision = session.Revision;
+            if (!await writeReady)
+            {
+                if (revision != session.Revision) continue;
+                break;
+            }
             try
             {
-                if (await draft!.Save(session, canvas.DraftPreview) is not { } version)
+                if (await draft!.Save(session, canvas.DraftPreview) is { } version)
                 {
-                    draftState = DraftState.Conflict;
-                    break;
+                    draftState = DraftState.Current;
+                    // No yield between the final revision check and publication.
+                    try { draft.Publish(version, session.Revision); }
+                    catch (JSException error) { await Report(this, error, "WebNoPreview"); }
+                    continue;
                 }
-                draftState = DraftState.Current;
-                // No yield between the final revision check and making the preview visible to other windows.
-                try { draft.Publish(version, session.Revision); }
-                catch (JSException error) { await Report(this, error, "WebNoPreview"); }
+                draftState = DraftState.Conflict;
             }
             catch (Exception error) when (IsUserError(error))
             {
                 System.Diagnostics.Trace.TraceWarning("Browser draft save failed: {0}", error.GetType().Name);
-                if (revision == session.Revision) break;
+                if (revision != session.Revision) continue;
             }
+            await PreparePreview(writing: false);
+            if (draftState == DraftState.Conflict || revision == session.Revision) break;
         }
-        if (!MatchesLastSave) draft!.TryRequestPreview(writing: false);
         ShowDraftStatus();
     }
 

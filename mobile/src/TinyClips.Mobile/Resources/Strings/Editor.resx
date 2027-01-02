@@ -353,6 +353,7 @@
   <data name="WebDraftChanged" xml:space="preserve"><value>This draft changed or was deleted. Check the gallery and try again.</value></data>
   <data name="WebSaveConflict" xml:space="preserve"><value>This draft changed in another tab or was deleted. Save your edits as a new draft in this browser? It will keep hidden details and save future edits automatically.</value></data>
   <data name="WebNoPreview" xml:space="preserve"><value>Preview unavailable</value></data>
+  <data name="WebPreviewAtRisk" xml:space="preserve"><value>The saved preview may still show details you just hid. Allow site storage and retry, or delete the draft when storage is available.</value></data>
   <data name="WebOpenDraft" xml:space="preserve"><value>Open draft: {0}</value><comment>{0} is the draft name, date and optional review status.</comment></data>
   <data name="WebUntitled" xml:space="preserve"><value>Untitled</value></data>
   <data name="WebNewTab" xml:space="preserve"><value>Opens in a new tab</value></data>
