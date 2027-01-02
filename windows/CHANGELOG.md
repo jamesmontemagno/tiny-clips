@@ -5,6 +5,8 @@ own `CHANGELOG.md` at the repository root.
 
 ## [Unreleased]
 
+## [v3.1.0-windows] - 2027-01-01
+
 ### Internal
 - The screenshot editor shares its geometry, history, color palettes and sensitive-text rules with the mobile photo editor. Windows keeps its Win2D renderer, existing presets, editing behavior and Agent APIs.
 
