@@ -167,6 +167,25 @@ public class PhotoSceneTests
     }
 
     [Fact]
+    public void SelectHitsARotatedMiterAboveAnotherLayerWhenOnlyTheTipIsVisible()
+    {
+        var scene = PhotoScene.Open(Source(SKColors.White, 1200, 1000)) with { Crop = new(980, 350, 200, 400) };
+        var below = Layer.Create(PhotoTools.Template(scene, EditTool.Shape) with { Bounds = scene.Image, FillColor = Color.White });
+        var triangle = Layer.Create(PhotoTools.Template(scene, EditTool.Shape, ShapeKind.Triangle) with
+        {
+            Bounds = new(400, 350, 200, 400), Rotation = 90, Color = Color.Black,
+            Thickness = 256, LineJoin = StrokeJoin.Miter, StrokeAlignment = StrokeAlignment.Center,
+        });
+        scene = scene.Put(below).Put(triangle);
+        using var png = SKBitmap.Decode(PhotoRenderer.Encode(scene, new(), Token));
+        Assert.Equal(SKColors.Black, png.GetPixel(100, 200));
+        Assert.Equal(SKColors.White, png.GetPixel(100, 300));
+        Assert.Same(triangle, scene.FindBody(EditTool.Shape, triangle, new(1080, 550)));
+        Assert.Same(triangle, scene.FindBody(EditTool.Select, null, new(1080, 550)));
+        Assert.Same(below, scene.FindBody(EditTool.Select, null, new(1080, 650)));
+    }
+
+    [Fact]
     public void DrawingInTheGapOfAnOpenCheckmarkDoesNotGrabIt()
     {
         var scene = PhotoScene.Open(Source(SKColors.White, 800, 800));

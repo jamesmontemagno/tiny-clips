@@ -8,8 +8,8 @@ namespace TinyClips.Core.Editing;
 /// <summary>Body hit testing in image pixels. The canvas tests its visible handles in DIPs first.</summary>
 public static class ScreenshotAnnotationHitTest
 {
-    public static T? FindBody<T>(EditTool tool, IReadOnlyList<T> annotations, T? selected, Point pixel)
-        where T : ScreenshotAnnotation
+    public static T? FindBody<T>(EditTool tool, IReadOnlyList<T> annotations, T? selected, Point pixel,
+        Func<int, bool>? hitsInk = null) where T : ScreenshotAnnotation
     {
         if (tool is EditTool.Crop or EditTool.Background) return null;
         if (tool is not (EditTool.Select or EditTool.Text or EditTool.Magnify or EditTool.Spotlight or EditTool.Image))
@@ -33,7 +33,8 @@ public static class ScreenshotAnnotationHitTest
             if (tool == EditTool.Magnify && annotation.Tool != EditTool.Magnify) continue;
             if (tool == EditTool.Spotlight && annotation.Tool != EditTool.Spotlight) continue;
             if (tool == EditTool.Image && annotation.Tool != EditTool.Image) continue;
-            if (!Contains(annotation, pixel, useLineOutline: false)) continue;
+            // Ink beyond the touch bounds (e.g. a miter tip) competes in the same layer order.
+            if (!Contains(annotation, pixel, useLineOutline: false) && hitsInk?.Invoke(i) != true) continue;
             // Spotlights are drawn below everything, lenses below all other annotations.
             if (annotation.Tool == EditTool.Spotlight)
             {

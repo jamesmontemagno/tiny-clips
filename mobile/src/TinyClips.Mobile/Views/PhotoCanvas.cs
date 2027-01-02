@@ -374,9 +374,8 @@ internal sealed class PhotoCanvas : SKCanvasView
         {
             if (Adjusting && Selected is { } layer)
             {
-                var body = PhotoTools.Mutable(layer.Mark);
                 if (SKPoint.Distance(p, MoveHandle(layer.Mark)) <= MoveRadius ||
-                    ScreenshotAnnotationHitTest.FindBody(EditTool.Select, [body], body, point) != null)
+                    PhotoScene.FindBody(EditTool.Select, [layer], layer, point) != null)
                 {
                     drag = new(point, Grip.Move, layer);
                     return;
