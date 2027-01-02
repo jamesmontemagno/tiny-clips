@@ -54,13 +54,22 @@ public class PhotoSceneTests
         renderer.Draw(canvas.Canvas, scene with { Layers = scene.Layers.RemoveAt(3) }, scene.Layout(), 1, token: Token);
         var overlay = PhotoTools.Template(scene, EditTool.Image) with { Bounds = new(100, 91, 30, 19) };
         scene = scene.Put(Layer.Create(overlay, Source(SKColors.Yellow)));
-        Assert.Equal(PhotoRenderer.Thumbnail(scene, 96, Token), renderer.RenderThumbnail(scene, 96, Token));
         renderer.Draw(canvas.Canvas, scene, scene.Layout(), 1, token: Token);
         using var result = canvas.Snapshot();
         using var bitmap = SKBitmap.FromImage(result);
         Assert.Equal(SKColors.Black, bitmap.GetPixel(99, 84));
         using var clean = SKBitmap.Decode(PhotoRenderer.Encode(scene, new(), Token));
         Assert.Equal(clean.Pixels, bitmap.Pixels);
+    }
+
+    [Fact]
+    public void AddingASolidMaskInvalidatesLensesInSameSizeDraftThumbnails()
+    {
+        var masked = Protected(SKColors.White);
+        var unmasked = masked with { Layers = masked.Layers.RemoveAt(3) };
+        using var renderer = new PhotoRenderer();
+        renderer.RenderThumbnail(unmasked, 96, Token);
+        Assert.Equal(PhotoRenderer.Thumbnail(masked, 96, Token), renderer.RenderThumbnail(masked, 96, Token));
     }
 
     [Fact]
