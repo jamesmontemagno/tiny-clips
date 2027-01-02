@@ -342,7 +342,18 @@
   <data name="WebDesktopDetail" xml:space="preserve"><value>Faça capturas de tela com um atalho de teclado. Grave a tela em vídeo ou GIF.</value></data>
   <data name="WebDesktopTitle" xml:space="preserve"><value>Tiny Clips para Mac e Windows</value></data>
   <data name="WebFont" xml:space="preserve"><value>Alguns caracteres não estão na fonte da web. Edite o texto no app para celular.</value></data>
-  <data name="WebHint" xml:space="preserve"><value>Nada é enviado. Baixe sua edição antes de fechar esta aba.</value></data>
+  <data name="WebHint" xml:space="preserve"><value>Nada é enviado. Salve um rascunho aqui para continuar editando ou baixe a imagem pronta.</value></data>
+  <data name="WebDrafts" xml:space="preserve"><value>Rascunhos neste navegador</value></data>
+  <data name="WebSaveDraft" xml:space="preserve"><value>Salvar rascunho</value></data>
+  <data name="WebSaveConsent" xml:space="preserve"><value>O rascunho mantém a imagem inteira, inclusive os detalhes que você recorta ou oculta. Qualquer pessoa que use este perfil do navegador pode reabri-lo. As próximas edições serão salvas aqui automaticamente. Limpar os dados do site apaga os rascunhos. Para compartilhar, baixe a imagem sem camadas.</value></data>
+  <data name="WebOptionalName" xml:space="preserve"><value>Nome do rascunho (opcional)</value></data>
+  <data name="WebSaving" xml:space="preserve"><value>Salvando…</value></data>
+  <data name="WebStorageFailed" xml:space="preserve"><value>Não foi possível acessar os rascunhos. Permita que o site armazene dados ou libere espaço e tente novamente. Você ainda pode baixar a imagem.</value></data>
+  <data name="WebDraftChanged" xml:space="preserve"><value>Este rascunho foi alterado ou excluído. Confira a galeria e tente novamente.</value></data>
+  <data name="WebSaveConflict" xml:space="preserve"><value>Este rascunho foi alterado em outra aba ou excluído. Salvar suas edições como um novo rascunho neste navegador? Ele manterá os detalhes ocultos e salvará as próximas edições automaticamente.</value></data>
+  <data name="WebNoPreview" xml:space="preserve"><value>Prévia indisponível</value></data>
+  <data name="WebOpenDraft" xml:space="preserve"><value>Abrir rascunho: {0}</value></data>
+  <data name="WebUntitled" xml:space="preserve"><value>Sem título</value></data>
   <data name="WebNewTab" xml:space="preserve"><value>Abre em uma nova aba</value></data>
   <data name="WebPasteBlocked" xml:space="preserve"><value>O navegador não consegue ler a área de transferência aqui. Cole com Ctrl+V ou ⌘V ou abra um arquivo de imagem.</value></data>
   <data name="WebPasteImage" xml:space="preserve"><value>Colar imagem</value></data>

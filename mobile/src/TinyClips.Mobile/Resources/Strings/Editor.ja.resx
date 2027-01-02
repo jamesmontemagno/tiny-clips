@@ -342,7 +342,18 @@
   <data name="WebDesktopDetail" xml:space="preserve"><value>キーボードショートカットでスクリーンショットを撮影できます。画面を録画して動画や GIF として保存することもできます。</value></data>
   <data name="WebDesktopTitle" xml:space="preserve"><value>Mac・Windows 版 Tiny Clips</value></data>
   <data name="WebFont" xml:space="preserve"><value>Web フォントにない文字があります。モバイルアプリで編集してください。</value></data>
-  <data name="WebHint" xml:space="preserve"><value>画像はアップロードされません。タブを閉じる前に編集結果をダウンロードしてください。</value></data>
+  <data name="WebHint" xml:space="preserve"><value>アップロードは行いません。後で編集を続けるにはここに下書きを保存し、完成した画像を残すにはダウンロードしてください。</value></data>
+  <data name="WebDrafts" xml:space="preserve"><value>このブラウザの下書き</value></data>
+  <data name="WebSaveDraft" xml:space="preserve"><value>下書きを保存</value></data>
+  <data name="WebSaveConsent" xml:space="preserve"><value>下書きには、切り取った部分や塗りつぶした部分も含めて画像全体が残ります。同じブラウザプロファイルを使う人は誰でも開けます。以後の編集はここに自動保存されます。サイトデータを消去すると下書きも削除されます。共有するときはレイヤーを統合した画像をダウンロードしてください。</value></data>
+  <data name="WebOptionalName" xml:space="preserve"><value>下書きの名前（任意）</value></data>
+  <data name="WebSaving" xml:space="preserve"><value>保存中…</value></data>
+  <data name="WebStorageFailed" xml:space="preserve"><value>下書きにアクセスできません。サイトによるデータの保存を許可するか、空き容量を増やしてから再試行してください。画像はダウンロードできます。</value></data>
+  <data name="WebDraftChanged" xml:space="preserve"><value>この下書きは変更または削除されました。ギャラリーを確認して再試行してください。</value></data>
+  <data name="WebSaveConflict" xml:space="preserve"><value>この下書きは別のタブで変更されたか、削除されました。編集内容をこのブラウザに新しい下書きとして保存しますか？ 隠した部分も残り、以後の編集は自動保存されます。</value></data>
+  <data name="WebNoPreview" xml:space="preserve"><value>プレビューなし</value></data>
+  <data name="WebOpenDraft" xml:space="preserve"><value>下書きを開く：{0}</value></data>
+  <data name="WebUntitled" xml:space="preserve"><value>名称未設定</value></data>
   <data name="WebNewTab" xml:space="preserve"><value>新しいタブで開きます</value></data>
   <data name="WebPasteBlocked" xml:space="preserve"><value>ここではブラウザーがクリップボードを読み取れません。Ctrl+V または ⌘V で貼り付けるか、画像ファイルを開いてください。</value></data>
   <data name="WebPasteImage" xml:space="preserve"><value>画像を貼り付け</value></data>

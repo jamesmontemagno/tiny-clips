@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+- **[Web editor drafts](mobile/README.md#browser-experiment):** Choose **Save draft** once to autosave edits to that image. Reopen, rename or delete it in **Drafts in this browser**. Drafts keep editable layers and the original pixels, even under redactions. Without a draft, edits stay in memory. Download a flattened copy to share. Nothing is uploaded.
+
 ## v3.1.0.0-mac - 2027-01-01
 
 ### Added

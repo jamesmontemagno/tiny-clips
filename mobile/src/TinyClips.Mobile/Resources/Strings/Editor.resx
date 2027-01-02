@@ -342,7 +342,18 @@
   <data name="WebDesktopDetail" xml:space="preserve"><value>Take screenshots with a keyboard shortcut. Record your screen as a video or GIF.</value></data>
   <data name="WebDesktopTitle" xml:space="preserve"><value>Tiny Clips for Mac and Windows</value></data>
   <data name="WebFont" xml:space="preserve"><value>Some characters aren’t in the web font. Edit this text in the mobile app instead.</value></data>
-  <data name="WebHint" xml:space="preserve"><value>Nothing is uploaded. Download your edit before closing this tab.</value></data>
+  <data name="WebHint" xml:space="preserve"><value>Nothing is uploaded. Save a draft here to keep editing, or download a finished image.</value></data>
+  <data name="WebDrafts" xml:space="preserve"><value>Drafts in this browser</value></data>
+  <data name="WebSaveDraft" xml:space="preserve"><value>Save draft</value></data>
+  <data name="WebSaveConsent" xml:space="preserve"><value>This draft keeps the full image, even details you crop or redact. Anyone using this browser profile can reopen it. Future edits save here automatically. Clearing site data erases drafts. Download a flattened image to share.</value></data>
+  <data name="WebOptionalName" xml:space="preserve"><value>Draft name (optional)</value></data>
+  <data name="WebSaving" xml:space="preserve"><value>Saving…</value></data>
+  <data name="WebStorageFailed" xml:space="preserve"><value>Can’t access drafts. Allow site storage or free up space, then retry. You can still download an image.</value></data>
+  <data name="WebDraftChanged" xml:space="preserve"><value>This draft changed or was deleted. Check the gallery and try again.</value></data>
+  <data name="WebSaveConflict" xml:space="preserve"><value>This draft changed in another tab or was deleted. Save your edits as a new draft in this browser? It will keep hidden details and save future edits automatically.</value></data>
+  <data name="WebNoPreview" xml:space="preserve"><value>Preview unavailable</value></data>
+  <data name="WebOpenDraft" xml:space="preserve"><value>Open draft: {0}</value><comment>{0} is the draft name, date and optional review status.</comment></data>
+  <data name="WebUntitled" xml:space="preserve"><value>Untitled</value></data>
   <data name="WebNewTab" xml:space="preserve"><value>Opens in a new tab</value></data>
   <data name="WebPasteBlocked" xml:space="preserve"><value>The browser can’t read the clipboard here. Paste with Ctrl+V or ⌘V, or open an image file.</value></data>
   <data name="WebPasteImage" xml:space="preserve"><value>Paste image</value></data>

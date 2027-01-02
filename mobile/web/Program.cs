@@ -32,21 +32,33 @@ internal sealed partial class WebApp : Application
         async void Start(bool paste, JSObject? image = null)
         {
             using var clipboardImage = image;
-            if (home.Navigation.ModalStack.Count > 0) return;
+            if (home.Navigation.ModalStack.Count > 0 || home.Content is Welcome { ManagingDraft: true }) return;
             await Guard(home, async () =>
             {
+                // Revision one can be saved explicitly even before the first mark.
                 if (await Media.Import(home, paste: paste, image: clipboardImage) is { } source)
-                    await home.Navigation.PushModalAsync(new EditorPage(new(PhotoScene.Open(source))));
+                    await home.Navigation.PushModalAsync(new EditorPage(new(PhotoScene.Open(source), revision: 1), null));
             }, "ImportFailed");
         }
-        home.Content = new Welcome(paste => Start(paste));
+        var welcome = new Welcome(paste => Start(paste));
+        home.Content = welcome;
+        home.Loaded += (_, _) => welcome.Refresh(home);
+        BrowserDraft.Watch(() => welcome.Refresh(home));
         OnPaste(image => Start(true, image));
         var root = new NavigationPage(home);
         var window = new Window(root);
         // Capture the trigger before the transition: a nested push can finish before its parent.
         window.ModalPushing += (_, _) => Cover(Element(window.Navigation.ModalStack.LastOrDefault() ?? root));
-        window.ModalPushed += (_, e) => Show(Element(e.Modal), e.Modal.Title);
-        window.ModalPopped += (_, _) => Restore();
+        window.ModalPushed += (_, e) =>
+        {
+            Show(Element(e.Modal), e.Modal.Title);
+            if (e.Modal is EditorPage editor) editor.ShowDraftStatus();
+        };
+        window.ModalPopped += (_, e) =>
+        {
+            Restore();
+            if (e.Modal is EditorPage) welcome.Refresh(home);
+        };
         return window;
     }
 
@@ -61,6 +73,7 @@ internal static partial class Media
     [JSImport("offerDesktop", "navigation")] private static partial void OfferDesktop(
         string heading, string detail, string action, string newTab, string dismiss);
     private static bool readingImage;
+    public static bool ReadingImage => readingImage;
     private static bool offeredDesktop;
 
     public static async Task<PhotoAsset?> Import(Page page, long budget = PhotoAsset.MaximumPixels,

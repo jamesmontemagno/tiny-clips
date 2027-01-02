@@ -1,6 +1,6 @@
 namespace TinyClips.Mobile;
 
-internal sealed class Welcome : ScrollView
+internal sealed partial class Welcome : ScrollView
 {
     public Welcome(Action<bool> start)
     {
@@ -23,20 +23,20 @@ internal sealed class Welcome : ScrollView
         content.Add(hint);
         var open = ActionButton(L("New"), () => start(false), true);
         open.MinimumHeightRequest = 54;
-        content.Add(open);
+        VerticalOptions = LayoutOptions.Center;
+        VerticalScrollBarVisibility = ScrollBarVisibility.Never;
 #if BROWSER
         var paste = ActionButton(L("WebPasteImage"), () => start(true));
         paste.AutomationId = "PasteImage";
         Surface(paste, true);
-        content.Add(paste);
+        AddGallery(content, art, heading, hint, open, paste);
 #else
+        content.Add(open);
         var quick = ActionButton(L("Quick"), () => start(true));
         SemanticProperties.SetHint(quick, L("QuickHint"));
         content.Add(quick);
-#endif
-        VerticalOptions = LayoutOptions.Center;
-        VerticalScrollBarVisibility = ScrollBarVisibility.Never;
         Content = content;
+#endif
     }
 
     private static readonly Lazy<byte[]> Example = new(() =>

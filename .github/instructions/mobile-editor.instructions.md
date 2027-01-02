@@ -20,7 +20,7 @@ Start with the [mobile guide](../../mobile/README.md). This is an offline photo 
 
 - In [PhotoRenderer](../../mobile/src/TinyClips.Photo/PhotoRenderer.cs), crop and apply solid masks **before** filtering, scaling or lens sampling. Invalidate cached source pixels and lenses immediately, then paint solid masks over final markup too. Blur and pixelation are not secure removal. OCR receives the visible source with **all** redactions solid.
 - Route commits and undo/redo through [PhotoSession](../../mobile/src/TinyClips.Photo/PhotoScene.cs). A replaced source needs fresh review after a privacy change or reopening. Follow [Export](../../mobile/src/TinyClips.Mobile/Views/EditorPage.Output.cs): check `ForOutput(revision)` before encoding and again before delivery. Export fresh pixels, never original metadata or editor chrome. Opening a share sheet is not proof of delivery.
-- Drafts contain unredacted originals. Preserve [atomic saves](../../mobile/src/TinyClips.Photo/DraftLibrary.cs), [retry on failure](../../mobile/src/TinyClips.Mobile/EditorPage.Draft.cs), backup exclusion and app-switcher privacy. No draft or thumbnail in Quick Edit, no thumbnail for a replacement draft, no persisted OCR or approval. Browser edits stay in memory. Never log user content or credentials.
+- Drafts contain unredacted originals. Preserve [atomic saves](../../mobile/src/TinyClips.Photo/DraftLibrary.cs), [retry on failure](../../mobile/src/TinyClips.Mobile/EditorPage.Draft.cs), backup exclusion and app-switcher privacy. No draft or thumbnail in Quick Edit, no thumbnail for a replacement draft, no persisted OCR or approval. Never log user content or credentials.
 
 ## Controls and gestures
 
@@ -32,6 +32,7 @@ Start with the [mobile guide](../../mobile/README.md). This is an offline photo 
 
 ## Shiny Web interop
 
+- Open and Paste stay memory-only until **Save draft** is confirmed for that image. [BrowserDraft](../../mobile/web/BrowserDraft.cs) reuses the native [manifest](../../mobile/src/TinyClips.Photo/DraftFile.cs) and protected thumbnail renderer. Clear stale previews before autosaving. [IndexedDB](../../mobile/web/wwwroot/drafts.js) checks for competing writes or deletion and commits the manifest, asset changes and preview together. Show **Saved** only after transaction completion. The website repo owns the browser tests, privacy policy and approved editor pin; update them together.
 - Register JS imports before `runMain()` in [main.js](../../mobile/web/wwwroot/main.js). Decorate initial controls **after** it resolves: a MAUI `Loaded` callback can precede creation of the DOM handler. Keep the localized startup error and reload action in the [entry page](../../mobile/web/wwwroot/index.html), independent of WASM.
 - Only a user-activated Paste button may read the clipboard. Shortcut/menu paste uses event files on Welcome, never during another edit or dialog. In [Media.Import](../../mobile/web/Program.cs) guard the read through decode, not the error dialog: its DOM can close before its MAUI task completes. Test an immediate retry. Requesting a browser download is not delivery; preserve the discard warning.
 

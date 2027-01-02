@@ -1,0 +1,118 @@
+const database = 'tiny-clips-drafts';
+const stores = ['drafts', 'images', 'previews'];
+let changes;
+
+export function watch(refresh) {
+    if ('BroadcastChannel' in globalThis) {
+        changes = new BroadcastChannel(database);
+        changes.onmessage = () => refresh();
+    }
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) refresh();
+    });
+}
+
+function connect() {
+    return new Promise((resolve, reject) => {
+        const request = indexedDB.open(database, 1);
+        request.onupgradeneeded = () => {
+            for (const name of stores) request.result.createObjectStore(name);
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+        request.onblocked = () => {
+            request.onsuccess = () => request.result.close();
+            reject(new Error('Draft storage blocked'));
+        };
+    });
+}
+
+function read(request) {
+    return new Promise((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+}
+
+// Await only IndexedDB requests inside the transaction. A successful put is not a commit.
+async function transaction(mode, action) {
+    const db = await connect();
+    try {
+        const tx = db.transaction(stores, mode);
+        const committed = new Promise((resolve, reject) => {
+            tx.oncomplete = resolve;
+            tx.onabort = () => reject(tx.error ?? new Error('Draft transaction aborted'));
+        });
+        const work = action(tx.objectStore('drafts'), tx.objectStore('images'), tx.objectStore('previews'))
+            .catch(error => {
+                if (!tx.error) tx.abort();
+                throw error;
+            });
+        const [result] = await Promise.all([work, committed]);
+        if (mode === 'readwrite' && result) changes?.postMessage(null);
+        return result;
+    } finally {
+        db.close();
+    }
+}
+
+export function list() {
+    return transaction('readonly', async (drafts, _, previews) => {
+        const entries = await read(drafts.getAll());
+        return Promise.all(entries.map(async entry => ({ ...entry, preview: await read(previews.get(entry.id)) })));
+    });
+}
+
+export const newImages = () => Object.create(null);
+const imageRange = id => IDBKeyRange.bound([id], [id, []]);
+
+export function load(id, serial, keys) {
+    return transaction('readonly', async (drafts, images) => {
+        if ((await read(drafts.get(id)))?.serial !== serial) return null;
+        const data = newImages();
+        await Promise.all(keys.map(async key => { data[key] = await read(images.get([id, key])); }));
+        return data;
+    });
+}
+
+// Check inside the same write transaction, including when another tab has deleted the draft.
+function change(id, serial, apply) {
+    return transaction('readwrite', async (drafts, images, previews) => {
+        const previous = await read(drafts.get(id));
+        if (previous ? previous.serial !== serial : serial !== 0) return false;
+        await apply(drafts, images, previews);
+        return true;
+    });
+}
+
+export function hidePreview(id, serial) {
+    return change(id, serial, (_, __, previews) => previews.delete(id));
+}
+
+export function save(id, serial, manifest, keys, added, preview) {
+    return change(id, serial, async (drafts, images, previews) => {
+        const missing = new Set(keys);
+        for (const key of await read(images.getAllKeys(imageRange(id)))) {
+            if (!missing.delete(key[1])) images.delete(key);
+        }
+        for (const key of missing) {
+            if (!added[key]) throw new Error('Missing draft image');
+            images.add(added[key], [id, key]);
+        }
+        drafts.put({ id, serial: serial + 1, manifest }, id);
+        if (preview) previews.put(preview, id);
+        else previews.delete(id);
+    });
+}
+
+export function rename(id, serial, manifest) {
+    return change(id, serial, drafts => drafts.put({ id, serial: serial + 1, manifest }, id));
+}
+
+export function remove(id, serial) {
+    return change(id, serial, (drafts, images, previews) => {
+        drafts.delete(id);
+        previews.delete(id);
+        images.delete(imageRange(id));
+    });
+}

@@ -57,8 +57,13 @@ internal sealed partial class EditorPage : ContentPage
         SemanticProperties.SetHint(zoom, L("ZoomHint"));
         var header = new Grid { Margin = new Thickness(12, 4), VerticalOptions = LayoutOptions.Start,
             ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto)], ColumnSpacing = 6 };
+#if BROWSER
+        header.Add(Group(Icon("Back", Back), undo, redo));
+        saveDraft = DraftButton(header);
+#else
         header.Add(Group(Icon("Back", Back)));
         header.Add(Group(undo, redo), 1, 0);
+#endif
         inspector = Icon("HideInspector", ToggleInspector);
         inspector.IsVisible = false;
         header.Add(Group(inspector, more), 3, 0);
@@ -120,14 +125,11 @@ internal sealed partial class EditorPage : ContentPage
 
     private async Task Leave()
     {
-#if !BROWSER
         if (draft != null)
         {
             if (!await FinishSave()) return;
         }
-        else
-#endif
-        if (session.Revision != delivered && !await DisplayAlertAsync(L("Quick"), L("LeaveQuick"), L("Discard"), L("Cancel"))) return;
+        else if (session.Revision != delivered && !await DisplayAlertAsync(L("Quick"), L("LeaveQuick"), L("Discard"), L("Cancel"))) return;
         await Navigation.PopModalAsync();
         canvas.Release();
     }
