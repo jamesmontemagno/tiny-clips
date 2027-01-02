@@ -28,6 +28,7 @@ public class MainActivity : MauiAppCompatActivity, IActivityResultCallback
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
+        SetBarContrast(Window, App.Current!.RequestedTheme != AppTheme.Dark);
         if (OperatingSystem.IsAndroidVersionAtLeast(33)) SetRecentsScreenshotEnabled(false);
         else Window!.AddFlags(Android.Views.WindowManagerFlags.Secure);
         launcher = RegisterForActivityResult(new ActivityResultContracts.StartActivityForResult(), this);

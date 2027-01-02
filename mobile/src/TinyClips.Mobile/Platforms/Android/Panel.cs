@@ -33,16 +33,22 @@ internal sealed partial class Panel
         void ThemeSheet(object? sender, AppThemeChangedEventArgs e)
         {
             var light = e.RequestedTheme != AppTheme.Dark;
+            var fill = (light ? Paper : Night).ToPlatform();
             if (layout.Parent is Android.Views.View sheet)
             {
-                var color = Android.Content.Res.ColorStateList.ValueOf((light ? Paper : Night).ToPlatform());
+                var color = Android.Content.Res.ColorStateList.ValueOf(fill);
                 sheet.BackgroundTintList = color;
                 if (sheet.Background is Google.Android.Material.Shape.MaterialShapeDrawable shape) shape.FillColor = color;
             }
             handle.ImageTintList = Android.Content.Res.ColorStateList.ValueOf((light ? MutedInk : MutedChalk).ToPlatform());
-            MainActivity.SetBarContrast(dialog.Window, light);
+            if (dialog.Window is not { } window) return;
+            // Before enforced edge-to-edge, Material can leave a black strip under dark navigation buttons.
+            if (!OperatingSystem.IsAndroidVersionAtLeast(35)) window.SetNavigationBarColor(fill);
+            // A collapsed sheet dims the surface behind the clock. Keep its dark text legible.
+            window.SetDimAmount(light ? .2f : .32f);
+            MainActivity.SetBarContrast(window, light);
             // Material caches the sheet's fill color for status-bar contrast when it receives insets.
-            dialog.Window?.DecorView.RequestApplyInsets();
+            window.DecorView.RequestApplyInsets();
         }
 
         // A dialog owns the native view. Keep the logical parent so MAUI still propagates theme changes.
