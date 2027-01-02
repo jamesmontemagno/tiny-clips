@@ -5,6 +5,9 @@ using System.Numerics;
 
 namespace TinyClips.Core.Editing;
 
+/// <summary>Unstroked geometry and painted ink, both measured in source pixels after rotation.</summary>
+public sealed record AnnotationStrokeBounds(RectD Body, RectD Ink);
+
 /// <summary>
 /// Extra canvas space, in image pixels, that annotations drawn past the screenshot edge need on
 /// each side. Each frame side uses the larger of the even padding and this overflow, so padding that already fits is reused; the frame preset and alignment then apply.
@@ -43,7 +46,7 @@ public static class AnnotationOverflowMath
         double imageWidth,
         double imageHeight,
         double margin = DefaultMargin,
-        Func<AnnotationSnapshot, RectD?>? strokeBounds = null)
+        Func<AnnotationSnapshot, AnnotationStrokeBounds?>? strokeBounds = null)
     {
         if (imageWidth <= 0 || imageHeight <= 0)
         {
@@ -55,8 +58,8 @@ public static class AnnotationOverflowMath
         {
             if (!annotation.Tool.CanOverflowImage()) continue;
             var stroke = strokeBounds?.Invoke(annotation);
-            if ((stroke ?? VisualBounds(annotation)) is not { } bounds) continue;
-            var body = stroke.HasValue ? Rect(annotation.Bounds) : bounds;
+            if ((stroke?.Ink ?? VisualBounds(annotation)) is not { } bounds) continue;
+            var body = stroke?.Body ?? bounds;
             left = Math.Max(left, Side(-bounds.Left, imageWidth, body.Left - bounds.Left, margin));
             top = Math.Max(top, Side(-bounds.Top, imageHeight, body.Top - bounds.Top, margin));
             right = Math.Max(right, Side(bounds.Right - imageWidth, imageWidth, bounds.Right - body.Right, margin));

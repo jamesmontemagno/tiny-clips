@@ -89,28 +89,46 @@ internal static class MarkRenderer
     internal static bool HasStroke(EditTool tool) => tool == EditTool.Pen || tool.UsesAlignment();
 
     // Layout and selection share the bounds of unchanged snapshots, never the native paths.
-    private sealed record StrokeExtent(RectD Bounds);
-    private static readonly ConditionalWeakTable<AnnotationSnapshot, StrokeExtent> StrokeExtents = new();
+    private static readonly ConditionalWeakTable<AnnotationSnapshot, AnnotationStrokeBounds> StrokeExtents = new();
 
-    internal static RectD? StrokeBounds(AnnotationSnapshot m) =>
-        HasStroke(m.Tool) ? StrokeExtents.GetValue(m, MeasureStroke).Bounds : null;
+    internal static AnnotationStrokeBounds? StrokeBounds(AnnotationSnapshot m) =>
+        HasStroke(m.Tool) ? StrokeExtents.GetValue(m, MeasureStroke) : null;
 
-    private static StrokeExtent MeasureStroke(AnnotationSnapshot m)
+    private static RectD Bounds(SKRect rect) => new(rect.Left, rect.Top, rect.Width, rect.Height);
+
+    private static AnnotationStrokeBounds MeasureStroke(AnnotationSnapshot m)
     {
         using var path = StrokePath(m);
-        var bounds = path.TightBounds;
         var outset = AnnotationOverflowMath.StrokeOutset(m);
-        if (outset > 0)
-        {
-            using var edge = StrokeEdge(path, m, outset);
-            bounds.Union(edge.TightBounds);
-        }
+        using var edge = outset > 0 ? StrokeEdge(path, m, outset) : null;
         if (m.IsRotated)
         {
-            var center = m.Bounds.Center.Skia();
-            bounds = SKMatrix.CreateRotationDegrees((float)m.Rotation, center.X, center.Y).MapRect(bounds);
+            var box = m.Bounds.Skia();
+            var rotation = SKMatrix.CreateRotationDegrees((float)m.Rotation, box.MidX, box.MidY);
+            path.Transform(rotation);
+            edge?.Transform(rotation);
         }
-        return new(new RectD(bounds.Left, bounds.Top, bounds.Width, bounds.Height));
+        var ink = path.TightBounds;
+        // Shape paths follow the border; pen, line and arrow paths already include their width.
+        var body = m.Tool switch
+        {
+            EditTool.Arrow when m.Arrow.Bend != 0 => ArrowCenterlineBounds(m),
+            EditTool.Arrow or EditTool.Line or EditTool.Pen => ScreenshotAnnotationHitTest.NormalizeBounds(m.Bounds),
+            _ => Bounds(ink),
+        };
+        if (edge is not null) ink.Union(edge.TightBounds);
+        return new(body, Bounds(ink));
+    }
+
+    private static RectD ArrowCenterlineBounds(AnnotationSnapshot m)
+    {
+        var start = PhotoTools.Point(m.Points[0]);
+        var end = PhotoTools.Point(m.Points[^1]);
+        using var builder = new SKPathBuilder();
+        builder.MoveTo(start.Skia());
+        builder.QuadTo(ArrowGeometry.Control(start, end, m.Arrow.Bend).Skia(), end.Skia());
+        using var curve = builder.Detach();
+        return Bounds(curve.TightBounds);
     }
 
     // While drawing, grab only the rendered path (including a hollow shape's interior) and a small halo.

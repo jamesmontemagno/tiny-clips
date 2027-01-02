@@ -52,7 +52,7 @@ public static class PhotoTools
     }
 
     public static RectD VisualBounds(AnnotationSnapshot mark) =>
-        MarkRenderer.StrokeBounds(mark) ?? ScreenshotCropFrame.VisualBounds(mark);
+        MarkRenderer.StrokeBounds(mark)?.Ink ?? ScreenshotCropFrame.VisualBounds(mark);
 
     public static Vector2 Vector(PointD p) => new((float)p.X, (float)p.Y);
     public static PointD Point(Vector2 p) => new(p.X, p.Y);

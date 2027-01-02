@@ -212,6 +212,37 @@ public class PhotoSceneTests
         Assert.Equal(0, png.GetPixel(75, png.Height - 1).Alpha);
     }
 
+    [Fact]
+    public void RotatingACircleDoesNotExpandTheFrameToItsRotatedBox()
+    {
+        var scene = PhotoScene.Open(Source(SKColors.White, 512, 512));
+        var circle = PhotoTools.Template(scene, EditTool.Shape, ShapeKind.Ellipse) with
+            { Color = Color.Black, Bounds = scene.Image, Thickness = 256, StrokeAlignment = StrokeAlignment.Center };
+        var layer = Layer.Create(circle);
+        var flat = scene.Put(layer).Layout().FrameSize;
+        var rotated = scene.Put(layer with { Mark = circle with { Rotation = 45 } });
+        using var png = SKBitmap.Decode(PhotoRenderer.Encode(rotated, new(), Token));
+        Assert.InRange(png.Width, flat.Width - 2, flat.Width + 2);
+        Assert.InRange(png.Height, flat.Height - 2, flat.Height + 2);
+        Assert.Equal(0, png.GetPixel(png.Width / 2, 0).Alpha);
+        Assert.Equal(SKColors.Black, png.GetPixel(png.Width / 2, 12));
+    }
+
+    [Theory]
+    [InlineData(EditTool.Shape)]
+    [InlineData(EditTool.Arrow)]
+    public void RotationAndBendCannotCountAsStrokeWidthOnANarrowImage(EditTool tool)
+    {
+        var scene = PhotoScene.Open(Source(SKColors.White, 12_000, 64));
+        var mark = PhotoTools.Template(scene, tool) with { Thickness = 2, StrokeAlignment = StrokeAlignment.Center };
+        mark = tool == EditTool.Arrow
+            ? PhotoTools.Segment(mark with { Arrow = mark.Arrow with { Bend = 0.5 } }, new(1000, 32), new(11_000, 32), false)
+            : mark with { Bounds = new(1000, 22, 10_000, 20), Rotation = 90 };
+        using var png = SKBitmap.Decode(PhotoRenderer.Encode(scene.Put(Layer.Create(mark)), new(), Token));
+        Assert.Equal(12_000, png.Width);
+        Assert.InRange(png.Height, 128, 194);
+    }
+
     private static Layer PressurePen(PhotoScene scene)
     {
         var pen = PhotoTools.Template(scene, EditTool.Pen) with { Color = Color.Black, Thickness = 256 };
