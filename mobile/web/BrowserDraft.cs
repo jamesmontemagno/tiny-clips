@@ -10,7 +10,8 @@ internal sealed partial class BrowserDraft(string id, int serial, DraftFile? fil
     private string? initialName;
     public static BrowserDraft New(string? name) => new(Guid.NewGuid().ToString(), 0, null) { initialName = name };
 
-    [JSImport("watch", "drafts")] internal static partial void Watch([JSMarshalAs<JSType.Function<JSType.String>>] Action<string?> refresh);
+    [JSImport("watch", "drafts")] internal static partial void Watch(
+        [JSMarshalAs<JSType.Function<JSType.String, JSType.Boolean>>] Action<string?, bool> refresh);
     [JSImport("isCurrent", "drafts")] private static partial Task<bool> IsCurrent(string id, int serial);
     [JSImport("list", "drafts")] private static partial Task<JSObject> ListFiles();
     [JSImport("newImages", "drafts")] private static partial JSObject NewImages();

@@ -43,8 +43,10 @@ internal sealed partial class WebApp : Application
         var welcome = new Welcome(paste => Start(paste));
         home.Content = welcome;
         home.Loaded += (_, _) => welcome.Refresh(home);
-        BrowserDraft.Watch(async id =>
+        BrowserDraft.Watch(async (id, previewOnly) =>
         {
+            if (id != null) welcome.InvalidatePreview(id);
+            if (previewOnly) return;
             if (home.Navigation.ModalStack.FirstOrDefault() is EditorPage editor) await editor.CheckDraft(id);
             else welcome.Refresh(home);
         });

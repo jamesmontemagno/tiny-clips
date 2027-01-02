@@ -6,6 +6,8 @@ internal sealed partial class Welcome
 {
     private readonly VerticalStackLayout gallery = new() { Spacing = 16, IsVisible = false };
     private readonly Grid tiles = new() { ColumnSpacing = 16, RowSpacing = 16 };
+    private readonly Dictionary<string, Action> hidePreviews = [];
+    private bool refreshing;
     private int request;
     public bool ManagingDraft { get; private set; }
 
@@ -75,17 +77,31 @@ internal sealed partial class Welcome
         }
     }
 
+    public void InvalidatePreview(string id)
+    {
+        request++; // A list read already in flight must not restore those pixels.
+        if (hidePreviews.Remove(id, out var hide)) hide();
+    }
+
+    private void ClearGallery()
+    {
+        hidePreviews.Clear();
+        tiles.Clear();
+        gallery.Clear();
+    }
+
     public async void Refresh(Page page)
     {
         if (ManagingDraft || page.Navigation.ModalStack.Count > 0) return;
         int latest = ++request;
+        if (refreshing) return;
+        refreshing = true;
         try
         {
             var entries = await BrowserDraft.List();
             if (request != latest) return;
             KeepDraftFocus();
-            tiles.Clear();
-            gallery.Clear();
+            ClearGallery();
             gallery.IsVisible = entries.Count > 0;
             if (!gallery.IsVisible) return;
             gallery.Add(Caption(L("WebDrafts"), 22, heading: true));
@@ -98,11 +114,15 @@ internal sealed partial class Welcome
         {
             System.Diagnostics.Trace.TraceWarning("Browser drafts unavailable: {0}", e.GetType().Name);
             if (request != latest) return;
-            tiles.Clear();
-            gallery.Clear();
+            ClearGallery();
             gallery.IsVisible = true;
             gallery.Add(Caption(L("WebStorageFailed")));
             gallery.Add(ActionButton(L("Retry"), () => Refresh(page)));
+        }
+        finally
+        {
+            refreshing = false;
+            if (latest != request) Refresh(page);
         }
     }
 
@@ -110,19 +130,9 @@ internal sealed partial class Welcome
     {
         string name = draft.File?.Name ?? L("WebUntitled");
         string? date = draft.File?.Edited.LocalDateTime.ToString("g");
-        string? state = draft.File == null ? L("UnreadableDraft") : draft.File.Replacement ? L("ReviewRequired")
-            : preview == null ? L("WebNoPreview") : null;
         var card = new Grid { AutomationId = "Draft-" + draft.Id, RowDefinitions = [new(144), new(GridLength.Auto)] };
         var picture = new ContentView { Padding = 12, InputTransparent = true };
         AutomationProperties.SetIsInAccessibleTree(picture, false);
-        if (preview != null)
-            picture.Content = new Image { Source = ImageSource.FromStream(() => new MemoryStream(preview)), Aspect = Aspect.AspectFit };
-        else if (state != null)
-        {
-            var label = Caption(state, 14, muted: true);
-            label.HorizontalTextAlignment = TextAlignment.Center;
-            picture.Content = label;
-        }
         card.Add(picture);
         var info = new VerticalStackLayout { Spacing = 4, Padding = new Thickness(16, 4, 48, 16), InputTransparent = true };
         AutomationProperties.SetIsInAccessibleTree(info, false);
@@ -132,26 +142,43 @@ internal sealed partial class Welcome
         info.Add(title);
         if (date != null) info.Add(Caption(date, 14, muted: true));
         card.Add(info, 0, 1);
-        var description = string.Join(", ", new[] { name, date, state }.OfType<string>());
         var open = ActionButton("", () => Run(page, async () =>
         {
-            if (await draft.Open() is { } session)
-            {
-                // Don't flash the old preview when the editor slides away after a redaction.
-                picture.Content = null;
-                await page.Navigation.PushModalAsync(new EditorPage(session, draft));
-            }
-            else await ChangedElsewhere(page);
+            PhotoSession? session;
+            try { session = await draft.Open(); }
+            catch (JSException error) { await Report(page, error, "WebStorageFailed"); return; }
+            if (session == null) { await ChangedElsewhere(page); return; }
+            // Don't flash the old preview when the editor slides away after a redaction.
+            picture.Content = null;
+            await page.Navigation.PushModalAsync(new EditorPage(session, draft));
         }, "UnreadableDraft"));
         open.AutomationId = "OpenDraft";
         open.CornerRadius = 16;
-        SemanticProperties.SetDescription(open, Format("WebOpenDraft", description));
         ToolTipProperties.SetText(open, name);
         Grid.SetRowSpan(open, 2);
         card.Add(open);
-        var more = Icon("More", () => Run(page, () => Manage(page, draft), "WebStorageFailed"), label: $"{L("More")}, {description}");
+        var more = Icon("More", () => Run(page, () => Manage(page, draft), "WebStorageFailed"));
         more.HorizontalOptions = LayoutOptions.End;
         card.Add(more, 0, 1);
+
+        void ShowPreview(byte[]? image)
+        {
+            string? state = null;
+            if (image != null)
+                picture.Content = new Image { Source = ImageSource.FromStream(() => new MemoryStream(image)), Aspect = Aspect.AspectFit };
+            else
+            {
+                state = L(draft.File == null ? "UnreadableDraft" : draft.File.Replacement ? "ReviewRequired" : "WebNoPreview");
+                var label = Caption(state, 14, muted: true);
+                label.HorizontalTextAlignment = TextAlignment.Center;
+                picture.Content = label;
+            }
+            var description = string.Join(", ", new[] { name, date, state }.OfType<string>());
+            SemanticProperties.SetDescription(open, Format("WebOpenDraft", description));
+            more.Describe($"{L("More")}, {description}");
+        }
+        ShowPreview(preview);
+        if (preview != null) hidePreviews[draft.Id] = () => ShowPreview(null);
         return Round(card);
     }
 

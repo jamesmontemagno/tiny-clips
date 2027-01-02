@@ -5,10 +5,10 @@ let changes;
 export function watch(refresh) {
     if ('BroadcastChannel' in globalThis) {
         changes = new BroadcastChannel(database);
-        changes.onmessage = event => refresh(event.data);
+        changes.onmessage = ({ data }) => refresh(data.id, data.previewOnly);
     }
     document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) refresh(null);
+        if (!document.hidden) refresh(null, false);
     });
 }
 
@@ -84,18 +84,18 @@ export function load(id, serial, keys) {
 }
 
 // Check inside the same write transaction, including when another tab has deleted the draft.
-async function change(id, serial, apply) {
+async function change(id, serial, apply, previewOnly = false) {
     const committed = await transaction('readwrite', async (drafts, images, previews) => {
         if (!await matches(drafts, id, serial)) return false;
         await apply(drafts, images, previews);
         return true;
     });
-    if (committed) changes?.postMessage(id);
+    if (committed) changes?.postMessage({ id, previewOnly });
     return committed;
 }
 
 export function hidePreview(id, serial) {
-    return change(id, serial, (_, __, previews) => previews.delete(id));
+    return change(id, serial, (_, __, previews) => previews.delete(id), true);
 }
 
 export function save(id, serial, manifest, keys, added, preview, canPreview) {
