@@ -19,6 +19,7 @@ internal sealed partial class BrowserDraft(string id, int serial, DraftFile? fil
     [JSImport("hidePreview", "drafts")] private static partial Task<bool> HidePreview(string id, int serial);
     [JSImport("save", "drafts")] private static partial Task<bool> Save(string id, int serial, byte[] manifest,
         string[] keys, JSObject added, byte[]? preview, [JSMarshalAs<JSType.Function<JSType.Boolean>>] Func<bool> canPreview);
+    [JSImport("publish", "drafts")] private static partial void Publish(string id, int serial, bool preview);
     [JSImport("rename", "drafts")] private static partial Task<bool> Rename(string id, int serial, byte[] manifest);
     [JSImport("remove", "drafts")] private static partial Task<bool> Remove(string id, int serial);
 
@@ -87,6 +88,7 @@ internal sealed partial class BrowserDraft(string id, int serial, DraftFile? fil
         return true;
     }
 
+    public void Publish(long revision) => Publish(id, serial, file is { Replacement: false } && file.Revision == revision);
     public Task<bool> Rename(string name) => Rename(id, serial, Encode((file! with { Name = name }).Write));
     public Task<bool> Delete() => Remove(id, serial);
 }

@@ -77,10 +77,15 @@ internal sealed partial class Welcome
         }
     }
 
-    public void InvalidatePreview(string id)
+    public void InvalidatePreview(string? id)
     {
         request++; // A list read already in flight must not restore those pixels.
-        if (hidePreviews.Remove(id, out var hide)) hide();
+        if (id == null)
+        {
+            foreach (var invalidate in hidePreviews.Values) invalidate();
+            hidePreviews.Clear();
+        }
+        else if (hidePreviews.Remove(id, out var hide)) hide();
     }
 
     private void ClearGallery()

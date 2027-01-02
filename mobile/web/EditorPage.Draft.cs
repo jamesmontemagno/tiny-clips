@@ -95,6 +95,7 @@ internal sealed partial class EditorPage
 
     partial void Changed()
     {
+        // Every edit advances the revision, so a pending preview becomes ineligible even during commit.
         if (!saving.IsCompleted) return;
         if (draft?.File == null || draftState == DraftState.Conflict) ShowDraftStatus();
         else saving = SavePending();
@@ -114,6 +115,9 @@ internal sealed partial class EditorPage
                     break;
                 }
                 draftState = DraftState.Current;
+                // No yield between the final revision check and making the preview visible to other windows.
+                try { draft.Publish(session.Revision); }
+                catch (JSException error) { await Report(this, error, "WebNoPreview"); }
             }
             catch (Exception error) when (IsUserError(error))
             {
