@@ -111,6 +111,9 @@ internal sealed class PhotoCanvas : SKCanvasView
         InvalidateSurface();
     }
 
+#if BROWSER
+    internal byte[] DraftPreview(PhotoScene committed) => renderer.RenderThumbnail(committed);
+#endif
     public void Release() => renderer.Dispose();
     public void Fit() { focus = null; zoom = 1; pan = default; Refresh(); }
     public void ActualSize() { focus = null; zoom = 1 / (FitScale * density); pan = default; Refresh(); }

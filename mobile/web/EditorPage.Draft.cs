@@ -7,8 +7,9 @@ internal sealed partial class EditorPage
     private readonly Button saveDraft;
     private BrowserDraft? draft;
     private Task saving = Task.CompletedTask;
-    private bool conflict;
-    private bool Saved => draft?.File?.Revision == session.Revision && !conflict;
+    private enum DraftState { Current, Unverified, Conflict }
+    private DraftState draftState;
+    private bool Saved => draft?.File?.Revision == session.Revision && draftState == DraftState.Current;
 
     internal EditorPage(PhotoSession session, BrowserDraft? draft) : this(session)
     {
@@ -48,32 +49,54 @@ internal sealed partial class EditorPage
         DraftStatus(key, draft == null ? session.Revision != delivered : !Saved);
     }
 
+    internal async Task CheckDraft(string? id = null)
+    {
+        if (draft == null || id != null && id != draft.Id) return;
+        await saving;
+        if (draft.File is not { } expected || draftState == DraftState.Conflict) return;
+        DraftState state;
+        try { state = await draft.IsCurrent() ? DraftState.Current : DraftState.Conflict; }
+        catch (Exception error) when (IsUserError(error))
+        {
+            System.Diagnostics.Trace.TraceWarning("Browser draft check failed: {0}", error.GetType().Name);
+            state = DraftState.Unverified;
+        }
+        // A later save always checks the serial itself. Don't apply an older read to it or a closed editor.
+        if (state == draftState || draftState == DraftState.Conflict || !saving.IsCompleted ||
+            !ReferenceEquals(expected, draft.File) || !Navigation.ModalStack.Contains(this)) return;
+        draftState = state;
+        ShowDraftStatus();
+    }
+
     private async Task RequestSave()
     {
         if (Saved || !saving.IsCompleted) return;
-        if (draft == null || conflict)
+        do
         {
-            string message = conflict ? L("WebSaveConflict") : L("WebSaveConsent");
-            var name = await DisplayPromptAsync(L("WebSaveDraft"), message, L("Save"), L("Cancel"),
-                placeholder: L("WebOptionalName"), maxLength: 80, initialValue: draft?.File?.Name ?? "");
-            if (name == null) return;
-            if (name.Any(char.IsControl))
+            if (draft == null || draftState == DraftState.Conflict)
             {
-                await DisplayAlertAsync(L("Name"), L("EnterName"), L("Ok"));
-                return;
+                var message = L(draft == null ? "WebSaveConsent" : "WebSaveConflict");
+                var name = await DisplayPromptAsync(L("WebSaveDraft"), message, L("Save"), L("Cancel"),
+                    placeholder: L("WebOptionalName"), maxLength: 80, initialValue: draft?.File?.Name ?? "");
+                if (name == null) return;
+                if (name.Any(char.IsControl))
+                {
+                    await DisplayAlertAsync(L("Name"), L("EnterName"), L("Ok"));
+                    return;
+                }
+                draft = BrowserDraft.New(string.IsNullOrWhiteSpace(name) ? null : name.Trim());
+                draftState = DraftState.Current;
             }
-            draft = BrowserDraft.New(string.IsNullOrWhiteSpace(name) ? null : name.Trim());
-            conflict = false;
-        }
-        saving = SavePending();
-        await saving;
-        if (!Saved) await DisplayAlertAsync(L("WebDrafts"), L(conflict ? "WebDraftChanged" : "WebStorageFailed"), L("Ok"));
+            saving = SavePending();
+            await saving;
+        } while (draftState == DraftState.Conflict);
+        if (!Saved) await DisplayAlertAsync(L("WebDrafts"), L("WebStorageFailed"), L("Ok"));
     }
 
     partial void Changed()
     {
         if (!saving.IsCompleted) return;
-        if (draft?.File == null || conflict) ShowDraftStatus();
+        if (draft?.File == null || draftState == DraftState.Conflict) ShowDraftStatus();
         else saving = SavePending();
     }
 
@@ -85,11 +108,12 @@ internal sealed partial class EditorPage
             var revision = session.Revision;
             try
             {
-                if (!await draft!.Save(Scene, revision, session.HasReplacement))
+                if (!await draft!.Save(session, canvas.DraftPreview))
                 {
-                    conflict = true;
+                    draftState = DraftState.Conflict;
                     break;
                 }
+                draftState = DraftState.Current;
             }
             catch (Exception error) when (IsUserError(error))
             {
@@ -102,9 +126,9 @@ internal sealed partial class EditorPage
 
     private async Task<bool> FinishSave()
     {
-        await saving;
+        await CheckDraft();
         if (Saved) return true;
-        var action = await Panel.Menu(this, L("WebDrafts"), L(conflict ? "WebSaveConflict" : "SaveFailed"), "Retry", "Discard");
+        var action = await Panel.Menu(this, L("WebDrafts"), L(draftState == DraftState.Conflict ? "WebSaveConflict" : "SaveFailed"), "Retry", "Discard");
         if (action == "Retry") await RequestSave();
         return Saved || action == "Discard";
     }

@@ -43,16 +43,24 @@ internal sealed partial class WebApp : Application
         var welcome = new Welcome(paste => Start(paste));
         home.Content = welcome;
         home.Loaded += (_, _) => welcome.Refresh(home);
-        BrowserDraft.Watch(() => welcome.Refresh(home));
+        BrowserDraft.Watch(async id =>
+        {
+            if (home.Navigation.ModalStack.FirstOrDefault() is EditorPage editor) await editor.CheckDraft(id);
+            else welcome.Refresh(home);
+        });
         OnPaste(image => Start(true, image));
         var root = new NavigationPage(home);
         var window = new Window(root);
         // Capture the trigger before the transition: a nested push can finish before its parent.
         window.ModalPushing += (_, _) => Cover(Element(window.Navigation.ModalStack.LastOrDefault() ?? root));
-        window.ModalPushed += (_, e) =>
+        window.ModalPushed += async (_, e) =>
         {
             Show(Element(e.Modal), e.Modal.Title);
-            if (e.Modal is EditorPage editor) editor.ShowDraftStatus();
+            if (e.Modal is EditorPage editor)
+            {
+                editor.ShowDraftStatus();
+                await editor.CheckDraft();
+            }
         };
         window.ModalPopped += (_, e) =>
         {

@@ -15,6 +15,7 @@ public sealed record PhotoOutput(SKEncodedImageFormat Format = SKEncodedImageFor
 /// <summary>One renderer per canvas or output job. Cached pixels belong to exactly one protected source.</summary>
 public sealed class PhotoRenderer : IDisposable
 {
+    private const int ThumbnailEdge = 420;
     private static readonly SKSamplingOptions Linear = new(SKFilterMode.Linear);
     private PhotoAsset? source;
     private PixelRect visible;
@@ -28,10 +29,17 @@ public sealed class PhotoRenderer : IDisposable
             throw new ArgumentException("JPEG needs an opaque matte.", nameof(options));
         var layout = scene.Layout();
         var size = ScreenshotExportSize.Create(layout.FrameSize, options.Percent);
-        return Render(scene, layout, size.Width, size.Height, options, token);
+        using var renderer = new PhotoRenderer();
+        return renderer.Render(scene, layout, size.Width, size.Height, options, token);
     }
 
-    public static byte[] Thumbnail(PhotoScene scene, int edge = 420, CancellationToken token = default)
+    public static byte[] Thumbnail(PhotoScene scene, int edge = ThumbnailEdge, CancellationToken token = default)
+    {
+        using var renderer = new PhotoRenderer();
+        return renderer.RenderThumbnail(scene, edge, token);
+    }
+
+    public byte[] RenderThumbnail(PhotoScene scene, int edge = ThumbnailEdge, CancellationToken token = default)
     {
         var layout = scene.Layout();
         var size = layout.FrameSize;
@@ -40,17 +48,16 @@ public sealed class PhotoRenderer : IDisposable
             Math.Max(1, (int)Math.Round(size.Height * scale)), new(), token);
     }
 
-    private static byte[] Render(PhotoScene scene, ExportFrameLayout layout, int width, int height,
+    private byte[] Render(PhotoScene scene, ExportFrameLayout layout, int width, int height,
         PhotoOutput options, CancellationToken token)
     {
         PhotoAsset.CheckSize(width, height);
         token.ThrowIfCancellationRequested();
         using var surface = SKSurface.Create(new SKImageInfo(width, height)) ?? throw new PhotoLimitException();
-        using var renderer = new PhotoRenderer();
         var scale = (float)(width / layout.FrameSize.Width);
         surface.Canvas.Clear(options.Matte?.Skia() ?? SKColors.Transparent);
         surface.Canvas.Scale(scale, (float)(height / layout.FrameSize.Height));
-        renderer.Draw(surface.Canvas, scene, layout, scale, token: token);
+        Draw(surface.Canvas, scene, layout, scale, token: token);
         token.ThrowIfCancellationRequested();
         using var image = surface.Snapshot();
         using var data = image.Encode(options.Format, options.Quality) ?? throw new InvalidDataException("Encoding failed.");

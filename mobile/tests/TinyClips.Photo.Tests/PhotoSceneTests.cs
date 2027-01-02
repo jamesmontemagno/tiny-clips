@@ -54,6 +54,7 @@ public class PhotoSceneTests
         renderer.Draw(canvas.Canvas, scene with { Layers = scene.Layers.RemoveAt(3) }, scene.Layout(), 1, token: Token);
         var overlay = PhotoTools.Template(scene, EditTool.Image) with { Bounds = new(100, 91, 30, 19) };
         scene = scene.Put(Layer.Create(overlay, Source(SKColors.Yellow)));
+        Assert.Equal(PhotoRenderer.Thumbnail(scene, 96, Token), renderer.RenderThumbnail(scene, 96, Token));
         renderer.Draw(canvas.Canvas, scene, scene.Layout(), 1, token: Token);
         using var result = canvas.Snapshot();
         using var bitmap = SKBitmap.FromImage(result);
