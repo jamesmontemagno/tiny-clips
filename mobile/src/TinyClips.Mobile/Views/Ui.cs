@@ -174,6 +174,7 @@ internal sealed class SymbolButton : Button
         Select(false);
         AutomationId = name;
 #if IOS
+        FontSize = 19;
         HandlerChanged += (_, _) => Ui.SetSymbol(this, Symbols.Get(name).Apple, prominent);
 #else
         FontFamily = "Symbols";
@@ -202,7 +203,7 @@ internal sealed class SymbolButton : Button
             this.SetAppThemeColor(BackgroundColorProperty, Colors.Transparent, Colors.Transparent);
 #if IOS
             RemoveBinding(TextColorProperty);
-            ClearValue(TextColorProperty);
+            TextColor = null;
 #else
             this.SetAppThemeColor(TextColorProperty, Ink, Chalk);
 #endif

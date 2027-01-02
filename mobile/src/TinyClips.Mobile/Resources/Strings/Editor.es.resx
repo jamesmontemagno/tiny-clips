@@ -7,6 +7,7 @@
   <data name="Adjust" xml:space="preserve"><value>Ajustar</value></data>
   <data name="Alignment" xml:space="preserve"><value>Posición del trazo</value></data>
   <data name="Angle" xml:space="preserve"><value>Ángulo</value></data>
+  <data name="AppVersion" xml:space="preserve"><value>Versión {0} ({1})</value></data>
   <data name="Apply" xml:space="preserve"><value>Aplicar</value></data>
   <data name="ApplyMasks" xml:space="preserve"><value>Aplicar ocultaciones aprobadas</value></data>
   <data name="Approve" xml:space="preserve"><value>Aprobar</value></data>
@@ -31,12 +32,16 @@
   <data name="CheckedImage" xml:space="preserve"><value>He revisado la imagen</value></data>
   <data name="ChooseImage" xml:space="preserve"><value>Elegir imagen</value></data>
   <data name="ClippedCrop" xml:space="preserve"><value>El recorte se limita a los bordes de la nueva imagen.</value></data>
+  <data name="Close" xml:space="preserve"><value>Cerrar</value></data>
   <data name="Color" xml:space="preserve"><value>Color</value></data>
   <data name="Copied" xml:space="preserve"><value>Copiado</value></data>
   <data name="Copy" xml:space="preserve"><value>Copiar</value></data>
   <data name="CopyImage" xml:space="preserve"><value>Copiar imagen (PNG)</value></data>
   <data name="CopyText" xml:space="preserve"><value>Copiar texto</value></data>
   <data name="Corners" xml:space="preserve"><value>Radio de las esquinas</value></data>
+  <data name="CrashDetails" xml:space="preserve"><value>Si .NET falla, Sentry recibe los tipos de error, las trazas de pila y las versiones de la app y del sistema. No se incluyen imágenes, ediciones, texto reconocido, mensajes de error, rutas de archivos ni identificadores de usuario o dispositivo. Sentry ve la IP de tu conexión, pero no la guarda en los informes.</value></data>
+  <data name="CrashReports" xml:space="preserve"><value>Enviar informes de fallos</value></data>
+  <data name="CrashesUnavailable" xml:space="preserve"><value>Esta versión no envía informes de fallos.</value></data>
   <data name="Custom" xml:space="preserve"><value>Personalizado</value></data>
   <data name="CustomColor" xml:space="preserve"><value>Color personalizado</value></data>
   <data name="Default" xml:space="preserve"><value>Predeterminado</value></data>
@@ -89,6 +94,11 @@
   <data name="ExportVerticalAlignment_Bottom" xml:space="preserve"><value>Abajo</value></data>
   <data name="ExportVerticalAlignment_Center" xml:space="preserve"><value>Centro</value></data>
   <data name="ExportVerticalAlignment_Top" xml:space="preserve"><value>Arriba</value></data>
+  <data name="FeaturedHidden" xml:space="preserve"><value>Solo en Herramientas</value></data>
+  <data name="FeaturedHint" xml:space="preserve"><value>Toca un nombre para ponerlo primero. Usa las flechas para cambiar el orden. Seleccionar, Recortar y Herramientas quedan fijos. Todas las anotaciones están en Herramientas.</value></data>
+  <data name="FeaturedLater" xml:space="preserve"><value>Si hay más espacio</value></data>
+  <data name="FeaturedNow" xml:space="preserve"><value>En la barra</value></data>
+  <data name="FeaturedTools" xml:space="preserve"><value>Accesos directos</value></data>
   <data name="Files" xml:space="preserve"><value>Archivos</value></data>
   <data name="Fill" xml:space="preserve"><value>Relleno</value></data>
   <data name="FillGradient" xml:space="preserve"><value>Relleno degradado</value></data>
@@ -120,6 +130,11 @@
   <data name="InboxFailed" xml:space="preserve"><value>No se pudo abrir la bandeja. Reintentar</value></data>
   <data name="InboxSaved" xml:space="preserve"><value>Abre Tiny Clips para seguir editando. Tienes una copia con las capas combinadas en tu bandeja privada.</value></data>
   <data name="ContinueInApp" xml:space="preserve"><value>Continuar en Tiny Clips</value></data>
+  <data name="OpenWebsite" xml:space="preserve"><value>Se abre en el navegador</value></data>
+  <data name="PrivacyPolicy" xml:space="preserve"><value>Política de privacidad</value></data>
+  <data name="ResetTools" xml:space="preserve"><value>Restaurar los accesos predeterminados</value></data>
+  <data name="SaveSettingFailed" xml:space="preserve"><value>No se pudo guardar este ajuste. Revísalo al volver a abrir Tiny Clips.</value></data>
+  <data name="Settings" xml:space="preserve"><value>Configuración</value></data>
   <data name="SharedWaiting" xml:space="preserve"><value>La imagen compartida está en tu biblioteca. Termina primero esta edición.</value></data>
   <data name="ShareReduced" xml:space="preserve"><value>Reducida a {0}</value></data>
   <data name="IncludeBackground" xml:space="preserve"><value>Incluir fondo</value></data>
@@ -302,6 +317,7 @@
   <data name="Styles" xml:space="preserve"><value>Estilos</value></data>
   <data name="System" xml:space="preserve"><value>Sistema</value></data>
   <data name="TailWidth" xml:space="preserve"><value>Ancho de cola</value></data>
+  <data name="TermsOfUse" xml:space="preserve"><value>Condiciones de uso</value></data>
   <data name="TextBoxPreset_Custom" xml:space="preserve"><value>Personalizado</value></data>
   <data name="TextBoxPreset_Dark" xml:space="preserve"><value>Oscuro</value></data>
   <data name="TextBoxPreset_Light" xml:space="preserve"><value>Claro</value></data>
@@ -311,6 +327,9 @@
   <data name="TextTooLarge" xml:space="preserve"><value>El texto no cabe en el bocadillo. Ensancha el cuerpo, acorta el texto o reduce el tamaño de letra o el margen.</value></data>
   <data name="Tip" xml:space="preserve"><value>Punta</value></data>
   <data name="TooLarge" xml:space="preserve"><value>Usa una imagen más pequeña, elimina capas o reduce la escala. El límite es de 128 MiB por imagen y 32 MP en total.</value></data>
+  <data name="ToolAction" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="ToolFirst" xml:space="preserve"><value>Poner {0} primero</value></data>
+  <data name="ToolRank" xml:space="preserve"><value>{0}: posición {1}</value></data>
   <data name="Tools" xml:space="preserve"><value>Herramientas</value></data>
   <data name="Unapprove" xml:space="preserve"><value>Retirar aprobación</value></data>
   <data name="Unavailable" xml:space="preserve"><value>No disponible en este dispositivo. Elige otra opción.</value></data>

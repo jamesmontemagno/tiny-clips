@@ -7,6 +7,7 @@
   <data name="Adjust" xml:space="preserve"><value>调整</value></data>
   <data name="Alignment" xml:space="preserve"><value>描边位置</value></data>
   <data name="Angle" xml:space="preserve"><value>角度</value></data>
+  <data name="AppVersion" xml:space="preserve"><value>版本 {0}（{1}）</value></data>
   <data name="Apply" xml:space="preserve"><value>应用</value></data>
   <data name="ApplyMasks" xml:space="preserve"><value>应用已批准的遮盖</value></data>
   <data name="Approve" xml:space="preserve"><value>批准</value></data>
@@ -31,12 +32,16 @@
   <data name="CheckedImage" xml:space="preserve"><value>我已检查图像</value></data>
   <data name="ChooseImage" xml:space="preserve"><value>选取图像</value></data>
   <data name="ClippedCrop" xml:space="preserve"><value>裁剪区域已限制在新图像的边界内。</value></data>
+  <data name="Close" xml:space="preserve"><value>关闭</value></data>
   <data name="Color" xml:space="preserve"><value>颜色</value></data>
   <data name="Copied" xml:space="preserve"><value>已复制</value></data>
   <data name="Copy" xml:space="preserve"><value>复制</value></data>
   <data name="CopyImage" xml:space="preserve"><value>复制图片（PNG）</value></data>
   <data name="CopyText" xml:space="preserve"><value>复制文字</value></data>
   <data name="Corners" xml:space="preserve"><value>圆角半径</value></data>
+  <data name="CrashDetails" xml:space="preserve"><value>发生 .NET 崩溃时，Sentry 会收到错误类型、堆栈跟踪以及应用和操作系统版本。报告不含图像、编辑内容、识别出的文字、错误消息、文件路径、用户或设备 ID。Sentry 可以看到连接的 IP 地址，但不会将其保存在报告中。</value></data>
+  <data name="CrashReports" xml:space="preserve"><value>发送崩溃报告</value></data>
+  <data name="CrashesUnavailable" xml:space="preserve"><value>此版本不发送崩溃报告。</value></data>
   <data name="Custom" xml:space="preserve"><value>自定义</value></data>
   <data name="CustomColor" xml:space="preserve"><value>自定义颜色</value></data>
   <data name="Default" xml:space="preserve"><value>默认</value></data>
@@ -89,6 +94,11 @@
   <data name="ExportVerticalAlignment_Bottom" xml:space="preserve"><value>下</value></data>
   <data name="ExportVerticalAlignment_Center" xml:space="preserve"><value>居中</value></data>
   <data name="ExportVerticalAlignment_Top" xml:space="preserve"><value>上</value></data>
+  <data name="FeaturedHidden" xml:space="preserve"><value>仅在“工具”中显示</value></data>
+  <data name="FeaturedHint" xml:space="preserve"><value>轻点名称可将工具移到首位，用箭头调整顺序。“选择”“裁剪”和“工具”始终固定。所有标注都可在“工具”中使用。</value></data>
+  <data name="FeaturedLater" xml:space="preserve"><value>空间足够时显示</value></data>
+  <data name="FeaturedNow" xml:space="preserve"><value>显示在工具栏</value></data>
+  <data name="FeaturedTools" xml:space="preserve"><value>工具栏快捷方式</value></data>
   <data name="Files" xml:space="preserve"><value>文件</value></data>
   <data name="Fill" xml:space="preserve"><value>填充</value></data>
   <data name="FillGradient" xml:space="preserve"><value>渐变填充</value></data>
@@ -120,6 +130,11 @@
   <data name="InboxFailed" xml:space="preserve"><value>无法打开收件箱。重试</value></data>
   <data name="InboxSaved" xml:space="preserve"><value>打开 Tiny Clips 即可继续编辑。已合并图层的副本保存在你的私密收件箱中。</value></data>
   <data name="ContinueInApp" xml:space="preserve"><value>在 Tiny Clips 中继续</value></data>
+  <data name="OpenWebsite" xml:space="preserve"><value>在浏览器中打开</value></data>
+  <data name="PrivacyPolicy" xml:space="preserve"><value>隐私政策</value></data>
+  <data name="ResetTools" xml:space="preserve"><value>恢复默认快捷方式</value></data>
+  <data name="SaveSettingFailed" xml:space="preserve"><value>无法保存此设置。请在重新打开 Tiny Clips 时检查。</value></data>
+  <data name="Settings" xml:space="preserve"><value>设置</value></data>
   <data name="SharedWaiting" xml:space="preserve"><value>共享的图像已存入图库。请先完成当前编辑。</value></data>
   <data name="ShareReduced" xml:space="preserve"><value>已缩小至 {0}</value></data>
   <data name="IncludeBackground" xml:space="preserve"><value>包括背景</value></data>
@@ -302,6 +317,7 @@
   <data name="Styles" xml:space="preserve"><value>样式</value></data>
   <data name="System" xml:space="preserve"><value>系统</value></data>
   <data name="TailWidth" xml:space="preserve"><value>尾部宽度</value></data>
+  <data name="TermsOfUse" xml:space="preserve"><value>使用条款</value></data>
   <data name="TextBoxPreset_Custom" xml:space="preserve"><value>自定义</value></data>
   <data name="TextBoxPreset_Dark" xml:space="preserve"><value>深色</value></data>
   <data name="TextBoxPreset_Light" xml:space="preserve"><value>浅色</value></data>
@@ -311,6 +327,9 @@
   <data name="TextTooLarge" xml:space="preserve"><value>文字无法放入标注气泡。请加宽气泡主体、缩短文字，或减小字号或内边距。</value></data>
   <data name="Tip" xml:space="preserve"><value>尖端</value></data>
   <data name="TooLarge" xml:space="preserve"><value>请缩小图片、移除图层或降低导出比例。每张图片上限为 128 MiB，总计不超过 3200 万像素。</value></data>
+  <data name="ToolAction" xml:space="preserve"><value>{0}：{1}</value></data>
+  <data name="ToolFirst" xml:space="preserve"><value>将{0}移到首位</value></data>
+  <data name="ToolRank" xml:space="preserve"><value>{0}：第 {1} 位</value></data>
   <data name="Tools" xml:space="preserve"><value>工具</value></data>
   <data name="Unapprove" xml:space="preserve"><value>撤销批准</value></data>
   <data name="Unavailable" xml:space="preserve"><value>此设备不支持。请选择其他选项。</value></data>

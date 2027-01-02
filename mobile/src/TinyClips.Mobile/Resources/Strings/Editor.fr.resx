@@ -7,6 +7,7 @@
   <data name="Adjust" xml:space="preserve"><value>Ajuster</value></data>
   <data name="Alignment" xml:space="preserve"><value>Position du trait</value></data>
   <data name="Angle" xml:space="preserve"><value>Angle</value></data>
+  <data name="AppVersion" xml:space="preserve"><value>Version {0} ({1})</value></data>
   <data name="Apply" xml:space="preserve"><value>Appliquer</value></data>
   <data name="ApplyMasks" xml:space="preserve"><value>Appliquer les masquages approuvés</value></data>
   <data name="Approve" xml:space="preserve"><value>Approuver</value></data>
@@ -31,12 +32,16 @@
   <data name="CheckedImage" xml:space="preserve"><value>J’ai vérifié l’image</value></data>
   <data name="ChooseImage" xml:space="preserve"><value>Choisir une image</value></data>
   <data name="ClippedCrop" xml:space="preserve"><value>Le recadrage est limité aux bords de la nouvelle image.</value></data>
+  <data name="Close" xml:space="preserve"><value>Fermer</value></data>
   <data name="Color" xml:space="preserve"><value>Couleur</value></data>
   <data name="Copied" xml:space="preserve"><value>Copié</value></data>
   <data name="Copy" xml:space="preserve"><value>Copier</value></data>
   <data name="CopyImage" xml:space="preserve"><value>Copier l’image (PNG)</value></data>
   <data name="CopyText" xml:space="preserve"><value>Copier le texte</value></data>
   <data name="Corners" xml:space="preserve"><value>Rayon des angles</value></data>
+  <data name="CrashDetails" xml:space="preserve"><value>En cas de plantage de .NET, Sentry reçoit les types d’erreur, les traces de pile et les versions de l’app et du système. Les rapports excluent les images, les retouches, le texte reconnu, les messages d’erreur, les chemins de fichiers et les identifiants d’utilisateur ou d’appareil. Sentry voit l’adresse IP de votre connexion, mais ne la conserve pas dans les rapports.</value></data>
+  <data name="CrashReports" xml:space="preserve"><value>Envoyer les rapports de plantage</value></data>
+  <data name="CrashesUnavailable" xml:space="preserve"><value>Cette version n’envoie pas de rapports de plantage.</value></data>
   <data name="Custom" xml:space="preserve"><value>Personnalisé</value></data>
   <data name="CustomColor" xml:space="preserve"><value>Couleur personnalisée</value></data>
   <data name="Default" xml:space="preserve"><value>Par défaut</value></data>
@@ -89,6 +94,11 @@
   <data name="ExportVerticalAlignment_Bottom" xml:space="preserve"><value>Bas</value></data>
   <data name="ExportVerticalAlignment_Center" xml:space="preserve"><value>Centre</value></data>
   <data name="ExportVerticalAlignment_Top" xml:space="preserve"><value>Haut</value></data>
+  <data name="FeaturedHidden" xml:space="preserve"><value>Dans Outils uniquement</value></data>
+  <data name="FeaturedHint" xml:space="preserve"><value>Touchez un nom pour le placer en premier. Utilisez les flèches pour changer l’ordre. Sélectionner, Recadrer et Outils restent épinglés. Toutes les annotations sont dans Outils.</value></data>
+  <data name="FeaturedLater" xml:space="preserve"><value>Si l’espace le permet</value></data>
+  <data name="FeaturedNow" xml:space="preserve"><value>Dans la barre</value></data>
+  <data name="FeaturedTools" xml:space="preserve"><value>Raccourcis de la barre</value></data>
   <data name="Files" xml:space="preserve"><value>Fichiers</value></data>
   <data name="Fill" xml:space="preserve"><value>Remplissage</value></data>
   <data name="FillGradient" xml:space="preserve"><value>Dégradé de remplissage</value></data>
@@ -120,6 +130,11 @@
   <data name="InboxFailed" xml:space="preserve"><value>Boîte de réception inaccessible. Réessayer</value></data>
   <data name="InboxSaved" xml:space="preserve"><value>Ouvrez Tiny Clips pour poursuivre vos retouches. Une copie aux calques fusionnés vous attend dans votre boîte de réception privée.</value></data>
   <data name="ContinueInApp" xml:space="preserve"><value>Continuer dans Tiny Clips</value></data>
+  <data name="OpenWebsite" xml:space="preserve"><value>S’ouvre dans le navigateur</value></data>
+  <data name="PrivacyPolicy" xml:space="preserve"><value>Politique de confidentialité</value></data>
+  <data name="ResetTools" xml:space="preserve"><value>Rétablir les raccourcis par défaut</value></data>
+  <data name="SaveSettingFailed" xml:space="preserve"><value>Impossible d’enregistrer ce réglage. Vérifiez-le à la réouverture de Tiny Clips.</value></data>
+  <data name="Settings" xml:space="preserve"><value>Paramètres</value></data>
   <data name="SharedWaiting" xml:space="preserve"><value>L’image partagée vous attend dans la bibliothèque. Terminez d’abord la retouche en cours.</value></data>
   <data name="ShareReduced" xml:space="preserve"><value>Réduite à {0}</value></data>
   <data name="IncludeBackground" xml:space="preserve"><value>Inclure l’arrière-plan</value></data>
@@ -302,6 +317,7 @@
   <data name="Styles" xml:space="preserve"><value>Styles</value></data>
   <data name="System" xml:space="preserve"><value>Système</value></data>
   <data name="TailWidth" xml:space="preserve"><value>Largeur de la queue</value></data>
+  <data name="TermsOfUse" xml:space="preserve"><value>Conditions d’utilisation</value></data>
   <data name="TextBoxPreset_Custom" xml:space="preserve"><value>Personnalisé</value></data>
   <data name="TextBoxPreset_Dark" xml:space="preserve"><value>Sombre</value></data>
   <data name="TextBoxPreset_Light" xml:space="preserve"><value>Clair</value></data>
@@ -311,6 +327,9 @@
   <data name="TextTooLarge" xml:space="preserve"><value>Le texte ne tient pas dans la bulle. Élargissez la bulle, raccourcissez le texte ou réduisez la taille de la police ou la marge.</value></data>
   <data name="Tip" xml:space="preserve"><value>Pointe</value></data>
   <data name="TooLarge" xml:space="preserve"><value>Utilisez une image plus petite, retirez des calques ou réduisez l’échelle. Limites : 128 Mio par image et 32 Mpx au total.</value></data>
+  <data name="ToolAction" xml:space="preserve"><value>{0} : {1}</value></data>
+  <data name="ToolFirst" xml:space="preserve"><value>Placer {0} en premier</value></data>
+  <data name="ToolRank" xml:space="preserve"><value>{0} : position {1}</value></data>
   <data name="Tools" xml:space="preserve"><value>Outils</value></data>
   <data name="Unapprove" xml:space="preserve"><value>Annuler l’approbation</value></data>
   <data name="Unavailable" xml:space="preserve"><value>Indisponible sur cet appareil. Choisissez une autre option.</value></data>

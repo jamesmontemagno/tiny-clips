@@ -10,6 +10,9 @@ internal sealed class App : Application
 {
     public static MauiApp Create()
     {
+#if MOBILE_REPORTING
+        CrashReporting.Initialize();
+#endif
         var builder = MauiApp.CreateBuilder().UseMauiApp<App>().UseSkiaSharp();
 #if IOS
         builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<GlassGroup, GlassGroupHandler>());

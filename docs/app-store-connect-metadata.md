@@ -121,9 +121,11 @@ For Sentry reporting, use the [Apple App Privacy definitions](https://developer.
 - **Linked to the user:** `No`
 - **Used for tracking:** `No`
 
-The current public policy says no crash reports are sent. Before submitting a build
-with Sentry, update it and verify that the App Privacy answers match the shipping
-build, including third-party collection.
+App Privacy answers cover all platforms on this app record. When adding iOS,
+include the [mobile disclosures](../mobile/store/README.md#privacy-before-distribution)
+without removing the macOS diagnostics above. Before submitting, verify the
+[public policy](https://tinyclips.app/privacy.html) and store answers against the
+shipping builds, including third-party collection.
 
 ## Entitlements & Capability Notes (MAS)
 

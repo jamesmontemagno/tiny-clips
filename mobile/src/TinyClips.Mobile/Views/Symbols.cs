@@ -8,6 +8,9 @@ internal static class Symbols
         "Undo" => ("arrow.uturn.backward", "\ue166"),
         "Redo" => ("arrow.uturn.forward", "\ue15a"),
         "More" => ("ellipsis", "\ue5d3"),
+#if IOS
+        "Settings" => ("gearshape", string.Empty),
+#endif
         "New" or "Add" => ("plus", "\ue145"),
         "Quick" => ("bolt", "\uea0b"),
         "Export" => ("square.and.arrow.up", "\ue6b8"),

@@ -26,14 +26,10 @@ internal sealed partial class EditorPage : ContentPage
     private PhotoScene Scene => session.Scene;
     private EditTool Tool => canvas.Tool;
     private Layer? Selected => canvas.Selected;
-    private static readonly EditTool[] DrawingTools = [EditTool.Arrow, EditTool.Line, EditTool.Pen, EditTool.Shape, EditTool.Text,
-        EditTool.Callout, EditTool.Counter,
 #if !BROWSER
-        EditTool.Emoji,
+    private EditTool[] favorites = SettingsSheet.Favorites;
+    private int featuredCount;
 #endif
-        EditTool.Pointer, EditTool.Image];
-    private static readonly EditTool[] FocusTools = [EditTool.Redact, EditTool.Spotlight, EditTool.Magnify];
-    private static readonly EditTool[] WideTools = [EditTool.Select, EditTool.Crop, .. DrawingTools, .. FocusTools];
 
     internal EditorPage(PhotoSession session)
     {
@@ -139,8 +135,8 @@ internal sealed partial class EditorPage : ContentPage
     private void Adapt(bool force = false)
     {
         // A docked keyboard reduces height, not the space available beside the inspector.
-        bool nextWide = Width >= 740 && (Height >= 440 || inline != null);
-        bool nextRail = nextWide || Width > Height && Width >= 560;
+        bool nextWide = ToolbarTools.IsWide(Width, Height, inline != null);
+        bool nextRail = ToolbarTools.HasRail(Width, Height, nextWide);
         bool rebuild = nextWide != wide || nextRail != rail;
         wide = nextWide;
         side.IsVisible = HasInspector || inline != null;
@@ -153,7 +149,13 @@ internal sealed partial class EditorPage : ContentPage
         Grid.SetColumn(side, below ? 0 : 1);
         Grid.SetRow(side, below ? 1 : 0);
 
-        int columns = wide && Height - panelHeight < (WideTools.Length + 1) * 49 + 90 ? 2 : 1;
+#if BROWSER
+        int columns = wide && Height - panelHeight < (ToolbarTools.All.Length + 3) * 49 + 90 ? 2 : 1;
+#else
+        var (columns, count) = ToolbarTools.Fit(Width, Height - panelHeight, nextRail, wide, favorites.Length);
+        rebuild |= featuredCount != count;
+        featuredCount = count;
+#endif
         rebuild |= columns != railColumns;
         if (!force && !rebuild && !movedInspector) return;
         inspector.IsVisible = wide;
@@ -173,7 +175,12 @@ internal sealed partial class EditorPage : ContentPage
     {
         if (toolbar != null) stage.Remove(toolbar);
         toolButtons.Clear();
-        EditTool[] main = wide ? WideTools : [EditTool.Select, EditTool.Crop, EditTool.Arrow, EditTool.Pen, EditTool.Text, EditTool.Redact];
+#if BROWSER
+        var featured = wide ? ToolbarTools.All : ToolbarTools.Compact;
+#else
+        var featured = favorites.Take(featuredCount);
+#endif
+        EditTool[] main = [EditTool.Select, EditTool.Crop, .. featured];
         var columns = rail ? railColumns : main.Length + 1;
         var rows = main.Length / columns + 1;
         var grid = new Grid();
@@ -446,7 +453,7 @@ internal sealed partial class EditorPage : ContentPage
 
     private static readonly string[] MoreActions = ["Layers",
 #if !BROWSER
-        "Scan", "Styles",
+        "Scan", "Styles", "Settings",
 #endif
         "EditTool_Background", "Replace", "Fit", "Reset"];
 
@@ -465,6 +472,16 @@ internal sealed partial class EditorPage : ContentPage
 #if !BROWSER
             case "Scan": await Recognize(); break;
             case "Styles": await Styles(); break;
+            case "Settings":
+                await SettingsSheet.Show(this, () => root.RowDefinitions[1].Height.Value);
+                var updated = SettingsSheet.Favorites;
+                if (!favorites.SequenceEqual(updated))
+                {
+                    favorites = updated;
+                    featuredCount = -1;
+                    Adapt();
+                }
+                break;
 #endif
         }
     }
@@ -485,9 +502,9 @@ internal sealed partial class EditorPage : ContentPage
             }
             panel.Fields.Add(grid);
         }
-        Section("Markup", DrawingTools);
+        Section("Markup", ToolbarTools.Drawing);
         panel.Form.NextColumn();
-        Section("Focus", FocusTools);
+        Section("Focus", ToolbarTools.Focus);
 #if !BROWSER
         panel.Fields.Add(Panel.Item("Scan", L("Scan"), () => panel.End(true)));
 #endif

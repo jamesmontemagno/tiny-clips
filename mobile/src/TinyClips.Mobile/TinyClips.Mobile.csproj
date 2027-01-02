@@ -15,11 +15,42 @@
     <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-ios'))">16.0</SupportedOSPlatformVersion>
     <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-android'))">29.0</SupportedOSPlatformVersion>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <MobileDsn Condition="$(TargetFramework.Contains('-ios'))">$(SENTRY_DSN_IOS)</MobileDsn>
+    <MobileProjectId Condition="$(TargetFramework.Contains('-ios'))">4512704483164160</MobileProjectId>
+    <MobileDsn Condition="$(TargetFramework.Contains('-android'))">$(SENTRY_DSN_ANDROID)</MobileDsn>
+    <MobileProjectId Condition="$(TargetFramework.Contains('-android'))">4512704483295232</MobileProjectId>
+  </PropertyGroup>
+  <PropertyGroup>
+    <SentryVersion>7.1.1</SentryVersion>
+    <SentryPackage>$(NuGetPackageRoot)sentry/$(SentryVersion)</SentryPackage>
+    <MobileReporting Condition="'$(Configuration)' == 'Release' and '$(MobileDsn)' != ''">true</MobileReporting>
+    <DefineConstants Condition="'$(MobileReporting)' == 'true'">$(DefineConstants);MOBILE_REPORTING</DefineConstants>
+  </PropertyGroup>
+  <Target Name="CheckMobileDsn" BeforeTargets="PrepareForBuild" Condition="'$(MobileReporting)' == 'true'">
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(MobileDsn)', '^https://[a-fA-F0-9]{32}@o4512545015726080\.ingest\.us\.sentry\.io/$(MobileProjectId)\z'))"
+           Text="Expected a public HTTPS DSN for the Tiny Clips project matching this mobile platform." />
+  </Target>
+  <ItemGroup Condition="'$(MobileReporting)' == 'true'">
+    <!-- The platform TFMs of Sentry bring in native crash handlers and Android auto-init. Use only the managed SDK. -->
+    <PackageDownload Include="Sentry" Version="[$(SentryVersion)]" />
+    <Reference Include="Sentry" HintPath="$(SentryPackage)/lib/net11.0/Sentry.dll" />
+    <AssemblyMetadata Include="TinyClipsSentryDsn" Value="$(MobileDsn)" />
+    <PackageReference Condition="$(TargetFramework.Contains('-android'))" Include="Sentry.Android.AssemblyReader" Version="$(SentryVersion)" />
+    <AndroidManifestOverlay Condition="$(TargetFramework.Contains('-android'))" Include="Platforms/Android/CrashReporting.xml" />
+    <BundleResource Remove="Platforms/iOS/Resources/PrivacyInfo.xcprivacy" />
+    <BundleResource Condition="$(TargetFramework.Contains('-ios'))" Include="Platforms/iOS/CrashReporting.xcprivacy" LogicalName="PrivacyInfo.xcprivacy" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(MobileReporting)' != 'true'">
+    <Compile Remove="ManagedCrash.cs" />
+    <AndroidResource Remove="Platforms/Android/Resources/xml/crash_network.xml" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../TinyClips.Photo/TinyClips.Photo.csproj" />
     <PackageReference Include="Microsoft.Maui.Controls" Version="11.0.20" />
     <PackageReference Include="SkiaSharp.Views.Maui.Controls" Version="4.152.1" />
     <MauiIcon Include="Resources/appicon.png" />
+    <EmbeddedResource Include="../../../mac/TinyClips/Assets.xcassets/AppIcon.appiconset/icon_256x256.png" LogicalName="Brand" />
     <MauiSplashScreen Include="../../../mac/TinyClips/Assets.xcassets/AppIcon.appiconset/icon_256x256.png" Color="#E8EFF8" BaseSize="112,112" />
     <EmbeddedResource Include="../../../shared/backgrounds/catalog.json" LogicalName="Gallery" />
     <EmbeddedResource Include="../../../shared/backgrounds/images/*.jpg" LogicalName="Gallery.%(Filename)" />

@@ -23,6 +23,6 @@
     <Compile Include="../TinyClips.Mobile/Views/Symbols.cs" Link="Symbols.cs" />
     <BundleResource Include="../TinyClips.Mobile/Platforms/iOS/Resources/**/InfoPlist.strings" Link="Resources/%(RecursiveDir)InfoPlist.strings" />
     <EmbeddedResource Include="../TinyClips.Mobile/Resources/Strings/Editor*.resx" LinkBase="Resources/Strings" />
-    <BundleResource Include="../TinyClips.Mobile/Platforms/iOS/Resources/PrivacyInfo.xcprivacy" Link="Resources/PrivacyInfo.xcprivacy" />
+    <BundleResource Include="PrivacyInfo.xcprivacy" />
   </ItemGroup>
 </Project>

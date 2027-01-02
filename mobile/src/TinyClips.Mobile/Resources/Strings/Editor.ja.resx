@@ -7,6 +7,7 @@
   <data name="Adjust" xml:space="preserve"><value>調整</value></data>
   <data name="Alignment" xml:space="preserve"><value>線の位置</value></data>
   <data name="Angle" xml:space="preserve"><value>角度</value></data>
+  <data name="AppVersion" xml:space="preserve"><value>バージョン {0}（{1}）</value></data>
   <data name="Apply" xml:space="preserve"><value>適用</value></data>
   <data name="ApplyMasks" xml:space="preserve"><value>承認済みの黒塗りを適用</value></data>
   <data name="Approve" xml:space="preserve"><value>承認</value></data>
@@ -31,12 +32,16 @@
   <data name="CheckedImage" xml:space="preserve"><value>画像を確認しました</value></data>
   <data name="ChooseImage" xml:space="preserve"><value>画像を選択</value></data>
   <data name="ClippedCrop" xml:space="preserve"><value>切り抜き範囲は新しい画像の境界までに制限されます。</value></data>
+  <data name="Close" xml:space="preserve"><value>閉じる</value></data>
   <data name="Color" xml:space="preserve"><value>色</value></data>
   <data name="Copied" xml:space="preserve"><value>コピーしました</value></data>
   <data name="Copy" xml:space="preserve"><value>コピー</value></data>
   <data name="CopyImage" xml:space="preserve"><value>画像をコピー（PNG）</value></data>
   <data name="CopyText" xml:space="preserve"><value>テキストをコピー</value></data>
   <data name="Corners" xml:space="preserve"><value>角の半径</value></data>
+  <data name="CrashDetails" xml:space="preserve"><value>.NET のクラッシュ時に、エラーの種類、スタックトレース、アプリと OS のバージョンを Sentry に送信します。画像、編集内容、認識したテキスト、エラーメッセージ、ファイルパス、ユーザー ID、デバイス ID は含まれません。Sentry は接続元の IP アドレスを受け取りますが、レポートには保存しません。</value></data>
+  <data name="CrashReports" xml:space="preserve"><value>クラッシュレポートを送信</value></data>
+  <data name="CrashesUnavailable" xml:space="preserve"><value>このビルドではクラッシュレポートを送信しません。</value></data>
   <data name="Custom" xml:space="preserve"><value>カスタム</value></data>
   <data name="CustomColor" xml:space="preserve"><value>カスタムカラー</value></data>
   <data name="Default" xml:space="preserve"><value>デフォルト</value></data>
@@ -89,6 +94,11 @@
   <data name="ExportVerticalAlignment_Bottom" xml:space="preserve"><value>下</value></data>
   <data name="ExportVerticalAlignment_Center" xml:space="preserve"><value>中央</value></data>
   <data name="ExportVerticalAlignment_Top" xml:space="preserve"><value>上</value></data>
+  <data name="FeaturedHidden" xml:space="preserve"><value>「ツール」のみ</value></data>
+  <data name="FeaturedHint" xml:space="preserve"><value>名前をタップすると先頭に移動します。矢印で順番を変えられます。「選択」「切り抜き」「ツール」は固定です。すべての注釈は「ツール」から使えます。</value></data>
+  <data name="FeaturedLater" xml:space="preserve"><value>スペースがあれば表示</value></data>
+  <data name="FeaturedNow" xml:space="preserve"><value>ツールバーに表示</value></data>
+  <data name="FeaturedTools" xml:space="preserve"><value>ツールバーの項目</value></data>
   <data name="Files" xml:space="preserve"><value>ファイル</value></data>
   <data name="Fill" xml:space="preserve"><value>塗りつぶし</value></data>
   <data name="FillGradient" xml:space="preserve"><value>塗りのグラデーション</value></data>
@@ -120,6 +130,11 @@
   <data name="InboxFailed" xml:space="preserve"><value>受信箱を開けません。再試行</value></data>
   <data name="InboxSaved" xml:space="preserve"><value>Tiny Clips を開くと編集を続けられます。レイヤーを統合したコピーが非公開の受信箱に保存されています。</value></data>
   <data name="ContinueInApp" xml:space="preserve"><value>Tiny Clips で続ける</value></data>
+  <data name="OpenWebsite" xml:space="preserve"><value>ブラウザで開きます</value></data>
+  <data name="PrivacyPolicy" xml:space="preserve"><value>プライバシーポリシー</value></data>
+  <data name="ResetTools" xml:space="preserve"><value>標準の項目に戻す</value></data>
+  <data name="SaveSettingFailed" xml:space="preserve"><value>設定を保存できませんでした。次回 Tiny Clips を開いたときに確認してください。</value></data>
+  <data name="Settings" xml:space="preserve"><value>設定</value></data>
   <data name="SharedWaiting" xml:space="preserve"><value>共有した画像はライブラリにあります。先に現在の編集を終えてください。</value></data>
   <data name="ShareReduced" xml:space="preserve"><value>{0} に縮小</value></data>
   <data name="IncludeBackground" xml:space="preserve"><value>背景を含める</value></data>
@@ -302,6 +317,7 @@
   <data name="Styles" xml:space="preserve"><value>スタイル</value></data>
   <data name="System" xml:space="preserve"><value>システム</value></data>
   <data name="TailWidth" xml:space="preserve"><value>末端の幅</value></data>
+  <data name="TermsOfUse" xml:space="preserve"><value>利用規約</value></data>
   <data name="TextBoxPreset_Custom" xml:space="preserve"><value>カスタム</value></data>
   <data name="TextBoxPreset_Dark" xml:space="preserve"><value>ダーク</value></data>
   <data name="TextBoxPreset_Light" xml:space="preserve"><value>ライト</value></data>
@@ -311,6 +327,9 @@
   <data name="TextTooLarge" xml:space="preserve"><value>テキストが吹き出しに収まりません。本体の幅を広げるか、テキストを短くするか、フォントサイズまたは余白を小さくしてください。</value></data>
   <data name="Tip" xml:space="preserve"><value>先端</value></data>
   <data name="TooLarge" xml:space="preserve"><value>画像を小さくするか、レイヤーを削除するか、書き出し倍率を下げてください。上限は各128 MiB、合計32 MPです。</value></data>
+  <data name="ToolAction" xml:space="preserve"><value>{0}：{1}</value></data>
+  <data name="ToolFirst" xml:space="preserve"><value>{0}を先頭に移動</value></data>
+  <data name="ToolRank" xml:space="preserve"><value>{0}：{1}番目</value></data>
   <data name="Tools" xml:space="preserve"><value>ツール</value></data>
   <data name="Unapprove" xml:space="preserve"><value>承認を取り消す</value></data>
   <data name="Unavailable" xml:space="preserve"><value>この端末では利用できません。別の方法を選んでください。</value></data>

@@ -16,6 +16,15 @@ Choose **More settings** (**Adjust** on the floating phone dock) to fine-tune a 
 
 Shapes start with equal width and height. Drag inside the outline to move, or use the corners to resize. Turn off **Lock aspect ratio** in the inspector (or the shape chooser or **Adjust** on phones) to draw or resize freely. Turn it back on to keep the current shape’s proportions on resize. This choice lasts for the current edit, independently of rotation snapping and the image overlay’s aspect lock.
 
+## Mobile settings
+
+Tap the **gear** in the library or open **More → Settings** while editing. Check the installed version and build, open the [privacy policy](https://tinyclips.app/privacy.html) or [terms of use](https://tinyclips.app/terms.html) in your browser, or change these device preferences:
+
+- **Toolbar shortcuts** previews the annotations that fit. Tap a name to put it first, use the arrows to move it one place, or tap × to keep it only in **Tools**. The same order adapts to the space available as you rotate, resize or unfold. **Select**, **Crop** and **Tools** stay pinned even if you hide every shortcut. **Apply** saves the order without editing the photo; **Cancel** drops your changes. **Restore default shortcuts** puts Arrow, Pen, Text and Redact first.
+- **Send crash reports** is on by default in configured Release builds of the full app. Switching it off stops new reports immediately, including after relaunch. It doesn't delete reports already sent. Debug and unconfigured builds show the switch off and unavailable. Neither the iOS share sheet nor the web editor sends reports.
+
+Only a terminating .NET exception triggers a report. Sentry receives exception types, managed stack frames and symbol IDs, SDK metadata and the app and OS versions. No images, edits, OCR text, exception messages, file paths, user or device identifiers, attachments, native crash dumps, sessions, logs, replays or performance traces. Sentry sees the IP address of the HTTPS connection. Both projects are configured not to store the IP or derived location in reports. Editing and recognition still work offline. Debug symbols come from the build system, not the device.
+
 ## Edit a shared image
 
 - **iPhone or iPad: Photos → Share → Tiny Clips.** One photo opens in Quick Edit inside the share sheet. Draw with the pen, add an arrow, choose an ink color, or drag a solid black redaction. Undo and redo are available. The same 32 MP input limit applies here. Quick Edit reduces images over 4 MP to fit the share sheet's memory budget. Check the dimensions in **Export** before saving a flattened PNG to Photos or Files or copying it to the local clipboard. The original stays untouched.
@@ -49,7 +58,7 @@ dotnet build mobile/src/TinyClips.Mobile -f net11.0-android -p:RuntimeIdentifier
 
 Use `-c Release` to test a trimmed build. On the iOS simulator also pass `-p:TrimMode=partial`; the simulator otherwise copies assemblies without trimming them. [Simulator builds](src/Directory.Build.targets) use ad hoc signing and keep the app and extension entitlements without requiring an Apple certificate or profile.
 
-Both mobile apps use `com.refractored.tinyclips`. The embedded [iOS Share Extension](src/TinyClips.Share/) uses `com.refractored.tinyclips.share`. Both Apple targets need `group.com.refractored.tinyclips` for the incoming image inbox and Complete Data Protection. On Android, the system Photo Picker (API 33+) or document picker supplies the image. The camera and outbound shares use the private `com.refractored.tinyclips.images` provider with per-URI grants. There is no broad storage permission or `INTERNET` permission.
+Both mobile apps use `com.refractored.tinyclips`. The embedded [iOS Share Extension](src/TinyClips.Share/) uses `com.refractored.tinyclips.share`. Both Apple targets need `group.com.refractored.tinyclips` for the incoming image inbox and Complete Data Protection. On Android, the system Photo Picker (API 33+) or document picker supplies the image. The camera and outbound shares use the private `com.refractored.tinyclips.images` provider with per-URI grants. No broad storage permission is needed. Only reporting-enabled Release packages request `INTERNET`; the [network policy](src/TinyClips.Mobile/Platforms/Android/Resources/xml/crash_network.xml) prohibits cleartext and trusts system certificates only for the Sentry ingest host. The [manifest overlay](src/TinyClips.Mobile/Platforms/Android/CrashReporting.xml) removes the bundled OCR library's transport backends and upload jobs. The crash switch stops reports, not the OS permission.
 
 If you installed an early preview with the `.mobile` suffix, this is a **separate installation**. Drafts, styles and pending shares do not migrate. Export any edits you need from the old app before removing it; a flattened export cannot restore editable layers.
 
@@ -57,7 +66,7 @@ The iOS share sheet uses UIKit, ImageIO and Core Graphics without MAUI or SkiaSh
 
 ## Store builds and beta delivery
 
-The [Mobile editor workflow](../.github/workflows/mobile.yml) checks relevant PRs and pushes to `main` and `develop` without signing secrets. It tests the photo engine and checks image sizes and formats in the [store kit](store/README.md). The [package checks](ci/check_package.py) verify the App Group and Complete Data Protection in both trimmed iOS simulator binaries, plus the private image provider and permissions in the unsigned Android App Bundle. Shiny publishes to a temporary directory **without deploying it**. CI sets `MobileTarget` to restore just one native platform per runner. Keep the workload set in the workflow in sync with the SDK, Xcode and Android toolchain.
+The [Mobile editor workflow](../.github/workflows/mobile.yml) checks relevant PRs and pushes to `main` and `develop` without credentials. It tests the photo engine, shortcut order and outgoing crash envelope and checks the [store kit](store/README.md). Each native build runs first without a DSN, then with a placeholder public key. The [package checks](ci/check_package.py) inspect both trimmed iOS bundles, entitlements and privacy manifests and the unsigned Android bundle, permissions, image provider and network policy. The [symbol check](ci/sentry_symbols.py) matches debug IDs without uploading. Shiny publishes to a temporary directory **without deploying it**. Set `MobileTarget` before restore to select one native platform. Keep the workload pin in sync with the SDK, Xcode and Android toolchain.
 
 ### One-time setup
 
@@ -67,12 +76,15 @@ Use **Actions secrets**, never plain variables. Repository secrets resolve in th
 
 | Environment | Secret | Value |
 | --- | --- | --- |
-| `mobile-ios` | `APPLE_IOS_APPSTORE_CERTIFICATE_P12` | Base64 of a `.p12` with one valid distribution certificate and its private key |
+| Both | `SENTRY_AUTH_TOKEN` | CI-only token authorized to upload debug files to the two mobile projects. Never include it in a build. |
+| `mobile-ios` | `SENTRY_DSN_IOS` | Public HTTPS DSN for `refractored-llc/tiny-clips-ios` |
+| | `APPLE_IOS_APPSTORE_CERTIFICATE_P12` | Base64 of a `.p12` with one valid distribution certificate and its private key |
 | | `APPLE_IOS_APPSTORE_CERTIFICATE_PASSWORD` | Password for the `.p12` |
 | | `APPLE_REFRACTORED_ISSUER_ID` | App Store Connect team API issuer ID |
 | | `APPLE_REFRACTORED_KEY_ID` | ID of the team API key |
 | | `APPLE_REFRACTORED_P8_KEY` | Contents of the `.p8` in PKCS#8 PEM form, including header and footer; **not** base64-wrapped |
-| `mobile-android` | `ANDROID_PLAYSTORE_KEYSTORE` | Base64 of the Android upload keystore (`.jks` or PKCS#12) |
+| `mobile-android` | `SENTRY_DSN_ANDROID` | Public HTTPS DSN for `refractored-llc/tiny-clips-android` |
+| | `ANDROID_PLAYSTORE_KEYSTORE` | Base64 of the Android upload keystore (`.jks` or PKCS#12) |
 | | `ANDROID_PLAYSTORE_KEYSTORE_PASSWORD` | Keystore password |
 | | `ANDROID_PLAYSTORE_KEY_ALIAS` | Upload key alias, not a debug key |
 | | `ANDROID_PLAYSTORE_KEY_PASSWORD` | Private key password; set it even if identical to the keystore password |
@@ -80,14 +92,15 @@ Use **Actions secrets**, never plain variables. Repository secrets resolve in th
 
 - **Apple:** The [Mac App Store app](../docs/app-store-variant-setup.md) already uses `com.refractored.tinyclips`. [Add iOS to that app record](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-platforms/) on the same team instead of creating another listing. Register `com.refractored.tinyclips.share`, assign the shared App Group and enable Complete Data Protection for both IDs. Check existing Mac profiles after changing capabilities. Generate one active `IOS_APP_STORE` profile per ID for the same certificate. The API key needs access to read profiles and, for TestFlight, upload builds. CI selects the imported distribution identity by fingerprint and downloads **both** iOS profiles by bundle ID. It does not read `APPLE_IOS_APPSTORE_PROFILE` or use a macOS profile. It verifies the packaged IDs, profile UUIDs, team, entitlements and versions. Fill in TestFlight **Test Information** (primary locale, beta description and feedback email) before upload. Answer export-compliance questions in App Store Connect.
 - **Google:** Create the Play Console app for `com.refractored.tinyclips`, enable Play App Signing and back up the upload key. For a new listing, run a sign-only build and upload the first `.aab` to internal testing **manually**. Complete the required setup and tester list in Play Console. Enable the Google Play Android Developer API and grant the service account access to release to testing tracks for this app only, not production.
+- **Sentry:** Keep IP scrubbing, data scrubbing, default scrubbers and removal rules for `user.geo.**`, `user.**`, `request.**` and `contexts.device.**` enabled on **both** projects. Verify these server-side settings before distribution; the SDK cannot control what a server infers from a connection. Only the public DSN goes in the main app. The [project](src/TinyClips.Mobile/TinyClips.Mobile.csproj) validates the host and platform-specific project ID. Coordinate any host or project change with the Android policy, package checks and workflow.
 
 ### Run a release
 
 1. In **Actions → Mobile editor → Run workflow**, select `main`. Enter `base_version` as `major.minor.patch` (default `1.0.0`). Both stores and the Share Extension use build number `100 + github.run_number`. Dispatch a **new run** to get a new build number after an upload; a rerun reuses it.
-2. Leave all checkboxes off to validate and download `mobile-store-assets`. For signed downloads, enable `build_release` and select `ios`, `android` or `both`. All checks must pass before either environment is used. Approve the intended job and download `TinyClips-iOS-…` (`.ipa`) or `TinyClips-Android-…` (`.aab`) from the run's artifacts. These and the listing kit expire after 14 days. Do **not** distribute `unsigned-android-input`.
-3. To upload as well, explicitly select `upload_testflight` and/or `upload_play_internal` on the same dispatch. TestFlight waits for processing; tester access follows App Store Connect settings. Play releases to the **internal** track only. Each platform runs independently after validation; check the store before retrying if only one upload succeeded.
+2. Leave all checkboxes off to validate and download `mobile-store-assets`. For signed downloads, enable `build_release` and select `ios`, `android` or `both`. After validation and environment approval, each selected job rebuilds with its real DSN, signs and verifies the package. **Even sign-only jobs upload symbols to Sentry** before making the signed artifacts available: matched portable PDBs for Mobile, Photo and Editing, plus the main app dSYM on iOS. No source bundles or extension symbols. A failed symbol check or upload blocks that platform's distribution. The signed `TinyClips-iOS-…` (`.ipa`), `TinyClips-Android-…` (`.aab`) and listing kit expire after 14 days.
+3. To distribute to testers, explicitly select `upload_testflight` and/or `upload_play_internal` on the same dispatch. TestFlight waits for processing; tester access follows App Store Connect settings. Play releases to the **internal** track only. Each platform runs independently after validation; check the store before retrying if only one upload succeeded.
 
-Signing and uploads default to **off**. The workflow does not change listing metadata, submit for App Review, promote to production or publish the website. Before a public release, test on signed devices, verify sharing and redacted exports, supply a support URL and privacy policy, and complete each store's privacy, content and compliance declarations.
+Signing and uploads default to **off**. The workflow does not change listing metadata, submit for App Review, promote to production or publish the website. Before distributing a reporting-enabled build, publish the approved policy and terms and verify the [store disclosures](store/README.md#privacy-before-distribution). Test the switch, sharing and redacted exports on signed devices. Supply a support URL and complete each store's content and compliance declarations.
 
 ## Browser experiment
 
