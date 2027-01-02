@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## v3.1.0.0-mac - 2027-01-01
+
 ### Added
 - **[Mobile Settings](mobile/README.md#mobile-settings):** Tap the library gear or choose **More → Settings** without leaving your photo. Pick and reorder the annotations that fit on the toolbar, see the app version, and open the privacy policy and terms. Configured iPhone, iPad and Android releases send managed crash reports by default. Turn off **Send crash reports** at any time. Photos, edits and recognized text are never included.
 - **[Edit a shared image](mobile/README.md#edit-a-shared-image):** On iPhone and iPad, draw, add arrows or cover sensitive areas right in the Photos share sheet. Save or copy a flattened PNG, or continue in Tiny Clips. For the full editor at the original resolution, use **Open in Tiny Clips** on iOS or **Share** on Android. These open without a draft and never replace an edit in progress.
