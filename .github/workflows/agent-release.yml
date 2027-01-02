@@ -149,11 +149,16 @@ jobs:
           notes_path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "agent-release-notes.md"
           notes_path.write_text(release_notes.rstrip() + "\n", encoding="utf-8")
           PY
+      - name: Read pinned .NET SDK version
+        id: sdk
+        shell: bash
+        run: echo "version=$(node -p 'require("./global.json").sdk.version')" >> "$GITHUB_OUTPUT"
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
-          global-json-file: global.json
-          dotnet-version: 10.0.x
+          dotnet-version: |
+            10.0.x
+            ${{ steps.sdk.outputs.version }}
       - name: Get temporary NuGet API key
         id: login
         uses: NuGet/login@v1

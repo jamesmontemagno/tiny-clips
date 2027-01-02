@@ -71,11 +71,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Read pinned .NET SDK version
+        id: sdk
+        shell: bash
+        run: echo "version=$(node -p 'require("./global.json").sdk.version')" >> "$GITHUB_OUTPUT"
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
-          global-json-file: global.json
-          dotnet-version: 10.0.x
+          dotnet-version: |
+            10.0.x
+            ${{ steps.sdk.outputs.version }}
       - name: Pack tool
         run: dotnet pack agent/src/TinyClips.Cli/TinyClips.Cli.csproj -c Release -o agent/out
       - name: Test Agent release version tooling
@@ -140,11 +145,16 @@ jobs:
           New-Item -ItemType Directory -Force -Path $packages, $httpCache | Out-Null
           "NUGET_PACKAGES=$packages" >> $env:GITHUB_ENV
           "NUGET_HTTP_CACHE_PATH=$httpCache" >> $env:GITHUB_ENV
+      - name: Read pinned .NET SDK version
+        id: sdk
+        shell: bash
+        run: echo "version=$(node -p 'require("./global.json").sdk.version')" >> "$GITHUB_OUTPUT"
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
-          global-json-file: global.json
-          dotnet-version: 10.0.x
+          dotnet-version: |
+            10.0.x
+            ${{ steps.sdk.outputs.version }}
       - name: Restore
         run: dotnet restore agent/TinyClips.Agent.slnx
       - name: Build
