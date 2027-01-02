@@ -197,6 +197,22 @@ public class PhotoSceneTests
     }
 
     [Fact]
+    public void FitAndCenterKeepsAllTheInkWhenReplacementScalesAStrokePastThePickerLimit()
+    {
+        var scene = PhotoScene.Open(Source(SKColors.White, 6, 6));
+        var line = PhotoTools.Template(scene, EditTool.Line) with
+            { Color = Color.Black, Thickness = 256, StartCap = StrokeCap.Butt, EndCap = StrokeCap.Butt };
+        scene = scene.Put(Layer.Create(PhotoTools.Segment(line, new(1, 3), new(5, 3), false)));
+        var larger = Source(SKColors.White, 150, 150);
+        var fitted = scene.Replace(larger, scene.Propose(larger, ReplacementPlacement.FitAndCenter));
+        using var png = SKBitmap.Decode(PhotoRenderer.Encode(fitted, new(), Token));
+        Assert.Equal(6400, Enumerable.Range(0, png.Height).Count(y => png.GetPixel(75, y) == SKColors.Black));
+        Assert.Equal((150, 6416), (png.Width, png.Height));
+        Assert.Equal(0, png.GetPixel(75, 0).Alpha);
+        Assert.Equal(0, png.GetPixel(75, png.Height - 1).Alpha);
+    }
+
+    [Fact]
     public void ExpandedFrameIncludesPressureBeyondTheNominalPenWidth()
     {
         var scene = PhotoScene.Open(Source(SKColors.White, 3600, 64));

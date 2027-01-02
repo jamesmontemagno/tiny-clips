@@ -56,6 +56,7 @@
   <data name="Download" xml:space="preserve"><value>Download</value></data>
   <data name="DraftHint" xml:space="preserve"><value>Drafts keep the original, including hidden details, on this device. Quick Edit starts without a draft.</value></data>
   <data name="DraftSaved" xml:space="preserve"><value>Draft saved</value></data>
+  <data name="DraftTooLarge" xml:space="preserve"><value>This draft is too large to save. Your edit is still open. Remove layers you don’t need and try again.</value></data>
   <data name="Drafts" xml:space="preserve"><value>Drafts</value></data>
   <data name="Duplicate" xml:space="preserve"><value>Duplicate</value></data>
   <data name="EditTool_Arrow" xml:space="preserve"><value>Arrow</value></data>

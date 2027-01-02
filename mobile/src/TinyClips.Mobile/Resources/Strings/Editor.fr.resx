@@ -56,6 +56,7 @@
   <data name="Download" xml:space="preserve"><value>Télécharger</value></data>
   <data name="DraftHint" xml:space="preserve"><value>Les brouillons conservent l’original, y compris les détails masqués, sur cet appareil. La retouche rapide commence sans brouillon.</value></data>
   <data name="DraftSaved" xml:space="preserve"><value>Brouillon enregistré</value></data>
+  <data name="DraftTooLarge" xml:space="preserve"><value>Ce brouillon est trop volumineux pour être enregistré. L’éditeur reste ouvert. Retirez les calques inutiles et réessayez.</value></data>
   <data name="Drafts" xml:space="preserve"><value>Brouillons</value></data>
   <data name="Duplicate" xml:space="preserve"><value>Dupliquer</value></data>
   <data name="EditTool_Arrow" xml:space="preserve"><value>Flèche</value></data>

@@ -56,6 +56,7 @@
   <data name="Download" xml:space="preserve"><value>Descargar</value></data>
   <data name="DraftHint" xml:space="preserve"><value>Los borradores conservan el original, incluidos los detalles ocultos, en este dispositivo. La edición rápida empieza sin borrador.</value></data>
   <data name="DraftSaved" xml:space="preserve"><value>Borrador guardado</value></data>
+  <data name="DraftTooLarge" xml:space="preserve"><value>El borrador es demasiado grande para guardarlo. La edición sigue abierta. Elimina las capas que no necesites y vuelve a intentarlo.</value></data>
   <data name="Drafts" xml:space="preserve"><value>Borradores</value></data>
   <data name="Duplicate" xml:space="preserve"><value>Duplicar</value></data>
   <data name="EditTool_Arrow" xml:space="preserve"><value>Flecha</value></data>

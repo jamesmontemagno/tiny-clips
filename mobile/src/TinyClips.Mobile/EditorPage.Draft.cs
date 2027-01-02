@@ -5,6 +5,7 @@ internal sealed partial class EditorPage
     private Guid? draft;
     private Task saving = Task.CompletedTask;
     private long saved;
+    private bool draftTooLarge;
     private Button? retry;
     private Guid? styleId;
     private Border? notice;
@@ -74,13 +75,16 @@ internal sealed partial class EditorPage
             catch (Exception e) when (IsUserError(e))
             {
                 System.Diagnostics.Trace.TraceWarning("Draft save failed: {0}", e.GetType().Name);
-                if (!await DisplayAlertAsync(L("SaveDraft"), L("QuickSaveFailed"), L("Retry"), L("Cancel"))) return false;
+                if (!await OfferDraftRetry(e is PhotoLimitException)) return false;
             }
         }
         draft = id;
         if (!leaving) ShowNotice(L("DraftSaved"));
         return true;
     }
+
+    private Task<bool> OfferDraftRetry(bool tooLarge) =>
+        DisplayAlertAsync(L("SaveDraft"), L(tooLarge ? "DraftTooLarge" : "QuickSaveFailed"), L("Retry"), L("Cancel"));
 
     private async Task<long> SaveRevision(Guid id)
     {
@@ -106,18 +110,23 @@ internal sealed partial class EditorPage
             {
                 System.Diagnostics.Trace.TraceWarning("Draft save failed: {0}", e.GetType().Name);
                 if (session.Revision != revision) continue;
+                draftTooLarge = e is PhotoLimitException;
                 if (retry == null)
                 {
-                    retry = ActionButton(L("RetryDraft"), Changed, true);
+                    retry = ActionButton(L("RetryDraft"), () => Run(async () =>
+                    {
+                        if (saving.IsCompleted && (!draftTooLarge || await OfferDraftRetry(true))) Changed();
+                    }), true);
                     retry.Margin = new Thickness(18, 72, 18, 0);
                     retry.VerticalOptions = LayoutOptions.Start;
                     retry.HorizontalOptions = LayoutOptions.Center;
                     stage.Add(retry);
                 }
-                SemanticScreenReader.Default.Announce(retry.Text);
+                SemanticScreenReader.Default.Announce(draftTooLarge ? L("DraftTooLarge") : retry.Text);
                 return;
             }
         }
+        draftTooLarge = false;
         if (retry != null) stage.Remove(retry);
         retry = null;
     }
@@ -126,7 +135,7 @@ internal sealed partial class EditorPage
     {
         await saving;
         if (saved == session.Revision) return true;
-        var action = await Panel.Menu(this, L("Drafts"), L("SaveFailed"), "Retry", "Discard");
+        var action = await Panel.Menu(this, L("Drafts"), L(draftTooLarge ? "DraftTooLarge" : "SaveFailed"), "Retry", "Discard");
         if (action == "Discard") return true;
         if (action != "Retry") return false;
         Changed();

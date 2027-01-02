@@ -56,6 +56,7 @@
   <data name="Download" xml:space="preserve"><value>Herunterladen</value></data>
   <data name="DraftHint" xml:space="preserve"><value>Entwürfe speichern das Original samt verdeckten Details auf diesem Gerät. Die Schnellbearbeitung startet ohne Entwurf.</value></data>
   <data name="DraftSaved" xml:space="preserve"><value>Entwurf gespeichert</value></data>
+  <data name="DraftTooLarge" xml:space="preserve"><value>Der Entwurf ist zu groß zum Speichern. Die Bearbeitung bleibt geöffnet. Entferne nicht benötigte Ebenen und versuche es erneut.</value></data>
   <data name="Drafts" xml:space="preserve"><value>Entwürfe</value></data>
   <data name="Duplicate" xml:space="preserve"><value>Duplizieren</value></data>
   <data name="EditTool_Arrow" xml:space="preserve"><value>Pfeil</value></data>

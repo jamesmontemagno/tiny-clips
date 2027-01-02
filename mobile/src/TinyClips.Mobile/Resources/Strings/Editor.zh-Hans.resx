@@ -56,6 +56,7 @@
   <data name="Download" xml:space="preserve"><value>下载</value></data>
   <data name="DraftHint" xml:space="preserve"><value>草稿会在本设备上保留原图，包括隐藏的细节。快速编辑一开始不创建草稿。</value></data>
   <data name="DraftSaved" xml:space="preserve"><value>草稿已保存</value></data>
+  <data name="DraftTooLarge" xml:space="preserve"><value>草稿过大，无法保存。编辑界面仍然打开。请移除不需要的图层后重试。</value></data>
   <data name="Drafts" xml:space="preserve"><value>草稿</value></data>
   <data name="Duplicate" xml:space="preserve"><value>复制标注</value></data>
   <data name="EditTool_Arrow" xml:space="preserve"><value>箭头</value></data>

@@ -241,8 +241,9 @@ internal sealed partial class Panel : Grid
                 await Owner.DisplayAlertAsync(L(key), Format("Range", Display(min), Display(max)), L("Ok"));
                 return;
             }
-            if (bar != null) bar.Value = Position(result);
-            else Update(result);
+            // A scaled layer can exceed the range while the slider is already at the requested endpoint.
+            if (bar != null && bar.Value != Position(result)) bar.Value = Position(result);
+            else if (current != result) Update(result);
         };
         void Update(double n)
         {

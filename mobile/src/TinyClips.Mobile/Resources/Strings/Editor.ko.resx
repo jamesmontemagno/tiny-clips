@@ -56,6 +56,7 @@
   <data name="Download" xml:space="preserve"><value>다운로드</value></data>
   <data name="DraftHint" xml:space="preserve"><value>초안은 가린 부분까지 포함한 원본을 이 기기에 보관합니다. 빠른 편집은 초안 없이 시작합니다.</value></data>
   <data name="DraftSaved" xml:space="preserve"><value>초안 저장됨</value></data>
+  <data name="DraftTooLarge" xml:space="preserve"><value>초안이 너무 커서 저장할 수 없습니다. 편집 화면은 아직 열려 있습니다. 필요 없는 레이어를 제거한 후 다시 시도하세요.</value></data>
   <data name="Drafts" xml:space="preserve"><value>초안</value></data>
   <data name="Duplicate" xml:space="preserve"><value>복제</value></data>
   <data name="EditTool_Arrow" xml:space="preserve"><value>화살표</value></data>

@@ -56,6 +56,7 @@
   <data name="Download" xml:space="preserve"><value>Baixar</value></data>
   <data name="DraftHint" xml:space="preserve"><value>Os rascunhos mantêm o original, inclusive os detalhes ocultos, neste dispositivo. A edição rápida começa sem rascunho.</value></data>
   <data name="DraftSaved" xml:space="preserve"><value>Rascunho salvo</value></data>
+  <data name="DraftTooLarge" xml:space="preserve"><value>O rascunho é grande demais para salvar. A edição continua aberta. Remova as camadas de que não precisa e tente de novo.</value></data>
   <data name="Drafts" xml:space="preserve"><value>Rascunhos</value></data>
   <data name="Duplicate" xml:space="preserve"><value>Duplicar</value></data>
   <data name="EditTool_Arrow" xml:space="preserve"><value>Seta</value></data>

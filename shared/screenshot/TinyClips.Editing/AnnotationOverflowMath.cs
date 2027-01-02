@@ -165,7 +165,8 @@ public static class AnnotationOverflowMath
     private static double Side(double reach, double axis, double ink, double margin)
     {
         if (reach <= 0.001) return 0;
-        var limit = axis + Math.Ceiling(Math.Clamp(ink, 0, LookStroke.MaximumWidth * ShapeGeometry.MiterLimit));
+        // Fit and center can scale ink beyond the picker. Leave integer render dimensions room for two sides and a 16:9 preset.
+        var limit = axis + Math.Ceiling(Math.Clamp(ink, 0, int.MaxValue / 4));
         return Math.Min(limit, Math.Ceiling(reach + Math.Max(0, margin)));
     }
 
