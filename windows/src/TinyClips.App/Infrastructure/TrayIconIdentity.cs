@@ -28,6 +28,11 @@ internal static class TrayIconIdentity
     /// <summary>H.NotifyIcon's default, per-path GUID used by earlier versions.</summary>
     public static Guid ForProcessPath() => TrayIcon.CreateUniqueGuidForProcessPath();
 
+    // H.NotifyIcon 2.4.1 uses InvalidOperationException for both NIM_ADD and later shell
+    // calls. Only its exact NIM_ADD error is safe to treat as an absent icon.
+    public static bool IsShellAddFailure(Exception exception) =>
+        exception is InvalidOperationException { Message: "TryCreate failed." };
+
     /// <summary>Whether the taskbar that accepts notification icons exists.</summary>
     public static bool IsTaskbarAvailable() => FindWindowW("Shell_TrayWnd", null) != IntPtr.Zero;
 

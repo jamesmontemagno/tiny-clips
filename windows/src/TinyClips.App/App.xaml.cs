@@ -74,7 +74,7 @@ public partial class App : Application
     private TaskbarIcon? _taskbarIcon;
     private DispatcherQueueTimer? _trayIconRetryTimer;
     private int _trayIconRetryAttempts;
-    private bool _trayIconUsesPackageId;
+    private bool _trayIconCanFallBackToPathId;
     private SettingsWindow? _settingsWindow;
     private GuideWindow? _guideWindow;
     private ClipsLibraryWindow? _clipsManagerWindow;
@@ -787,7 +787,7 @@ public partial class App : Application
         if (TrayIconIdentity.ForCurrentPackage() is { } packageTrayIconId)
         {
             _taskbarIcon.Id = packageTrayIconId;
-            _trayIconUsesPackageId = true;
+            _trayIconCanFallBackToPathId = true;
         }
 
         // We host our own PowerToys-style popup window rather than a context flyout, so
@@ -841,7 +841,12 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            if (TryRegisterTrayIconWithPathId())
+            if (!TrayIconIdentity.IsShellAddFailure(ex))
+            {
+                // Explorer may already own this GUID even though IsCreated is still false.
+                _trayIconCanFallBackToPathId = false;
+            }
+            else if (TryRegisterTrayIconWithPathId(ex))
             {
                 return true;
             }
@@ -861,31 +866,41 @@ public partial class App : Application
     /// path. If the taskbar is up and the per-path GUID works, keep it for this run; only its Show/Hide
     /// choice then resets on update, as before. Without a taskbar, skip this second blocking call.
     /// </summary>
-    private bool TryRegisterTrayIconWithPathId()
+    private bool TryRegisterTrayIconWithPathId(Exception packageAddFailure)
     {
-        if (!_trayIconUsesPackageId || _taskbarIcon is null || !TrayIconIdentity.IsTaskbarAvailable())
+        if (!_trayIconCanFallBackToPathId || _taskbarIcon is null || !TrayIconIdentity.IsTaskbarAvailable())
         {
             return false;
         }
 
         var packageId = _taskbarIcon.Id;
+        _trayIconCanFallBackToPathId = false;
         try
         {
             _taskbarIcon.Id = TrayIconIdentity.ForProcessPath();
             _taskbarIcon.ForceCreate(enablesEfficiencyMode: false);
-            _trayIconUsesPackageId = false;
-            CrashDiagnostics.Log(
-                "TaskbarIcon.PackageId",
-                new InvalidOperationException("The shell refused the package tray icon ID; using the per-path ID."),
-                handled: true);
-            return true;
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Per-path tray icon registration failed: {ex.Message}");
-            _taskbarIcon.Id = packageId;
+            if (TrayIconIdentity.IsShellAddFailure(ex))
+            {
+                _taskbarIcon.Id = packageId;
+                _trayIconCanFallBackToPathId = true;
+            }
+            else
+            {
+                CrashDiagnostics.Log("TaskbarIcon.PathId", ex, handled: true);
+            }
+
             return false;
         }
+
+        CrashDiagnostics.Log(
+            "TaskbarIcon.PackageId",
+            new InvalidOperationException("The shell refused the package tray icon ID; using the per-path ID.", packageAddFailure),
+            handled: true);
+        return true;
     }
 
     private void ScheduleTrayIconRetry()
