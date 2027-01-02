@@ -342,7 +342,20 @@
   <data name="WebDesktopDetail" xml:space="preserve"><value>Erstelle Bildschirmfotos per Tastenkürzel. Nimm deinen Bildschirm als Video oder GIF auf.</value></data>
   <data name="WebDesktopTitle" xml:space="preserve"><value>Tiny Clips für Mac und Windows</value></data>
   <data name="WebFont" xml:space="preserve"><value>Einige Zeichen fehlen in der Webschrift. Bearbeite den Text in der mobilen App.</value></data>
-  <data name="WebHint" xml:space="preserve"><value>Nichts wird hochgeladen. Lade das bearbeitete Bild vor dem Schließen des Tabs herunter.</value></data>
+  <data name="WebHint" xml:space="preserve"><value>Nichts wird hochgeladen. Speichere hier einen Entwurf zum Weiterbearbeiten oder lade das fertige Bild herunter.</value></data>
+  <data name="WebDrafts" xml:space="preserve"><value>Entwürfe in diesem Browser</value></data>
+  <data name="WebSaveDraft" xml:space="preserve"><value>Entwurf speichern</value></data>
+  <data name="WebSaveConsent" xml:space="preserve"><value>Der Entwurf enthält das ganze Bild, auch abgeschnittene oder geschwärzte Details. Alle, die dieses Browserprofil nutzen, können ihn öffnen. Weitere Änderungen werden hier automatisch gespeichert. Wenn du die Websitedaten löschst, gehen die Entwürfe verloren. Lade zum Teilen ein Bild ohne Ebenen herunter.</value></data>
+  <data name="WebOptionalName" xml:space="preserve"><value>Name des Entwurfs (optional)</value></data>
+  <data name="WebChecking" xml:space="preserve"><value>Wird geprüft…</value></data>
+  <data name="WebSaving" xml:space="preserve"><value>Speichern…</value></data>
+  <data name="WebStorageFailed" xml:space="preserve"><value>Kein Zugriff auf Entwürfe. Erlaube das Speichern von Websitedaten oder gib Speicherplatz frei und versuche es erneut. Du kannst weiterhin ein Bild herunterladen.</value></data>
+  <data name="WebDraftChanged" xml:space="preserve"><value>Der Entwurf wurde geändert oder gelöscht. Prüfe die Galerie und versuche es erneut.</value></data>
+  <data name="WebSaveConflict" xml:space="preserve"><value>Der Entwurf wurde in einem anderen Tab geändert oder gelöscht. Deine Änderungen als neuen Entwurf in diesem Browser speichern? Er enthält auch verdeckte Details und speichert weitere Änderungen automatisch.</value></data>
+  <data name="WebNoPreview" xml:space="preserve"><value>Keine Vorschau verfügbar</value></data>
+  <data name="WebPreviewAtRisk" xml:space="preserve"><value>Eine ältere Vorschau zeigt möglicherweise noch Details, die du gerade ausgeblendet hast. Schließe andere Tabs, in denen die Galerie geöffnet ist. Erlaube das Speichern von Websitedaten. Versuche es dann erneut oder lösche diesen Entwurf.</value></data>
+  <data name="WebOpenDraft" xml:space="preserve"><value>Entwurf öffnen: {0}</value></data>
+  <data name="WebUntitled" xml:space="preserve"><value>Ohne Titel</value></data>
   <data name="WebNewTab" xml:space="preserve"><value>Öffnet sich in einem neuen Tab</value></data>
   <data name="WebPasteBlocked" xml:space="preserve"><value>Der Browser kann hier nicht auf die Zwischenablage zugreifen. Füge das Bild mit Strg+V oder ⌘V ein oder öffne eine Bilddatei.</value></data>
   <data name="WebPasteImage" xml:space="preserve"><value>Bild einfügen</value></data>

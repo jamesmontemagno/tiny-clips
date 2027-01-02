@@ -1,4 +1,5 @@
 import createDotnetRuntime from './_framework/dotnet.js';
+import * as drafts from './drafts.js';
 
 const progress = document.querySelector('#loading progress');
 const { runMain, setModuleImports } = await createDotnetRuntime({
@@ -27,8 +28,55 @@ const { runMain, setModuleImports } = await createDotnetRuntime({
     }
 });
 
+setModuleImports('drafts', drafts);
+
+// Shiny's prompt focuses the input on open. Associate the disclosure before that focus change.
+let dialogId = 0;
+document.addEventListener('beforetoggle', event => {
+    const dialog = event.target;
+    if (event.newState !== 'open' || !dialog.matches('dialog.maui-dialog')) return;
+    const title = dialog.querySelector('h2');
+    const message = dialog.querySelector('p');
+    const input = dialog.querySelector('input');
+    if (title) dialog.ariaLabel = title.textContent;
+    if (message) {
+        message.id = `dialog-detail-${++dialogId}`;
+        dialog.setAttribute('aria-describedby', message.id);
+    }
+    if (input?.placeholder) {
+        const label = document.createElement('label');
+        label.textContent = input.placeholder;
+        input.placeholder = '';
+        input.before(label);
+        label.append(input);
+    } else if (input && title) input.ariaLabel = title.textContent;
+}, true);
+
 const modals = [];
+function warnBeforeLeaving(event) {
+    event.preventDefault();
+    event.returnValue = true;
+}
 setModuleImports('navigation', {
+    draftStatus(key, dirty) {
+        const button = document.querySelector('[data-automation-id="SaveDraft"]');
+        button.parentElement.setAttribute('aria-live', 'polite');
+        button.dataset.state = key;
+        button.ariaDisabled = String(key === 'Saved' || key === 'WebSaving' || key === 'WebChecking');
+        if (dirty) window.addEventListener('beforeunload', warnBeforeLeaving);
+        else window.removeEventListener('beforeunload', warnBeforeLeaving);
+    },
+    keepDraftFocus() {
+        const control = document.activeElement;
+        const tile = control?.closest('[data-automation-id^="Draft-"]');
+        if (!tile) return;
+        requestAnimationFrame(() => {
+            if (modals.length || document.activeElement !== document.body) return;
+            const item = document.querySelector(`[data-automation-id="${CSS.escape(tile.dataset.automationId)}"]`);
+            const button = item?.querySelector(`[data-automation-id="${CSS.escape(control.dataset.automationId)}"]`);
+            (button ?? document.querySelector('[data-automation-id="OpenImage"]')).focus();
+        });
+    },
     cover(previous) {
         const owner = previous.closest('[role="dialog"]') ?? previous;
         modals.push({ owner, trigger: document.activeElement });
@@ -51,6 +99,7 @@ setModuleImports('navigation', {
     },
     restore() {
         const { owner, trigger } = modals.pop();
+        if (!modals.length) window.removeEventListener('beforeunload', warnBeforeLeaving);
         owner.inert = false;
         if (owner.contains(trigger)) trigger.focus({ preventScroll: true });
         // Applying a paint can replace the focused control when the inspector rebuilds.

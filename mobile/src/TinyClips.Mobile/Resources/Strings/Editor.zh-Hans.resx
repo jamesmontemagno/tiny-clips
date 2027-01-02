@@ -342,7 +342,20 @@
   <data name="WebDesktopDetail" xml:space="preserve"><value>用快捷键截图，也可以录制屏幕并保存为视频或 GIF。</value></data>
   <data name="WebDesktopTitle" xml:space="preserve"><value>Tiny Clips Mac 版和 Windows 版</value></data>
   <data name="WebFont" xml:space="preserve"><value>网页字体不支持某些字符。请在移动应用中编辑此文本。</value></data>
-  <data name="WebHint" xml:space="preserve"><value>不会上传任何内容。关闭此标签页前，请下载编辑结果。</value></data>
+  <data name="WebHint" xml:space="preserve"><value>不会上传任何内容。你可以在此保存草稿以便继续编辑，也可以下载完成的图片。</value></data>
+  <data name="WebDrafts" xml:space="preserve"><value>此浏览器中的草稿</value></data>
+  <data name="WebSaveDraft" xml:space="preserve"><value>保存草稿</value></data>
+  <data name="WebSaveConsent" xml:space="preserve"><value>草稿会保留完整图片，包括裁掉或遮盖的内容。任何使用此浏览器个人资料的人都可以重新打开草稿。之后的编辑会自动保存在这里。清除网站数据会删除草稿。分享时请下载已合并图层的图片。</value></data>
+  <data name="WebOptionalName" xml:space="preserve"><value>草稿名称（可选）</value></data>
+  <data name="WebChecking" xml:space="preserve"><value>正在检查…</value></data>
+  <data name="WebSaving" xml:space="preserve"><value>正在保存…</value></data>
+  <data name="WebStorageFailed" xml:space="preserve"><value>无法访问草稿。请允许网站存储数据或腾出空间后重试。你仍然可以下载图片。</value></data>
+  <data name="WebDraftChanged" xml:space="preserve"><value>此草稿已更改或删除。请查看图库后重试。</value></data>
+  <data name="WebSaveConflict" xml:space="preserve"><value>此草稿已在另一个标签页中更改或已被删除。要把你的编辑结果另存为此浏览器中的新草稿吗？新草稿会保留隐藏的内容，并自动保存后续编辑。</value></data>
+  <data name="WebNoPreview" xml:space="preserve"><value>无法预览</value></data>
+  <data name="WebPreviewAtRisk" xml:space="preserve"><value>旧预览可能仍会显示你刚刚隐藏的内容。请关闭其他正在显示图库的标签页。允许网站存储数据后，请重试或删除此草稿。</value></data>
+  <data name="WebOpenDraft" xml:space="preserve"><value>打开草稿：{0}</value></data>
+  <data name="WebUntitled" xml:space="preserve"><value>未命名</value></data>
   <data name="WebNewTab" xml:space="preserve"><value>在新标签页中打开</value></data>
   <data name="WebPasteBlocked" xml:space="preserve"><value>浏览器无法在此处读取剪贴板。请按 Ctrl+V 或 ⌘V 粘贴，或打开图片文件。</value></data>
   <data name="WebPasteImage" xml:space="preserve"><value>粘贴图片</value></data>

@@ -62,6 +62,36 @@
             content: attr(data-shortcut) / ""; padding: 2px 6px; border-radius: 6px;
             font-size: .8125rem; white-space: nowrap; background: var(--paper); color: var(--muted);
         }
+        dialog.maui-dialog {
+            --maui-accent: var(--blue); --maui-accent-fg: var(--on-blue); --maui-surface: var(--paper);
+            --maui-fg: var(--ink); --maui-bg: var(--raised); --maui-muted: var(--muted);
+            box-sizing: border-box; max-height: calc(100dvh - 32px); padding: 20px; font-size: 1rem;
+        }
+        .maui-dialog .maui-dialog-title { font-size: 1.25rem; font-weight: 700; }
+        .maui-dialog label > input { display: block; margin-top: 8px; }
+        .maui-dialog .maui-dialog-input { min-height: 48px; border-color: var(--muted); }
+        .maui-dialog .maui-dialog-input:focus { outline: 2px solid var(--blue); outline-offset: -2px; }
+        .maui-dialog .maui-dialog-actions { flex-wrap: wrap; }
+        .maui-dialog .maui-dialog-button { min-height: 48px; border-radius: 24px; font-weight: 600; }
+        [data-automation-id="OpenDraft"]:hover { box-shadow: inset 0 0 0 2px var(--track); }
+        [data-automation-id^="Draft-"] button:focus-visible { outline-offset: -3px; }
+        [data-automation-id="DraftStatus"] { container: draft / inline-size; }
+        button[data-state]::before { font: 20px Symbols; }
+        button[data-state="WebSaveDraft"]::before {
+            content: ''; width: 20px; height: 20px; flex: none; background: currentColor;
+            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M4 3h12l5 5v13H3V3h1zm3 0v6h8V3M7 21v-7h10v7'/%3E%3C/svg%3E");
+        }
+        button[data-state="Saved"]::before { content: '\e668' / ''; }
+        button[data-state="WebSaving"]::before, button[data-state="WebChecking"]::before { content: '\e5d3' / ''; }
+        button[data-state="RetryDraft"]::before { content: '\f053' / ''; }
+        button[data-state][aria-disabled="true"] { cursor: default; color: var(--muted) !important; }
+        button[data-state="RetryDraft"] { color: light-dark(#b52a29, #ffaba2) !important; }
+        @container draft (min-width: 6rem) and (max-width: 10rem) {
+            button[data-state]::before { display: none; }
+        }
+        @container draft (width < 6rem) {
+            button[data-state] > span { display: none; }
+        }
         [data-automation-id="Export"] { anchor-name: --export; }
         #desktop-invite {
             position: fixed; inset: 64px 12px auto auto;

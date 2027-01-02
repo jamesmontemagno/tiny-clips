@@ -136,6 +136,8 @@ internal static partial class Ui
 #elif ANDROID
         or Java.IO.IOException or Java.Lang.SecurityException or Java.Lang.IllegalArgumentException
         or Android.Content.ActivityNotFoundException or Android.OS.BadParcelableException
+#elif BROWSER
+        or System.Runtime.InteropServices.JavaScript.JSException
 #endif
         or System.Text.RegularExpressions.RegexMatchTimeoutException;
 

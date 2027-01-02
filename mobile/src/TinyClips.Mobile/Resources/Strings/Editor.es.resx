@@ -342,7 +342,20 @@
   <data name="WebDesktopDetail" xml:space="preserve"><value>Haz capturas de pantalla con un atajo de teclado. Graba la pantalla como vídeo o GIF.</value></data>
   <data name="WebDesktopTitle" xml:space="preserve"><value>Tiny Clips para Mac y Windows</value></data>
   <data name="WebFont" xml:space="preserve"><value>La fuente web no incluye algunos caracteres. Edita el texto en la app móvil.</value></data>
-  <data name="WebHint" xml:space="preserve"><value>No se sube nada. Descarga la imagen editada antes de cerrar la pestaña.</value></data>
+  <data name="WebHint" xml:space="preserve"><value>No se sube nada. Guarda un borrador aquí para seguir editando o descarga la imagen terminada.</value></data>
+  <data name="WebDrafts" xml:space="preserve"><value>Borradores en este navegador</value></data>
+  <data name="WebSaveDraft" xml:space="preserve"><value>Guardar borrador</value></data>
+  <data name="WebSaveConsent" xml:space="preserve"><value>El borrador conserva la imagen completa, incluso los detalles que recortas u ocultas. Cualquier persona que use este perfil del navegador puede volver a abrirlo. Los próximos cambios se guardarán aquí automáticamente. Borrar los datos del sitio elimina los borradores. Para compartir, descarga la imagen sin capas.</value></data>
+  <data name="WebOptionalName" xml:space="preserve"><value>Nombre del borrador (opcional)</value></data>
+  <data name="WebChecking" xml:space="preserve"><value>Comprobando…</value></data>
+  <data name="WebSaving" xml:space="preserve"><value>Guardando…</value></data>
+  <data name="WebStorageFailed" xml:space="preserve"><value>No se puede acceder a los borradores. Permite que el sitio guarde datos o libera espacio y vuelve a intentarlo. Aún puedes descargar la imagen.</value></data>
+  <data name="WebDraftChanged" xml:space="preserve"><value>El borrador se modificó o eliminó. Revisa la galería y vuelve a intentarlo.</value></data>
+  <data name="WebSaveConflict" xml:space="preserve"><value>El borrador se modificó en otra pestaña o se eliminó. ¿Quieres guardar tus cambios como un nuevo borrador en este navegador? Conservará los detalles ocultos y guardará los próximos cambios automáticamente.</value></data>
+  <data name="WebNoPreview" xml:space="preserve"><value>Vista previa no disponible</value></data>
+  <data name="WebPreviewAtRisk" xml:space="preserve"><value>Una vista previa anterior aún podría mostrar detalles que acabas de ocultar. Cierra las otras pestañas que muestran la galería. Permite que el sitio guarde datos y luego vuelve a intentarlo o elimina este borrador.</value></data>
+  <data name="WebOpenDraft" xml:space="preserve"><value>Abrir borrador: {0}</value></data>
+  <data name="WebUntitled" xml:space="preserve"><value>Sin título</value></data>
   <data name="WebNewTab" xml:space="preserve"><value>Se abre en una pestaña nueva</value></data>
   <data name="WebPasteBlocked" xml:space="preserve"><value>El navegador no puede leer el portapapeles aquí. Pega con Ctrl+V o ⌘V, o abre un archivo de imagen.</value></data>
   <data name="WebPasteImage" xml:space="preserve"><value>Pegar imagen</value></data>

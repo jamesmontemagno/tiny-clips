@@ -63,6 +63,16 @@ public class PhotoSceneTests
     }
 
     [Fact]
+    public void AddingASolidMaskInvalidatesLensesInSameSizeDraftThumbnails()
+    {
+        var masked = Protected(SKColors.White);
+        var unmasked = masked with { Layers = masked.Layers.RemoveAt(3) };
+        using var renderer = new PhotoRenderer();
+        renderer.RenderThumbnail(unmasked, 96, Token);
+        Assert.Equal(PhotoRenderer.Thumbnail(masked, 96, Token), renderer.RenderThumbnail(masked, 96, Token));
+    }
+
+    [Fact]
     public void ReplacementInSourceSpaceAndUndoNeverRestoreApproval()
     {
         var session = new PhotoSession(Protected(SKColors.White));

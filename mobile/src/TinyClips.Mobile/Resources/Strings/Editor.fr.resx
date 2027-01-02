@@ -342,7 +342,20 @@
   <data name="WebDesktopDetail" xml:space="preserve"><value>Faites des captures d’écran avec un raccourci clavier. Enregistrez votre écran en vidéo ou en GIF.</value></data>
   <data name="WebDesktopTitle" xml:space="preserve"><value>Tiny Clips pour Mac et Windows</value></data>
   <data name="WebFont" xml:space="preserve"><value>Certains caractères manquent dans la police web. Modifiez ce texte dans l’app mobile.</value></data>
-  <data name="WebHint" xml:space="preserve"><value>Rien n’est envoyé. Téléchargez l’image avant de fermer cet onglet.</value></data>
+  <data name="WebHint" xml:space="preserve"><value>Rien n’est envoyé. Enregistrez un brouillon ici pour reprendre les retouches ou téléchargez l’image finale.</value></data>
+  <data name="WebDrafts" xml:space="preserve"><value>Brouillons dans ce navigateur</value></data>
+  <data name="WebSaveDraft" xml:space="preserve"><value>Enregistrer le brouillon</value></data>
+  <data name="WebSaveConsent" xml:space="preserve"><value>Le brouillon conserve l’image entière, même les détails recadrés ou masqués. Toute personne utilisant ce profil de navigateur peut le rouvrir. Les prochaines modifications seront enregistrées ici automatiquement. Effacer les données du site supprime les brouillons. Pour partager l’image, téléchargez une copie sans calques.</value></data>
+  <data name="WebOptionalName" xml:space="preserve"><value>Nom du brouillon (facultatif)</value></data>
+  <data name="WebChecking" xml:space="preserve"><value>Vérification…</value></data>
+  <data name="WebSaving" xml:space="preserve"><value>Enregistrement…</value></data>
+  <data name="WebStorageFailed" xml:space="preserve"><value>Impossible d’accéder aux brouillons. Autorisez le site à stocker des données ou libérez de l’espace, puis réessayez. Vous pouvez toujours télécharger l’image.</value></data>
+  <data name="WebDraftChanged" xml:space="preserve"><value>Ce brouillon a été modifié ou supprimé. Vérifiez la galerie et réessayez.</value></data>
+  <data name="WebSaveConflict" xml:space="preserve"><value>Ce brouillon a été modifié dans un autre onglet ou supprimé. Enregistrer vos modifications dans un nouveau brouillon dans ce navigateur ? Il conservera les détails masqués et enregistrera automatiquement les prochaines modifications.</value></data>
+  <data name="WebNoPreview" xml:space="preserve"><value>Aperçu indisponible</value></data>
+  <data name="WebPreviewAtRisk" xml:space="preserve"><value>Un ancien aperçu peut encore montrer des détails que vous venez de masquer. Fermez les autres onglets qui affichent la galerie. Autorisez le site à stocker des données, puis réessayez ou supprimez ce brouillon.</value></data>
+  <data name="WebOpenDraft" xml:space="preserve"><value>Ouvrir le brouillon : {0}</value></data>
+  <data name="WebUntitled" xml:space="preserve"><value>Sans titre</value></data>
   <data name="WebNewTab" xml:space="preserve"><value>S’ouvre dans un nouvel onglet</value></data>
   <data name="WebPasteBlocked" xml:space="preserve"><value>Le navigateur ne peut pas lire le presse-papiers ici. Collez l’image avec Ctrl+V ou ⌘V, ou ouvrez un fichier image.</value></data>
   <data name="WebPasteImage" xml:space="preserve"><value>Coller une image</value></data>
