@@ -4,12 +4,12 @@
   "title": "Tiny Clips",
   "description": "Capture screens, record video, and edit clips in Tiny Clips on macOS and Windows.",
   "websiteUrl": "https://github.com/jamesmontemagno/tiny-clips/blob/main/docs/agent-integration.md#set-up-your-agent",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "packages": [
     {
       "registryType": "nuget",
       "identifier": "TinyClips",
-      "version": "3.0.0",
+      "version": "3.1.0",
       "transport": { "type": "stdio" },
       "runtimeHint": "dnx",
       "runtimeArguments": [ { "type": "named", "name": "--verbosity", "value": "quiet" } ],
