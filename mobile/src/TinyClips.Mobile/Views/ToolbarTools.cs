@@ -38,7 +38,8 @@ internal static class ToolbarTools
     {
         // Reserve the dock margins and material insets, then Select, Crop and Tools.
         int slots = (int)Math.Floor((rail ? height - 86 : width - 30) / 48);
-        int columns = wide && slots < count + 3 ? 2 : 1;
+        // The rail width sets the canvas inset. Hide rows, not columns, so shortcut edits never reframe the photo.
+        int columns = wide && slots < All.Length + 3 ? 2 : 1;
         return (columns, Math.Clamp(slots * columns - 3, 0, count));
     }
 #endif

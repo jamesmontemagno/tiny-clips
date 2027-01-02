@@ -16,6 +16,17 @@ public sealed class ToolbarToolsTests
         Assert.Empty(ToolbarTools.Read(""));
     }
 
+    [Theory]
+    [InlineData(700, 2)]
+    [InlineData(900, 1)]
+    public void HidingShortcutsKeepsTheTabletRailWidthAndCanvasInset(int height, int columns)
+    {
+        var full = ToolbarTools.Fit(1100, height, rail: true, wide: true, ToolbarTools.All.Length);
+        Assert.Equal(columns, full.Columns);
+        Assert.Equal((full.Columns, 1), ToolbarTools.Fit(1100, height, rail: true, wide: true, 1));
+        Assert.Equal((full.Columns, 0), ToolbarTools.Fit(1100, height, rail: true, wide: true, 0));
+    }
+
     [Fact]
     public void DefaultsKeepThePhoneShortcutsAndAllowEveryAnnotationOnATablet()
     {
