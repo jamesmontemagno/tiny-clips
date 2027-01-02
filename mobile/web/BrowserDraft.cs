@@ -8,7 +8,7 @@ internal sealed partial class BrowserDraft(string id, int serial, DraftFile? fil
     public string Id => id;
     public DraftFile? File => file;
     private string? initialName;
-    private string? previewVersion;
+    private string? requestedVersion;
     public static BrowserDraft New(string? name) => new(Guid.NewGuid().ToString(), 0, null) { initialName = name };
 
     [JSImport("watch", "drafts")] internal static partial void Watch(
@@ -17,7 +17,8 @@ internal sealed partial class BrowserDraft(string id, int serial, DraftFile? fil
     [JSImport("list", "drafts")] private static partial Task<JSObject> ListFiles();
     [JSImport("newImages", "drafts")] private static partial JSObject NewImages();
     [JSImport("load", "drafts")] private static partial Task<JSObject?> Load(string id, int serial, string[] keys);
-    [JSImport("hidePreview", "drafts")] private static partial Task<bool> HidePreview(string id, int serial, string? version);
+    [JSImport("requestPreview", "drafts")] private static partial void RequestPreview(string id, string? version);
+    [JSImport("hidePreview", "drafts")] private static partial Task<bool> HidePreview(string id, int serial);
     [JSImport("save", "drafts")] private static partial Task<bool> Save(string id, int serial, string version, byte[] manifest,
         string[] keys, JSObject added, byte[]? preview, [JSMarshalAs<JSType.Function<JSType.Boolean>>] Func<bool> canPreview);
     [JSImport("publish", "drafts")] private static partial void Publish(string id, string version, bool preview);
@@ -37,8 +38,7 @@ internal sealed partial class BrowserDraft(string id, int serial, DraftFile? fil
             {
                 using var manifest = Bytes(entry, "manifest");
                 var file = DraftFile.Read(manifest);
-                var draft = new BrowserDraft(key, serial, file) { previewVersion = entry.GetPropertyAsString("version") };
-                entries.Add((draft, file.Replacement ? null : entry.GetPropertyAsByteArray("preview")));
+                entries.Add((new(key, serial, file), file.Replacement ? null : entry.GetPropertyAsByteArray("preview")));
             }
             catch (Exception e) when (IsUserError(e))
             {
@@ -70,11 +70,24 @@ internal sealed partial class BrowserDraft(string id, int serial, DraftFile? fil
 
     public Task<bool> IsCurrent() => IsCurrent(id, serial);
 
-    public async Task<bool> Save(PhotoSession session, Func<PhotoScene, byte[]> renderPreview)
+    public bool TryRequestPreview(bool writing)
     {
-        // Hide the old preview immediately, then coalesce edits before encoding on single-threaded WASM.
-        if (file is { Replacement: false } && !await HidePreview(id, serial, previewVersion)) return false;
+        requestedVersion = writing ? Guid.NewGuid().ToString("N") : null;
+        try { RequestPreview(id, requestedVersion); return true; }
+        catch (JSException error)
+        {
+            requestedVersion = null;
+            System.Diagnostics.Trace.TraceWarning("Browser preview invalidation failed: {0}", error.GetType().Name);
+            return false;
+        }
+    }
+
+    public async Task<string?> Save(PhotoSession session, Func<PhotoScene, byte[]> renderPreview)
+    {
+        if (file is { Replacement: false } && !await HidePreview(id, serial)) return null;
         if (file != null) await Task.Delay(180);
+        // Coalesce before encoding, but never issue a new token here: another edit may have revoked it.
+        var version = requestedVersion ?? throw new IOException("Browser draft storage unavailable.");
         var scene = session.Scene;
         var next = DraftFile.Create(scene, session.Revision, session.HasReplacement || file is { Replacement: true }, file?.Name ?? initialName);
         var previous = file?.AssetIds().ToHashSet();
@@ -83,16 +96,14 @@ internal sealed partial class BrowserDraft(string id, int serial, DraftFile? fil
             if (previous?.Contains(asset.Id) != true)
                 added.SetProperty(asset.Id.ToString(), Encode(stream => DraftFile.WriteAsset(stream, asset)));
         var preview = next.Replacement ? null : renderPreview(scene);
-        var version = Guid.NewGuid().ToString("N");
         if (!await Save(id, serial, version, Encode(next.Write), Keys(next), added, preview, () => session.Revision == next.Revision))
-            return false;
+            return null;
         serial++;
-        previewVersion = version;
         file = next;
-        return true;
+        return version;
     }
 
-    public void Publish(long revision) => Publish(id, previewVersion!, file is { Replacement: false } && file.Revision == revision);
+    public void Publish(string version, long revision) => Publish(id, version, file is { Replacement: false } && file.Revision == revision);
     public Task<bool> Rename(string name) => Rename(id, serial, Encode((file! with { Name = name }).Write));
     public Task<bool> Delete() => Remove(id, serial);
 }

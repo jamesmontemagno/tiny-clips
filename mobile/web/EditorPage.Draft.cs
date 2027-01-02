@@ -113,7 +113,7 @@ internal sealed partial class EditorPage
                 draft = BrowserDraft.New(string.IsNullOrWhiteSpace(name) ? null : name.Trim());
                 draftState = DraftState.Current;
             }
-            saving = SavePending();
+            QueueSave();
             await saving;
             await checking;
         } while (draftState == DraftState.Conflict);
@@ -122,10 +122,18 @@ internal sealed partial class EditorPage
 
     partial void Changed()
     {
-        // Every edit advances the revision, so a pending preview becomes ineligible even during commit.
+        if (draft?.File == null && saving.IsCompleted) ShowDraftStatus();
+        else QueueSave();
+    }
+
+    private void QueueSave()
+    {
+        // Even a conflicted window can add a mask. Revoke all earlier candidates before any await.
+        bool writing = draftState != DraftState.Conflict;
+        bool ready = draft!.TryRequestPreview(writing);
         if (!saving.IsCompleted) return;
-        if (draft?.File == null || draftState == DraftState.Conflict) ShowDraftStatus();
-        else saving = SavePending();
+        if (ready && writing) saving = SavePending();
+        else ShowDraftStatus();
     }
 
     private async Task SavePending()
@@ -136,14 +144,14 @@ internal sealed partial class EditorPage
             var revision = session.Revision;
             try
             {
-                if (!await draft!.Save(session, canvas.DraftPreview))
+                if (await draft!.Save(session, canvas.DraftPreview) is not { } version)
                 {
                     draftState = DraftState.Conflict;
                     break;
                 }
                 draftState = DraftState.Current;
                 // No yield between the final revision check and making the preview visible to other windows.
-                try { draft.Publish(session.Revision); }
+                try { draft.Publish(version, session.Revision); }
                 catch (JSException error) { await Report(this, error, "WebNoPreview"); }
             }
             catch (Exception error) when (IsUserError(error))
@@ -152,6 +160,7 @@ internal sealed partial class EditorPage
                 if (revision == session.Revision) break;
             }
         }
+        if (!MatchesLastSave) draft!.TryRequestPreview(writing: false);
         ShowDraftStatus();
     }
 

@@ -2,17 +2,25 @@ const database = 'tiny-clips-drafts';
 const stores = ['drafts', 'images', 'previews'];
 const markers = `${database}:`;
 const versionKey = (id, version) => `${markers}${id}:${version}`;
-const permit = key => `${key}:permit`;
+const editKey = id => `${markers}${id}:edit`;
+const requested = (id, version) => version && localStorage.getItem(editKey(id)) === version;
 
-// Each save has a fresh key. Publishing can never restore a permit revoked by another window.
-function published({ id, version }) {
-    const key = versionKey(id, version);
-    return localStorage.getItem(key) === 'preview' && localStorage.getItem(permit(key)) !== null;
+// One revocable token per draft, not per serial. Only a user edit or explicit save can
+// replace it, synchronously, even while an older write in another window is pending.
+export function requestPreview(id, version) {
+    const key = editKey(id);
+    if (!version) localStorage.removeItem(key);
+    else {
+        try { localStorage.setItem(key, version); }
+        catch (error) {
+            localStorage.removeItem(key);
+            throw error;
+        }
+    }
 }
 
-function revoke(key) {
-    localStorage.removeItem(permit(key));
-    localStorage.removeItem(key);
+function published({ id, version }) {
+    return localStorage.getItem(versionKey(id, version)) === 'preview' && requested(id, version);
 }
 
 export function watch(refresh) {
@@ -20,9 +28,8 @@ export function watch(refresh) {
         if (key === null) refresh(null, false);
         else if (key.startsWith(markers)) {
             const [id] = key.slice(markers.length).split(':');
-            // A new permit signals a write even if the writer can't publish a receipt after commit.
-            if (newValue !== null) refresh(id, false);
-            else if (key.endsWith(':permit')) refresh(id, true);
+            if (key === editKey(id)) refresh(id, true);
+            else if (newValue !== null) refresh(id, false);
         }
     });
     document.addEventListener('visibilitychange', () => {
@@ -120,18 +127,18 @@ function change(id, serial, apply) {
     });
 }
 
-export function hidePreview(id, serial, version) {
-    revoke(versionKey(id, version));
+export function hidePreview(id, serial) {
     return change(id, serial, (_, __, previews) => previews.delete(id));
 }
 
 export function save(id, serial, version, manifest, keys, added, preview, canPreview) {
     const candidate = versionKey(id, version);
+    const eligible = () => canPreview() && requested(id, version);
     let reserved = false;
     return change(id, serial, async (drafts, images, previews, previous) => {
-        if (previous) revoke(versionKey(id, previous.version));
-        // Only this transaction issues the permit. Readers notified now serialize behind the write.
-        localStorage.setItem(permit(candidate), '');
+        if (previous) localStorage.removeItem(versionKey(id, previous.version));
+        // Notify even if publication fails. Readers now serialize behind this write.
+        localStorage.setItem(candidate, 'pending');
         reserved = true;
         const missing = new Set(keys);
         for (const key of await read(images.getAllKeys(imageRange(id)))) {
@@ -142,28 +149,29 @@ export function save(id, serial, version, manifest, keys, added, preview, canPre
             images.add(added[key], [id, key]);
         }
         drafts.put({ id, serial: serial + 1, version, manifest }, id);
-        if (preview && canPreview()) {
+        if (preview && eligible()) {
             await read(previews.put(preview, id));
-            // A newer crop or mask may have arrived during the write. Retract the stale
-            // preview in this transaction so no other tab can read it between saves.
-            if (canPreview()) return;
+            // Retract pixels superseded while the write was pending, in the same transaction.
+            if (eligible()) return;
         }
         previews.delete(id);
     }).catch(error => {
-        if (reserved) revoke(candidate);
+        if (reserved) localStorage.removeItem(candidate);
         throw error;
     });
 }
 
 export function publish(id, version, preview) {
     const key = versionKey(id, version);
-    if (!preview) localStorage.removeItem(permit(key));
-    localStorage.setItem(key, preview ? 'preview' : 'hidden');
-    // Cleanup only. Even if revocation raced this write, the receipt alone cannot reveal pixels.
-    if (localStorage.getItem(permit(key)) === null) localStorage.removeItem(key);
+    if (preview && requested(id, version)) {
+        localStorage.setItem(key, 'preview');
+        if (requested(id, version)) return;
+    }
+    // Cleanup only: a late receipt cannot restore the independent edit token.
+    localStorage.removeItem(key);
 }
 
-// Metadata changes notify other windows without ever granting a preview permit.
+// Metadata changes never grant permission to show a preview.
 function notify(id) {
     const key = markers + id;
     localStorage.setItem(key, 'changed');
@@ -179,7 +187,8 @@ export function rename(id, serial, manifest) {
 
 export function remove(id, serial) {
     return change(id, serial, (drafts, images, previews, previous) => {
-        revoke(versionKey(id, previous.version));
+        localStorage.removeItem(editKey(id));
+        localStorage.removeItem(versionKey(id, previous.version));
         drafts.delete(id);
         previews.delete(id);
         images.delete(imageRange(id));
