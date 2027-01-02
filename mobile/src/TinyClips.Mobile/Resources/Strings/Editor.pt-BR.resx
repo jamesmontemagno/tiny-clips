@@ -33,6 +33,7 @@
   <data name="ChooseImage" xml:space="preserve"><value>Escolher imagem</value></data>
   <data name="ClippedCrop" xml:space="preserve"><value>O corte é limitado às bordas da nova imagem.</value></data>
   <data name="Close" xml:space="preserve"><value>Fechar</value></data>
+  <data name="CloseWithoutDraft" xml:space="preserve"><value>Fechar sem rascunho</value></data>
   <data name="Color" xml:space="preserve"><value>Cor</value></data>
   <data name="Copied" xml:space="preserve"><value>Copiado</value></data>
   <data name="Copy" xml:space="preserve"><value>Copiar</value></data>
@@ -53,7 +54,8 @@
   <data name="Dismiss" xml:space="preserve"><value>Dispensar</value></data>
   <data name="Dismissed" xml:space="preserve"><value>Dispensado</value></data>
   <data name="Download" xml:space="preserve"><value>Baixar</value></data>
-  <data name="DraftHint" xml:space="preserve"><value>Os rascunhos mantêm o original, inclusive detalhes ocultos, neste dispositivo. Use Edição rápida para não salvar um rascunho.</value></data>
+  <data name="DraftHint" xml:space="preserve"><value>Os rascunhos mantêm o original, inclusive os detalhes ocultos, neste dispositivo. A edição rápida começa sem rascunho.</value></data>
+  <data name="DraftSaved" xml:space="preserve"><value>Rascunho salvo</value></data>
   <data name="Drafts" xml:space="preserve"><value>Rascunhos</value></data>
   <data name="Duplicate" xml:space="preserve"><value>Duplicar</value></data>
   <data name="EditTool_Arrow" xml:space="preserve"><value>Seta</value></data>
@@ -130,9 +132,13 @@
   <data name="InboxFailed" xml:space="preserve"><value>Caixa de entrada indisponível. Tentar de novo</value></data>
   <data name="InboxSaved" xml:space="preserve"><value>Abra o Tiny Clips para continuar editando. Uma cópia com as camadas mescladas está na sua caixa de entrada privada.</value></data>
   <data name="ContinueInApp" xml:space="preserve"><value>Continuar no Tiny Clips</value></data>
+  <data name="KeepEdits" xml:space="preserve"><value>Manter as edições?</value></data>
   <data name="OpenWebsite" xml:space="preserve"><value>Abre no navegador</value></data>
   <data name="PrivacyPolicy" xml:space="preserve"><value>Política de privacidade</value></data>
+  <data name="QuickSaveFailed" xml:space="preserve"><value>Não foi possível salvar o rascunho. A edição continua aberta. Libere espaço e tente de novo.</value></data>
   <data name="ResetTools" xml:space="preserve"><value>Restaurar atalhos padrão</value></data>
+  <data name="SaveDraft" xml:space="preserve"><value>Salvar rascunho</value></data>
+  <data name="SaveDraftConsent" xml:space="preserve"><value>O rascunho salva neste dispositivo as camadas editáveis e a imagem inteira, inclusive os detalhes que você recorta ou oculta. As próximas edições serão salvas automaticamente.</value></data>
   <data name="SaveSettingFailed" xml:space="preserve"><value>Não foi possível salvar esta configuração. Confira ao reabrir o Tiny Clips.</value></data>
   <data name="Settings" xml:space="preserve"><value>Configurações</value></data>
   <data name="SharedWaiting" xml:space="preserve"><value>A imagem compartilhada está na sua biblioteca. Conclua esta edição primeiro.</value></data>
@@ -239,7 +245,7 @@
   <data name="Previous" xml:space="preserve"><value>Anterior</value></data>
   <data name="Quality" xml:space="preserve"><value>Qualidade</value></data>
   <data name="Quick" xml:space="preserve"><value>Edição rápida</value></data>
-  <data name="QuickHint" xml:space="preserve"><value>Edite sem salvar um rascunho. Exporte uma cópia para manter as alterações.</value></data>
+  <data name="QuickHint" xml:space="preserve"><value>Comece sem rascunho. Em Mais, escolha Salvar rascunho para manter as camadas ou exporte uma cópia.</value></data>
   <data name="Range" xml:space="preserve"><value>Insira um número de {0} a {1}.</value></data>
   <data name="ReceiveFailed" xml:space="preserve"><value>Não foi possível receber a imagem. Abra as imagens pendentes ou tente um arquivo menor.</value></data>
   <data name="Recognize" xml:space="preserve"><value>Reconhecer texto</value></data>
@@ -344,7 +350,6 @@
   <data name="WebFont" xml:space="preserve"><value>Alguns caracteres não estão na fonte da web. Edite o texto no app para celular.</value></data>
   <data name="WebHint" xml:space="preserve"><value>Nada é enviado. Salve um rascunho aqui para continuar editando ou baixe a imagem pronta.</value></data>
   <data name="WebDrafts" xml:space="preserve"><value>Rascunhos neste navegador</value></data>
-  <data name="WebSaveDraft" xml:space="preserve"><value>Salvar rascunho</value></data>
   <data name="WebSaveConsent" xml:space="preserve"><value>O rascunho mantém a imagem inteira, inclusive os detalhes que você recorta ou oculta. Qualquer pessoa que use este perfil do navegador pode reabri-lo. As próximas edições serão salvas aqui automaticamente. Limpar os dados do site apaga os rascunhos. Para compartilhar, baixe a imagem sem camadas.</value></data>
   <data name="WebOptionalName" xml:space="preserve"><value>Nome do rascunho (opcional)</value></data>
   <data name="WebChecking" xml:space="preserve"><value>Verificando…</value></data>

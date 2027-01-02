@@ -6,14 +6,15 @@ namespace TinyClips.Mobile;
 
 internal sealed partial class Panel
 {
-    public static SymbolButton MenuButton(string[] keys, Action<string> select)
+    public static SymbolButton MenuButton(Func<string[]> actions, Action<string> select)
     {
         var button = Icon("More", () => { });
         button.HandlerChanged += (_, _) =>
         {
             if (button.Handler?.PlatformView is not UIButton native) return;
-            native.Menu = UIMenu.Create(keys.Select(key => UIAction.Create(L(key),
-                UIImage.GetSystemImage(Symbols.Get(key).Apple), key, _ => select(key))).ToArray());
+            var items = UIDeferredMenuElement.CreateUncached(complete => complete(actions().Select(key =>
+                UIAction.Create(L(key), UIImage.GetSystemImage(Symbols.Get(key).Apple), key, _ => select(key))).ToArray()));
+            native.Menu = UIMenu.Create([items]);
             native.ShowsMenuAsPrimaryAction = true;
         };
         return button;

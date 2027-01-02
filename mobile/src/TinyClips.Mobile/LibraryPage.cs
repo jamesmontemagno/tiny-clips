@@ -258,7 +258,8 @@ internal sealed class LibraryPage : ContentPage
         {
             System.Diagnostics.Trace.TraceWarning("Tool defaults unavailable: {0}", e.GetType().Name);
         }
-        return Edit(new(PhotoScene.Open(source, defaults)), quick ? null : Guid.NewGuid());
+        // Like the browser, Quick Edit can save the untouched image as revision one.
+        return Edit(new(PhotoScene.Open(source, defaults), revision: quick ? 1 : 0), quick ? null : Guid.NewGuid());
     }
 
     private async Task Edit(PhotoSession session, Guid? id)

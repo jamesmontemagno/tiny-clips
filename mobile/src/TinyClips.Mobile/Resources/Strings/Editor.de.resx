@@ -33,6 +33,7 @@
   <data name="ChooseImage" xml:space="preserve"><value>Bild auswählen</value></data>
   <data name="ClippedCrop" xml:space="preserve"><value>Der Zuschnitt wird auf die Grenzen des neuen Bildes beschränkt.</value></data>
   <data name="Close" xml:space="preserve"><value>Schließen</value></data>
+  <data name="CloseWithoutDraft" xml:space="preserve"><value>Ohne Entwurf schließen</value></data>
   <data name="Color" xml:space="preserve"><value>Farbe</value></data>
   <data name="Copied" xml:space="preserve"><value>Kopiert</value></data>
   <data name="Copy" xml:space="preserve"><value>Kopieren</value></data>
@@ -53,7 +54,8 @@
   <data name="Dismiss" xml:space="preserve"><value>Schließen</value></data>
   <data name="Dismissed" xml:space="preserve"><value>Verworfen</value></data>
   <data name="Download" xml:space="preserve"><value>Herunterladen</value></data>
-  <data name="DraftHint" xml:space="preserve"><value>Entwürfe speichern das Original samt verdeckten Details auf diesem Gerät. Mit Schnellbearbeitung erstellst du keinen Entwurf.</value></data>
+  <data name="DraftHint" xml:space="preserve"><value>Entwürfe speichern das Original samt verdeckten Details auf diesem Gerät. Die Schnellbearbeitung startet ohne Entwurf.</value></data>
+  <data name="DraftSaved" xml:space="preserve"><value>Entwurf gespeichert</value></data>
   <data name="Drafts" xml:space="preserve"><value>Entwürfe</value></data>
   <data name="Duplicate" xml:space="preserve"><value>Duplizieren</value></data>
   <data name="EditTool_Arrow" xml:space="preserve"><value>Pfeil</value></data>
@@ -130,9 +132,13 @@
   <data name="InboxFailed" xml:space="preserve"><value>Posteingang nicht verfügbar. Erneut versuchen</value></data>
   <data name="InboxSaved" xml:space="preserve"><value>Öffne Tiny Clips, um das Bild weiterzubearbeiten. Eine Kopie mit zusammengeführten Ebenen liegt in deinem privaten Posteingang.</value></data>
   <data name="ContinueInApp" xml:space="preserve"><value>In Tiny Clips fortfahren</value></data>
+  <data name="KeepEdits" xml:space="preserve"><value>Änderungen behalten?</value></data>
   <data name="OpenWebsite" xml:space="preserve"><value>Wird im Browser geöffnet</value></data>
   <data name="PrivacyPolicy" xml:space="preserve"><value>Datenschutzerklärung</value></data>
+  <data name="QuickSaveFailed" xml:space="preserve"><value>Der Entwurf konnte nicht gespeichert werden. Die Bearbeitung bleibt geöffnet. Gib Speicherplatz frei und versuche es erneut.</value></data>
   <data name="ResetTools" xml:space="preserve"><value>Standardbelegung wiederherstellen</value></data>
+  <data name="SaveDraft" xml:space="preserve"><value>Entwurf speichern</value></data>
+  <data name="SaveDraftConsent" xml:space="preserve"><value>Der Entwurf speichert die bearbeitbaren Ebenen und das ganze Bild auf diesem Gerät, auch abgeschnittene oder geschwärzte Details. Weitere Änderungen werden automatisch gespeichert.</value></data>
   <data name="SaveSettingFailed" xml:space="preserve"><value>Die Einstellung konnte nicht gespeichert werden. Prüfe sie beim nächsten Start von Tiny Clips.</value></data>
   <data name="Settings" xml:space="preserve"><value>Einstellungen</value></data>
   <data name="SharedWaiting" xml:space="preserve"><value>Das geteilte Bild wartet in deiner Mediathek. Schließe zuerst diese Bearbeitung ab.</value></data>
@@ -239,7 +245,7 @@
   <data name="Previous" xml:space="preserve"><value>Zurück</value></data>
   <data name="Quality" xml:space="preserve"><value>Qualität</value></data>
   <data name="Quick" xml:space="preserve"><value>Schnellbearbeitung</value></data>
-  <data name="QuickHint" xml:space="preserve"><value>Bearbeite ohne Entwurf. Exportiere eine Kopie, um deine Arbeit zu sichern.</value></data>
+  <data name="QuickHint" xml:space="preserve"><value>Starte ohne Entwurf. Wähle unter „Mehr“ die Option „Entwurf speichern“, um die Ebenen zu behalten, oder exportiere eine Kopie.</value></data>
   <data name="Range" xml:space="preserve"><value>Gib eine Zahl von {0} bis {1} ein.</value></data>
   <data name="ReceiveFailed" xml:space="preserve"><value>Das Bild konnte nicht empfangen werden. Öffne ausstehende Bilder oder versuche es mit einer kleineren Datei.</value></data>
   <data name="Recognize" xml:space="preserve"><value>Text erkennen</value></data>
@@ -344,7 +350,6 @@
   <data name="WebFont" xml:space="preserve"><value>Einige Zeichen fehlen in der Webschrift. Bearbeite den Text in der mobilen App.</value></data>
   <data name="WebHint" xml:space="preserve"><value>Nichts wird hochgeladen. Speichere hier einen Entwurf zum Weiterbearbeiten oder lade das fertige Bild herunter.</value></data>
   <data name="WebDrafts" xml:space="preserve"><value>Entwürfe in diesem Browser</value></data>
-  <data name="WebSaveDraft" xml:space="preserve"><value>Entwurf speichern</value></data>
   <data name="WebSaveConsent" xml:space="preserve"><value>Der Entwurf enthält das ganze Bild, auch abgeschnittene oder geschwärzte Details. Alle, die dieses Browserprofil nutzen, können ihn öffnen. Weitere Änderungen werden hier automatisch gespeichert. Wenn du die Websitedaten löschst, gehen die Entwürfe verloren. Lade zum Teilen ein Bild ohne Ebenen herunter.</value></data>
   <data name="WebOptionalName" xml:space="preserve"><value>Name des Entwurfs (optional)</value></data>
   <data name="WebChecking" xml:space="preserve"><value>Wird geprüft…</value></data>

@@ -33,6 +33,7 @@
   <data name="ChooseImage" xml:space="preserve"><value>Scegli immagine</value></data>
   <data name="ClippedCrop" xml:space="preserve"><value>Il ritaglio è limitato ai bordi della nuova immagine.</value></data>
   <data name="Close" xml:space="preserve"><value>Chiudi</value></data>
+  <data name="CloseWithoutDraft" xml:space="preserve"><value>Chiudi senza bozza</value></data>
   <data name="Color" xml:space="preserve"><value>Colore</value></data>
   <data name="Copied" xml:space="preserve"><value>Copiato</value></data>
   <data name="Copy" xml:space="preserve"><value>Copia</value></data>
@@ -53,7 +54,8 @@
   <data name="Dismiss" xml:space="preserve"><value>Chiudi</value></data>
   <data name="Dismissed" xml:space="preserve"><value>Ignorato</value></data>
   <data name="Download" xml:space="preserve"><value>Scarica</value></data>
-  <data name="DraftHint" xml:space="preserve"><value>Le bozze conservano l’originale, compresi i dettagli nascosti, su questo dispositivo. Usa Modifica rapida per non salvare una bozza.</value></data>
+  <data name="DraftHint" xml:space="preserve"><value>Le bozze conservano l’originale, compresi i dettagli nascosti, su questo dispositivo. La modifica rapida inizia senza bozza.</value></data>
+  <data name="DraftSaved" xml:space="preserve"><value>Bozza salvata</value></data>
   <data name="Drafts" xml:space="preserve"><value>Bozze</value></data>
   <data name="Duplicate" xml:space="preserve"><value>Duplica</value></data>
   <data name="EditTool_Arrow" xml:space="preserve"><value>Freccia</value></data>
@@ -130,9 +132,13 @@
   <data name="InboxFailed" xml:space="preserve"><value>Posta in arrivo non disponibile. Riprova</value></data>
   <data name="InboxSaved" xml:space="preserve"><value>Apri Tiny Clips per continuare a modificare l’immagine. Troverai una copia con i livelli uniti nella tua casella privata.</value></data>
   <data name="ContinueInApp" xml:space="preserve"><value>Continua in Tiny Clips</value></data>
+  <data name="KeepEdits" xml:space="preserve"><value>Conservare le modifiche?</value></data>
   <data name="OpenWebsite" xml:space="preserve"><value>Si apre nel browser</value></data>
   <data name="PrivacyPolicy" xml:space="preserve"><value>Informativa sulla privacy</value></data>
+  <data name="QuickSaveFailed" xml:space="preserve"><value>Impossibile salvare la bozza. L’editor è ancora aperto. Libera spazio e riprova.</value></data>
   <data name="ResetTools" xml:space="preserve"><value>Ripristina le scorciatoie predefinite</value></data>
+  <data name="SaveDraft" xml:space="preserve"><value>Salva bozza</value></data>
+  <data name="SaveDraftConsent" xml:space="preserve"><value>La bozza conserva su questo dispositivo i livelli modificabili e l’immagine intera, anche i dettagli ritagliati o oscurati. Le modifiche successive si salvano automaticamente.</value></data>
   <data name="SaveSettingFailed" xml:space="preserve"><value>Impossibile salvare questa impostazione. Controllala quando riapri Tiny Clips.</value></data>
   <data name="Settings" xml:space="preserve"><value>Impostazioni</value></data>
   <data name="SharedWaiting" xml:space="preserve"><value>L’immagine condivisa ti aspetta nella libreria. Completa prima la modifica in corso.</value></data>
@@ -239,7 +245,7 @@
   <data name="Previous" xml:space="preserve"><value>Precedente</value></data>
   <data name="Quality" xml:space="preserve"><value>Qualità</value></data>
   <data name="Quick" xml:space="preserve"><value>Modifica rapida</value></data>
-  <data name="QuickHint" xml:space="preserve"><value>Modifica senza salvare una bozza. Esporta una copia per conservare il lavoro.</value></data>
+  <data name="QuickHint" xml:space="preserve"><value>Inizia senza una bozza. Scegli Salva bozza in Altro per mantenere i livelli oppure esporta una copia.</value></data>
   <data name="Range" xml:space="preserve"><value>Inserisci un numero tra {0} e {1}.</value></data>
   <data name="ReceiveFailed" xml:space="preserve"><value>Impossibile ricevere l’immagine. Apri le immagini in sospeso o prova un file più piccolo.</value></data>
   <data name="Recognize" xml:space="preserve"><value>Riconosci testo</value></data>
@@ -344,7 +350,6 @@
   <data name="WebFont" xml:space="preserve"><value>Il font web non include alcuni caratteri. Modifica il testo nell’app mobile.</value></data>
   <data name="WebHint" xml:space="preserve"><value>Non viene caricato nulla. Salva qui una bozza per continuare a modificarla oppure scarica l’immagine finale.</value></data>
   <data name="WebDrafts" xml:space="preserve"><value>Bozze in questo browser</value></data>
-  <data name="WebSaveDraft" xml:space="preserve"><value>Salva bozza</value></data>
   <data name="WebSaveConsent" xml:space="preserve"><value>La bozza conserva l’immagine intera, anche i dettagli ritagliati o oscurati. Chiunque usi questo profilo del browser può riaprirla. Le modifiche successive si salvano qui automaticamente. Cancellando i dati del sito elimini le bozze. Per condividere l’immagine, scaricane una copia senza livelli.</value></data>
   <data name="WebOptionalName" xml:space="preserve"><value>Nome della bozza (facoltativo)</value></data>
   <data name="WebChecking" xml:space="preserve"><value>Verifica…</value></data>

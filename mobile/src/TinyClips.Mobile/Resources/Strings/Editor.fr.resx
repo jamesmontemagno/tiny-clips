@@ -33,6 +33,7 @@
   <data name="ChooseImage" xml:space="preserve"><value>Choisir une image</value></data>
   <data name="ClippedCrop" xml:space="preserve"><value>Le recadrage est limité aux bords de la nouvelle image.</value></data>
   <data name="Close" xml:space="preserve"><value>Fermer</value></data>
+  <data name="CloseWithoutDraft" xml:space="preserve"><value>Fermer sans brouillon</value></data>
   <data name="Color" xml:space="preserve"><value>Couleur</value></data>
   <data name="Copied" xml:space="preserve"><value>Copié</value></data>
   <data name="Copy" xml:space="preserve"><value>Copier</value></data>
@@ -53,7 +54,8 @@
   <data name="Dismiss" xml:space="preserve"><value>Fermer</value></data>
   <data name="Dismissed" xml:space="preserve"><value>Ignoré</value></data>
   <data name="Download" xml:space="preserve"><value>Télécharger</value></data>
-  <data name="DraftHint" xml:space="preserve"><value>Les brouillons gardent l’original, y compris les détails masqués, sur cet appareil. Utilisez Retouche rapide pour ne pas en créer.</value></data>
+  <data name="DraftHint" xml:space="preserve"><value>Les brouillons conservent l’original, y compris les détails masqués, sur cet appareil. La retouche rapide commence sans brouillon.</value></data>
+  <data name="DraftSaved" xml:space="preserve"><value>Brouillon enregistré</value></data>
   <data name="Drafts" xml:space="preserve"><value>Brouillons</value></data>
   <data name="Duplicate" xml:space="preserve"><value>Dupliquer</value></data>
   <data name="EditTool_Arrow" xml:space="preserve"><value>Flèche</value></data>
@@ -130,9 +132,13 @@
   <data name="InboxFailed" xml:space="preserve"><value>Boîte de réception inaccessible. Réessayer</value></data>
   <data name="InboxSaved" xml:space="preserve"><value>Ouvrez Tiny Clips pour poursuivre vos retouches. Une copie aux calques fusionnés vous attend dans votre boîte de réception privée.</value></data>
   <data name="ContinueInApp" xml:space="preserve"><value>Continuer dans Tiny Clips</value></data>
+  <data name="KeepEdits" xml:space="preserve"><value>Garder les retouches ?</value></data>
   <data name="OpenWebsite" xml:space="preserve"><value>S’ouvre dans le navigateur</value></data>
   <data name="PrivacyPolicy" xml:space="preserve"><value>Politique de confidentialité</value></data>
+  <data name="QuickSaveFailed" xml:space="preserve"><value>Impossible d’enregistrer le brouillon. L’éditeur reste ouvert. Libérez de l’espace et réessayez.</value></data>
   <data name="ResetTools" xml:space="preserve"><value>Rétablir les raccourcis par défaut</value></data>
+  <data name="SaveDraft" xml:space="preserve"><value>Enregistrer le brouillon</value></data>
+  <data name="SaveDraftConsent" xml:space="preserve"><value>Le brouillon conserve sur cet appareil les calques modifiables et l’image entière, même les détails recadrés ou masqués. Les prochaines retouches seront enregistrées automatiquement.</value></data>
   <data name="SaveSettingFailed" xml:space="preserve"><value>Impossible d’enregistrer ce réglage. Vérifiez-le à la réouverture de Tiny Clips.</value></data>
   <data name="Settings" xml:space="preserve"><value>Paramètres</value></data>
   <data name="SharedWaiting" xml:space="preserve"><value>L’image partagée vous attend dans la bibliothèque. Terminez d’abord la retouche en cours.</value></data>
@@ -239,7 +245,7 @@
   <data name="Previous" xml:space="preserve"><value>Précédent</value></data>
   <data name="Quality" xml:space="preserve"><value>Qualité</value></data>
   <data name="Quick" xml:space="preserve"><value>Retouche rapide</value></data>
-  <data name="QuickHint" xml:space="preserve"><value>Retouchez sans créer de brouillon. Exportez une copie pour garder vos modifications.</value></data>
+  <data name="QuickHint" xml:space="preserve"><value>Commencez sans brouillon. Dans Plus, choisissez Enregistrer le brouillon pour garder les calques, ou exportez une copie.</value></data>
   <data name="Range" xml:space="preserve"><value>Saisissez un nombre entre {0} et {1}.</value></data>
   <data name="ReceiveFailed" xml:space="preserve"><value>Réception impossible. Ouvrez les images en attente ou essayez un fichier plus petit.</value></data>
   <data name="Recognize" xml:space="preserve"><value>Reconnaître le texte</value></data>
@@ -344,7 +350,6 @@
   <data name="WebFont" xml:space="preserve"><value>Certains caractères manquent dans la police web. Modifiez ce texte dans l’app mobile.</value></data>
   <data name="WebHint" xml:space="preserve"><value>Rien n’est envoyé. Enregistrez un brouillon ici pour reprendre les retouches ou téléchargez l’image finale.</value></data>
   <data name="WebDrafts" xml:space="preserve"><value>Brouillons dans ce navigateur</value></data>
-  <data name="WebSaveDraft" xml:space="preserve"><value>Enregistrer le brouillon</value></data>
   <data name="WebSaveConsent" xml:space="preserve"><value>Le brouillon conserve l’image entière, même les détails recadrés ou masqués. Toute personne utilisant ce profil de navigateur peut le rouvrir. Les prochaines modifications seront enregistrées ici automatiquement. Effacer les données du site supprime les brouillons. Pour partager l’image, téléchargez une copie sans calques.</value></data>
   <data name="WebOptionalName" xml:space="preserve"><value>Nom du brouillon (facultatif)</value></data>
   <data name="WebChecking" xml:space="preserve"><value>Vérification…</value></data>

@@ -175,7 +175,7 @@ public static class PhotoTools
         switch (m.Tool)
         {
             case EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape or EditTool.Line or EditTool.Arrow or EditTool.Pen:
-                var stroke = new LookStroke(m.Color, Math.Clamp(m.Thickness, 1, 40), m.Tool.UsesFill(m.Shape) ? m.FillColor : null,
+                var stroke = new LookStroke(m.Color, Math.Clamp(m.Thickness, 1, LookStroke.MaximumWidth), m.Tool.UsesFill(m.Shape) ? m.FillColor : null,
                     m.Tool.UsesFill(m.Shape) && m.FillColor.A != 0, m.StrokeAlignment, m.LineJoin, m.StartCap, m.EndCap,
                     m.OutlineColor, Math.Min(m.OutlineWidth, 20))
                     { Gradient = m.Gradient, StrokeGradient = m.StrokeGradient, FillGradient = m.FillGradient };

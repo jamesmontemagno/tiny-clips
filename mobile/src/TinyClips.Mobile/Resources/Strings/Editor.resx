@@ -33,6 +33,7 @@
   <data name="ChooseImage" xml:space="preserve"><value>Choose image</value></data>
   <data name="ClippedCrop" xml:space="preserve"><value>The crop is clipped to the new image bounds.</value></data>
   <data name="Close" xml:space="preserve"><value>Close</value></data>
+  <data name="CloseWithoutDraft" xml:space="preserve"><value>Close without a draft</value></data>
   <data name="Color" xml:space="preserve"><value>Color</value></data>
   <data name="Copied" xml:space="preserve"><value>Copied</value></data>
   <data name="Copy" xml:space="preserve"><value>Copy</value></data>
@@ -53,7 +54,8 @@
   <data name="Dismiss" xml:space="preserve"><value>Dismiss</value></data>
   <data name="Dismissed" xml:space="preserve"><value>Dismissed</value></data>
   <data name="Download" xml:space="preserve"><value>Download</value></data>
-  <data name="DraftHint" xml:space="preserve"><value>Drafts keep the original, including hidden details, on this device. Use Quick Edit to skip saving a draft.</value></data>
+  <data name="DraftHint" xml:space="preserve"><value>Drafts keep the original, including hidden details, on this device. Quick Edit starts without a draft.</value></data>
+  <data name="DraftSaved" xml:space="preserve"><value>Draft saved</value></data>
   <data name="Drafts" xml:space="preserve"><value>Drafts</value></data>
   <data name="Duplicate" xml:space="preserve"><value>Duplicate</value></data>
   <data name="EditTool_Arrow" xml:space="preserve"><value>Arrow</value></data>
@@ -130,9 +132,13 @@
   <data name="InboxFailed" xml:space="preserve"><value>Can’t open the inbox. Retry</value></data>
   <data name="InboxSaved" xml:space="preserve"><value>Open Tiny Clips to keep editing. A flattened copy is waiting in your private inbox.</value></data>
   <data name="ContinueInApp" xml:space="preserve"><value>Continue in Tiny Clips</value></data>
+  <data name="KeepEdits" xml:space="preserve"><value>Keep these edits?</value></data>
   <data name="OpenWebsite" xml:space="preserve"><value>Opens in your browser</value></data>
   <data name="PrivacyPolicy" xml:space="preserve"><value>Privacy Policy</value></data>
+  <data name="QuickSaveFailed" xml:space="preserve"><value>Couldn’t save the draft. Your edit is still open. Free up space and try again.</value></data>
   <data name="ResetTools" xml:space="preserve"><value>Restore default shortcuts</value></data>
+  <data name="SaveDraft" xml:space="preserve"><value>Save draft</value></data>
+  <data name="SaveDraftConsent" xml:space="preserve"><value>A draft stores editable layers and the full image on this device, including details you crop or redact. Later edits save automatically.</value></data>
   <data name="SaveSettingFailed" xml:space="preserve"><value>Couldn’t save this setting. Check it when you reopen Tiny Clips.</value></data>
   <data name="Settings" xml:space="preserve"><value>Settings</value></data>
   <data name="SharedWaiting" xml:space="preserve"><value>The shared image is waiting in your library. Finish this edit first.</value></data>
@@ -239,7 +245,7 @@
   <data name="Previous" xml:space="preserve"><value>Previous</value></data>
   <data name="Quality" xml:space="preserve"><value>Quality</value></data>
   <data name="Quick" xml:space="preserve"><value>Quick Edit</value></data>
-  <data name="QuickHint" xml:space="preserve"><value>Edit without saving a draft. Export a copy to keep your work.</value></data>
+  <data name="QuickHint" xml:space="preserve"><value>Start without a draft. Choose Save draft in More to keep your layers, or export a copy.</value></data>
   <data name="Range" xml:space="preserve"><value>Enter a number from {0} to {1}.</value></data>
   <data name="ReceiveFailed" xml:space="preserve"><value>Can’t receive this image. Open pending images or try a smaller file.</value></data>
   <data name="Recognize" xml:space="preserve"><value>Recognize text</value></data>
@@ -344,7 +350,6 @@
   <data name="WebFont" xml:space="preserve"><value>Some characters aren’t in the web font. Edit this text in the mobile app instead.</value></data>
   <data name="WebHint" xml:space="preserve"><value>Nothing is uploaded. Save a draft here to keep editing, or download a finished image.</value></data>
   <data name="WebDrafts" xml:space="preserve"><value>Drafts in this browser</value></data>
-  <data name="WebSaveDraft" xml:space="preserve"><value>Save draft</value></data>
   <data name="WebSaveConsent" xml:space="preserve"><value>This draft keeps the full image, even details you crop or redact. Anyone using this browser profile can reopen it. Future edits save here automatically. Clearing site data erases drafts. Download a flattened image to share.</value></data>
   <data name="WebOptionalName" xml:space="preserve"><value>Draft name (optional)</value></data>
   <data name="WebChecking" xml:space="preserve"><value>Checking…</value></data>

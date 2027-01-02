@@ -2,18 +2,18 @@ namespace TinyClips.Mobile;
 
 internal sealed partial class EditorPage
 {
-    private readonly Guid? draft;
+    private Guid? draft;
     private Task saving = Task.CompletedTask;
     private long saved;
     private Button? retry;
     private Guid? styleId;
-    private bool showingNotice;
+    private Border? notice;
     internal event Action? ReadyForNotice;
 
     public EditorPage(PhotoSession session, Guid? draft) : this(session)
     {
         this.draft = draft;
-        saved = session.Revision;
+        saved = draft == null ? 0 : session.Revision;
         styleId = saved == 0 ? Guid.Empty : null;
         Loaded += (_, _) => ReadyForNotice?.Invoke();
         NavigatedTo += (_, _) => ReadyForNotice?.Invoke();
@@ -21,20 +21,74 @@ internal sealed partial class EditorPage
 
     internal bool TryNotifyQueued()
     {
-        if (busy || !IsLoaded) return false;
-        if (showingNotice) return true;
-        var message = L("SharedWaiting");
-        var notice = Round(Caption(message), padding: 12);
-        notice.InputTransparent = true;
-        notice.Margin = new Thickness(16, 72, 16, 0);
-        notice.HorizontalOptions = LayoutOptions.Center;
-        notice.VerticalOptions = LayoutOptions.Start;
-        notice.MaximumWidthRequest = 380;
-        stage.Add(notice);
-        showingNotice = true;
-        SemanticScreenReader.Default.Announce(message);
-        Dispatcher.DispatchDelayed(TimeSpan.FromSeconds(4), () => { stage.Remove(notice); showingNotice = false; });
+        if (busy || !IsLoaded || notice != null) return false;
+        ShowNotice(L("SharedWaiting"));
         return true;
+    }
+
+    private void ShowNotice(string message)
+    {
+        if (notice != null) stage.Remove(notice);
+        var current = notice = Round(Caption(message), padding: 12);
+        current.InputTransparent = true;
+        current.Margin = new Thickness(16, 72, 16, 0);
+        current.HorizontalOptions = LayoutOptions.Center;
+        current.VerticalOptions = LayoutOptions.Start;
+        current.MaximumWidthRequest = 380;
+        stage.Add(current);
+        SemanticScreenReader.Default.Announce(message);
+        Dispatcher.DispatchDelayed(TimeSpan.FromSeconds(4), () =>
+        {
+            if (notice != current) return;
+            stage.Remove(current);
+            notice = null;
+            ReadyForNotice?.Invoke();
+        });
+    }
+
+    private async Task<bool> SaveQuickEdit(bool leaving)
+    {
+        var consent = L("SaveDraftConsent");
+        if (leaving)
+        {
+            var panel = new Panel(this, L("KeepEdits"));
+            panel.Note(consent);
+            panel.Fields.Add(ActionButton(L("SaveDraft"), () => panel.End(true), prominent: true));
+            bool close = false;
+            var exported = delivered == session.Revision;
+            panel.Fields.Add(ActionButton(L(exported ? "CloseWithoutDraft" : "Discard"),
+                () => { close = true; panel.End(true); }, destructive: !exported));
+            if (!await panel.Show()) return false;
+            if (close) return true;
+        }
+        else if (!await DisplayAlertAsync(L("SaveDraft"), consent, L("Save"), L("Cancel"))) return false;
+
+        var id = Guid.NewGuid();
+        while (true)
+        {
+            try
+            {
+                saved = await Working(() => SaveRevision(id));
+                break;
+            }
+            catch (Exception e) when (IsUserError(e))
+            {
+                System.Diagnostics.Trace.TraceWarning("Draft save failed: {0}", e.GetType().Name);
+                if (!await DisplayAlertAsync(L("SaveDraft"), L("QuickSaveFailed"), L("Retry"), L("Cancel"))) return false;
+            }
+        }
+        draft = id;
+        if (!leaving) ShowNotice(L("DraftSaved"));
+        return true;
+    }
+
+    private async Task<long> SaveRevision(Guid id)
+    {
+        var revision = session.Revision;
+        var scene = Scene;
+        var replacement = session.HasReplacement;
+        await Task.Run(() => Media.Library.Save(id, scene, revision, replacement));
+        return revision;
     }
 
     partial void Changed()
@@ -47,13 +101,7 @@ internal sealed partial class EditorPage
         while (draft is { } id && saved != session.Revision)
         {
             var revision = session.Revision;
-            var scene = Scene;
-            var replacement = session.HasReplacement;
-            try
-            {
-                await Task.Run(() => Media.Library.Save(id, scene, revision, replacement));
-                saved = revision;
-            }
+            try { saved = await SaveRevision(id); }
             catch (Exception e) when (IsUserError(e))
             {
                 System.Diagnostics.Trace.TraceWarning("Draft save failed: {0}", e.GetType().Name);

@@ -59,7 +59,7 @@ Point to a detail with a curved arrow or a magnifying lens. Draw, add a callout 
 
 Search for text in an image and review suggested redactions. Use solid masks for secrets. Text recognition can miss things, and blur or pixelation can leave details readable. Check the finished image before sharing.
 
-Keep an editable draft or choose Quick Edit to skip saving one. Drafts retain the original, including hidden details. Export a flattened PNG, JPEG or WebP without the original metadata. Your source image stays untouched.
+Start without a draft in Quick Edit. Save a draft whenever you want to keep your layers and automatically save further edits. Drafts retain the original, including hidden details. Export a flattened PNG, JPEG or WebP without the original metadata. Your source image stays untouched.
 
 ## Privacy before distribution
 

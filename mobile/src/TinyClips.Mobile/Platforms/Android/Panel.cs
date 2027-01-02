@@ -5,7 +5,7 @@ namespace TinyClips.Mobile;
 
 internal sealed partial class Panel
 {
-    public static SymbolButton MenuButton(string[] keys, Action<string> select)
+    public static SymbolButton MenuButton(Func<string[]> actions, Action<string> select)
     {
         var button = Icon("More", () => { });
         button.Clicked += (_, _) =>
@@ -13,6 +13,7 @@ internal sealed partial class Panel
             if (button.Handler?.PlatformView is not Android.Views.View anchor) return;
             var menu = new AndroidX.AppCompat.Widget.PopupMenu(anchor.Context!, anchor);
             var items = menu.Menu ?? throw new InvalidOperationException("Missing native menu.");
+            var keys = actions();
             for (int i = 0; i < keys.Length; i++) items.Add(0, i, i, new Java.Lang.String(L(keys[i])));
             menu.MenuItemClick += (_, e) => { if (e.Item != null) select(keys[e.Item.ItemId]); };
             menu.Show();
@@ -39,12 +40,9 @@ internal sealed partial class Panel
                 if (sheet.Background is Google.Android.Material.Shape.MaterialShapeDrawable shape) shape.FillColor = color;
             }
             handle.ImageTintList = Android.Content.Res.ColorStateList.ValueOf((light ? MutedInk : MutedChalk).ToPlatform());
-            if (dialog.Window is { } window && AndroidX.Core.View.WindowCompat.GetInsetsController(window, window.DecorView) is { } bars)
-            {
-                bars.AppearanceLightStatusBars = bars.AppearanceLightNavigationBars = light;
-                // Material caches the sheet's fill color for status-bar contrast when it receives insets.
-                window.DecorView.RequestApplyInsets();
-            }
+            MainActivity.SetBarContrast(dialog.Window, light);
+            // Material caches the sheet's fill color for status-bar contrast when it receives insets.
+            dialog.Window?.DecorView.RequestApplyInsets();
         }
 
         // A dialog owns the native view. Keep the logical parent so MAUI still propagates theme changes.

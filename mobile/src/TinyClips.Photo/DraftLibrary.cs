@@ -13,9 +13,11 @@ public sealed record PhotoLook(Guid Id, string Name, ScreenshotLookStyle Style, 
 [JsonSerializable(typeof(PhotoLook[]))]
 internal partial class DraftJson : JsonSerializerContext;
 
-/// <summary>Single writer. The manifest rename publishes an entire revision; asset files are immutable.</summary>
+/// <summary>Single writer. Publish the whole directory on first save, then replace the manifest over immutable assets.</summary>
 public sealed class DraftLibrary(string root)
 {
+    // Media opens a fresh library per operation. Recovery must not prune another instance's active write.
+    private static readonly Lock Publication = new();
     private const string Manifest = "draft.json";
     private string Folder(Guid id) => Path.Combine(root, id.ToString("N"));
     private static string AssetPath(string folder, Guid id) => Path.Combine(folder, $"{id:N}.png");
@@ -57,10 +59,16 @@ public sealed class DraftLibrary(string root)
 
     public IReadOnlyList<DraftInfo> List()
     {
+        using var scope = Publication.EnterScope();
         var result = new List<DraftInfo>();
         foreach (var folder in Directory.EnumerateDirectories(root))
         {
-            if (!Guid.TryParseExact(Path.GetFileName(folder), "N", out var id)) continue;
+            if (!Guid.TryParseExact(Path.GetFileName(folder), "N", out var id))
+            {
+                if (Path.GetExtension(folder) == ".pending" && Guid.TryParseExact(Path.GetFileNameWithoutExtension(folder), "N", out _))
+                    Directory.Delete(folder, recursive: true);
+                continue;
+            }
             try
             {
                 var file = Read(folder);
@@ -80,12 +88,34 @@ public sealed class DraftLibrary(string root)
 
     public void Save(Guid id, PhotoScene scene, long revision, bool replacement)
     {
+        using var scope = Publication.EnterScope();
         string folder = Folder(id);
         var previous = File.Exists(Path.Combine(folder, Manifest)) ? Read(folder) : null;
         if (revision < 1 || previous?.Revision > revision) throw new InvalidDataException("Stale draft.");
         if (previous is not null) File.Delete(Thumbnail(folder, previous.Revision));
         var file = DraftFile.Create(scene, revision, replacement || previous is { Replacement: true }, previous?.Name);
-        Directory.CreateDirectory(folder);
+        if (previous is not null)
+        {
+            SaveRevision(folder, scene, file);
+            return;
+        }
+
+        // A failed first save (including a late thumbnail failure) must not leave a draft behind.
+        string pending = folder + ".pending";
+        Directory.CreateDirectory(pending);
+        try
+        {
+            SaveRevision(pending, scene, file);
+            Directory.Move(pending, folder);
+        }
+        finally
+        {
+            if (Directory.Exists(pending)) Directory.Delete(pending, recursive: true);
+        }
+    }
+
+    private static void SaveRevision(string folder, PhotoScene scene, DraftFile file)
+    {
         foreach (var asset in scene.Assets)
         {
             var path = AssetPath(folder, asset.Id);
@@ -94,7 +124,7 @@ public sealed class DraftLibrary(string root)
         Publish(folder, file);
         Prune(folder, file);
         if (!file.Replacement)
-            Write(Thumbnail(folder, revision), stream => stream.Write(PhotoRenderer.Thumbnail(scene)));
+            Write(Thumbnail(folder, file.Revision), stream => stream.Write(PhotoRenderer.Thumbnail(scene)));
     }
 
     public PhotoSession Open(Guid id)
@@ -105,6 +135,7 @@ public sealed class DraftLibrary(string root)
 
     public void Rename(Guid id, string name)
     {
+        using var scope = Publication.EnterScope();
         var folder = Folder(id);
         Publish(folder, Read(folder) with { Name = name.Trim() });
     }

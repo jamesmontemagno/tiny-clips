@@ -37,18 +37,18 @@ public class MainActivity : MauiAppCompatActivity, IActivityResultCallback
     public override void OnConfigurationChanged(Android.Content.Res.Configuration newConfig)
     {
         base.OnConfigurationChanged(newConfig);
-        if (Window is not { } window || AndroidX.Core.View.WindowCompat.GetInsetsController(window, window.DecorView) is not { } bars) return;
         var light = (newConfig.UiMode & Android.Content.Res.UiMode.NightMask) != Android.Content.Res.UiMode.NightYes;
-        bars.AppearanceLightStatusBars = light;
-        bars.AppearanceLightNavigationBars = light;
-        // MAUI opens modal pages in their own windows, separate from the activity.
-        if (!OperatingSystem.IsAndroidVersionAtLeast(30) ||
-            Microsoft.Maui.Controls.Application.Current?.Windows.FirstOrDefault()?.Page is not { } page) return;
-        const int mask = (int)(Android.Views.WindowInsetsControllerAppearance.LightStatusBars |
-            Android.Views.WindowInsetsControllerAppearance.LightNavigationBars);
-        foreach (var modal in page.Navigation.ModalStack)
-            if (modal.Handler?.PlatformView is Android.Views.View view)
-                view.WindowInsetsController?.SetSystemBarsAppearance(light ? mask : 0, mask);
+        SetBarContrast(Window, light);
+        // Modal pages own separate windows. Update their icons too, including on Android 10.
+        if (SupportFragmentManager?.Fragments is not { } fragments) return;
+        foreach (var modal in fragments.OfType<AndroidX.Fragment.App.DialogFragment>())
+            SetBarContrast(modal.Dialog?.Window, light);
+    }
+
+    internal static void SetBarContrast(Android.Views.Window? window, bool light)
+    {
+        if (window != null && AndroidX.Core.View.WindowCompat.GetInsetsController(window, window.DecorView) is { } bars)
+            bars.AppearanceLightStatusBars = bars.AppearanceLightNavigationBars = light;
     }
 
     internal async Task<ActivityResult> Pick(Intent intent)

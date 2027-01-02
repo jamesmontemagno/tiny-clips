@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+        android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Keep the rounded bracket tips inside the central 66 dp safe circle. -->
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="4" android:strokeLineJoin="round" android:strokeLineCap="round"
+          android:pathData="M34,48 V34 H48 M60,34 H74 V48 M74,60 V74 H60 M48,74 H34 V60" />
+    <path android:strokeColor="#88FFFFFF" android:strokeWidth="1.5" android:strokeLineCap="round"
+          android:pathData="M45.5,54 H62.5 M54,45.5 V62.5" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M47.5,54 a6.5,6.5 0,1 0,13 0 a6.5,6.5 0,1 0,-13 0 Z" />
+</vector>
